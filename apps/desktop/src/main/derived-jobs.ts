@@ -1,4 +1,5 @@
-import { makeSeekCopy, type IngestResult, type IngestTools } from '@clipper/media';
+import { denoisedPath, makeDenoisedCopy, makeSeekCopy, type DenoiseLevel, type IngestResult, type IngestTools } from '@clipper/media';
+import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { DerivedEvent } from '../shared/ipc';
 import { log } from './logging';
@@ -11,15 +12,24 @@ interface DerivedDeps {
   emit: (event: DerivedEvent) => void;
 }
 
+interface Job {
+  /** Unique per output: `seek:<fp>` or `denoise-light:<fp>`. */
+  key: string;
+  fingerprint: string;
+  run: (signal: AbortSignal) => Promise<void>;
+  fail: (message: string) => void;
+}
+
 /**
- * Background queue for seek-friendly copies (docs/adr/0002). One job at a time, at low process
- * priority, so editing stays smooth while a long podcast is re-encoded.
+ * Background queue for derived files: seek-friendly copies (docs/adr/0002) and cleaned audio
+ * (noise reduction). One job at a time, at low process priority, so editing stays smooth while a
+ * long podcast is re-encoded.
  */
 export class DerivedJobs {
-  private readonly queue: IngestResult[] = [];
+  private readonly queue: Job[] = [];
   private readonly pending = new Set<string>();
   private running = false;
-  private current: string | null = null;
+  private current: Job | null = null;
   private abort = new AbortController();
 
   constructor(private readonly deps: DerivedDeps) {}
@@ -27,15 +37,54 @@ export class DerivedJobs {
   /** Queues a seek copy if the file needs one. Returns true if one is (now) pending. */
   enqueue(result: IngestResult): boolean {
     if (!result.seekCopyRecommended || result.seekPath) return false;
-    if (this.pending.has(result.fingerprint)) return true;
-    this.pending.add(result.fingerprint);
-    this.queue.push(result);
-    void this.pump();
+    const { fingerprint } = result;
+    const name = basename(result.source);
+    this.add({
+      key: `seek:${fingerprint}`,
+      fingerprint,
+      run: async (signal) => {
+        const t0 = performance.now();
+        const done = await makeSeekCopy(result, this.deps.tools(), this.deps.cacheRoot(), {
+          signal,
+          onProgress: throttle((fraction) => this.deps.emit({ type: 'seek-progress', fingerprint, fraction })),
+        });
+        if (!done.seekPath) return;
+        log.info(`seek copy for ${name} took ${Math.round(performance.now() - t0)} ms`);
+        this.deps.emit({ type: 'seek-ready', fingerprint, seek: this.deps.registry.register(done.seekPath, name) });
+      },
+      fail: (message) => this.deps.emit({ type: 'seek-error', fingerprint, message }),
+    });
     return true;
   }
 
+  /** Queues a noise-reduced copy of a file's sound. Already-made copies are announced at once. */
+  enqueueDenoise(result: IngestResult, level: DenoiseLevel): void {
+    const { fingerprint } = result;
+    const name = basename(result.source);
+    // Made in an earlier session: no need to wait behind other jobs.
+    const done = denoisedPath(this.deps.cacheRoot(), fingerprint, level);
+    if (existsSync(done)) {
+      this.deps.emit({ type: 'denoise-ready', fingerprint, level, audio: this.deps.registry.register(done, `${name} (cleaned)`) });
+      return;
+    }
+    this.add({
+      key: `denoise-${level}:${fingerprint}`,
+      fingerprint,
+      run: async (signal) => {
+        const t0 = performance.now();
+        const path = await makeDenoisedCopy(result, this.deps.tools(), this.deps.cacheRoot(), level, {
+          signal,
+          onProgress: throttle((fraction) => this.deps.emit({ type: 'denoise-progress', fingerprint, level, fraction })),
+        });
+        log.info(`${level} noise reduction for ${name} took ${Math.round(performance.now() - t0)} ms`);
+        this.deps.emit({ type: 'denoise-ready', fingerprint, level, audio: this.deps.registry.register(path, `${name} (cleaned)`) });
+      },
+      fail: (message) => this.deps.emit({ type: 'denoise-error', fingerprint, level, message }),
+    });
+  }
+
   isPending(fingerprint: string): boolean {
-    return this.pending.has(fingerprint);
+    return this.pending.has(`seek:${fingerprint}`);
   }
 
   /** Stops the running job and drops the queue (app quit). */
@@ -49,16 +98,23 @@ export class DerivedJobs {
   /** Drops jobs for these files (their cache entries are being deleted). */
   cancel(fingerprints: Set<string>): void {
     for (let i = this.queue.length - 1; i >= 0; i--) {
-      const fp = this.queue[i]!.fingerprint;
-      if (fingerprints.has(fp)) {
+      const job = this.queue[i]!;
+      if (fingerprints.has(job.fingerprint)) {
         this.queue.splice(i, 1);
-        this.pending.delete(fp);
+        this.pending.delete(job.key);
       }
     }
-    if (this.current && fingerprints.has(this.current)) {
+    if (this.current && fingerprints.has(this.current.fingerprint)) {
       this.abort.abort();
       this.abort = new AbortController();
     }
+  }
+
+  private add(job: Job): void {
+    if (this.pending.has(job.key)) return;
+    this.pending.add(job.key);
+    this.queue.push(job);
+    void this.pump();
   }
 
   private async pump(): Promise<void> {
@@ -66,30 +122,16 @@ export class DerivedJobs {
     this.running = true;
     try {
       for (let job = this.queue.shift(); job; job = this.queue.shift()) {
-        const { fingerprint } = job;
         const signal = this.abort.signal;
-        this.current = fingerprint;
-        let lastSent = 0;
+        this.current = job;
         try {
-          const t0 = performance.now();
-          const done = await makeSeekCopy(job, this.deps.tools(), this.deps.cacheRoot(), {
-            signal,
-            onProgress: (fraction) => {
-              const now = performance.now();
-              if (now - lastSent < 500 && fraction < 1) return;
-              lastSent = now;
-              this.deps.emit({ type: 'seek-progress', fingerprint, fraction });
-            },
-          });
-          if (!done.seekPath) continue;
-          log.info(`seek copy for ${basename(job.source)} took ${Math.round(performance.now() - t0)} ms`);
-          this.deps.emit({ type: 'seek-ready', fingerprint, seek: this.deps.registry.register(done.seekPath, basename(job.source)) });
+          await job.run(signal);
         } catch (err) {
           if (signal.aborted) continue;
-          log.warn(`seek copy failed for ${basename(job.source)}`, err);
-          this.deps.emit({ type: 'seek-error', fingerprint, message: err instanceof Error ? err.message : String(err) });
+          log.warn(`derived job ${job.key} failed`, err);
+          job.fail(err instanceof Error ? err.message : String(err));
         } finally {
-          this.pending.delete(fingerprint);
+          this.pending.delete(job.key);
           this.current = null;
         }
       }
@@ -97,4 +139,15 @@ export class DerivedJobs {
       this.running = false;
     }
   }
+}
+
+/** At most two progress events a second (plus the last one). */
+function throttle(send: (fraction: number) => void): (fraction: number) => void {
+  let lastSent = 0;
+  return (fraction) => {
+    const now = performance.now();
+    if (now - lastSent < 500 && fraction < 1) return;
+    lastSent = now;
+    send(fraction);
+  };
 }

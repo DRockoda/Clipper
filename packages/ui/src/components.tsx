@@ -206,6 +206,45 @@ export function Slider({ value, min = 0, max = 100, step = 1, onChange, label, c
   );
 }
 
+/** On/off switch. `label` names it for screen readers; pass children to show a visible label beside it. */
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled,
+  className,
+  children,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  disabled?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <label className={cn('inline-flex items-center gap-2 text-xs text-text select-none', disabled && 'opacity-50', className)}>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={cn(
+          'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-accent',
+          checked ? 'bg-accent' : 'bg-surface-3',
+        )}
+      >
+        <span
+          className={cn('block size-3 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-3.5' : 'translate-x-0.5')}
+        />
+      </button>
+      {children}
+    </label>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Small pieces
 // ---------------------------------------------------------------------------------------------

@@ -7,9 +7,11 @@
  * - golden frame: the paused preview and the exported frame at the same time match;
  * - exports have H.264 video + AAC audio and the expected duration;
  * - 1-hour A/V sync (podcast_1h_sync.mp4): three 30–60 s shorts from the start, middle and end of
- *   the hour; flashes and beeps line up in every export, and the preview keeps up while playing.
+ *   the hour; flashes and beeps line up in every export, and the preview keeps up while playing;
+ * - golden frames: every effect, transition and text style matches its reference in tests/golden
+ *   (missing references are created; check them by eye in bench-results/e2e/golden-review).
  *
- * Usage: node scripts/run-e2e.mjs [--skip-build] [--skip-sync]
+ * Usage: node scripts/run-e2e.mjs [--skip-build] [--skip-sync] [--golden-only] [--update-golden]
  * Screenshots and the report go to bench-results/e2e/.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -23,7 +25,8 @@ const require = createRequire(import.meta.url);
 const electronPath = require('electron');
 const outDir = join(root, 'bench-results', 'e2e');
 const fixtures = join(root, 'fixtures');
-const skipSync = process.argv.includes('--skip-sync');
+const goldenOnly = process.argv.includes('--golden-only');
+const skipSync = goldenOnly || process.argv.includes('--skip-sync');
 
 /** Thresholds. */
 const MAX_GOLDEN_DIFF = 6; // mean absolute difference, 0..255, at 64 px wide
@@ -34,7 +37,7 @@ const MAX_CUT_GAP_MS = 4; // the 3 ms edge fades meet at a cut: a brief dip, nev
 
 const media = ['bench_a.mp4', 'rotated_phone.mp4', 'tone.mp3'].map((f) => join(fixtures, f));
 const sync = join(fixtures, 'podcast_1h_sync.mp4');
-const missing = [...media, ...(skipSync ? [] : [sync])].filter((f) => !existsSync(f));
+const missing = goldenOnly ? [] : [...media, ...(skipSync ? [] : [sync])].filter((f) => !existsSync(f));
 if (missing.length) {
   console.error(`Missing fixtures: ${missing.map((f) => f.split(/[\\/]/).pop()).join(', ')}. Run \`npm run fixtures\` first.`);
   process.exit(1);
@@ -46,7 +49,14 @@ if (!process.argv.includes('--skip-build')) {
 }
 
 rmSync(outDir, { recursive: true, force: true });
-const env = { ...process.env, CLIPPER_CAPTURE: outDir, CLIPPER_CAPTURE_MEDIA: media.join(',') };
+const env = {
+  ...process.env,
+  CLIPPER_CAPTURE: outDir,
+  CLIPPER_CAPTURE_MEDIA: media.join(','),
+  CLIPPER_GOLDEN_DIR: join(root, 'tests', 'golden'),
+};
+if (process.argv.includes('--update-golden')) env.CLIPPER_GOLDEN_UPDATE = '1';
+if (goldenOnly) env.CLIPPER_CAPTURE_ONLY = 'golden';
 if (!skipSync) env.CLIPPER_CAPTURE_SYNC = sync;
 else delete env.CLIPPER_CAPTURE_SYNC;
 
@@ -73,6 +83,18 @@ const check = (ok, text) => {
 };
 
 check(report.ok, `capture run finished${report.error ? `: ${report.error}` : ''}`);
+const g = report.goldenFrames;
+if (g) {
+  const failedNames = g.failed.map((f) => `${f.name} (${f.diff})`).join(', ');
+  check(
+    g.failed.length === 0,
+    `golden frames: ${g.total} rendered, ${g.created.length} new reference(s), max diff ${g.maxDiff}/255 (limit ${g.limit})${failedNames ? `; differ: ${failedNames}` : ''}`,
+  );
+} else check(false, 'golden frames: not rendered');
+if (goldenOnly) {
+  console.log(`\n${lines.join('\n')}\n\nGolden frames: ${join(outDir, 'golden-review')}`);
+  process.exit(failures.length ? 1 : 0);
+}
 if (report.golden)
   check(
     report.golden.meanAbsDiff <= MAX_GOLDEN_DIFF,
@@ -94,11 +116,40 @@ if (a) {
   check(startsWithSound(a.export), `exported audio has sound from the first ms (first 12 ms peaks: ${fmt(a.export)})`);
 } else check(false, 'audio start: not measured');
 
+if (report.denoise)
+  check(
+    !report.denoise.error,
+    `noise reduction: cleaned copy ready in ${report.denoise.ms} ms${report.denoise.error ? ` (${report.denoise.error})` : ''}`,
+  );
+else check(false, 'noise reduction: not run');
+
+if (report.transitions !== undefined)
+  check(
+    report.transitions === 2 && report.markers === 2,
+    `Ctrl+D added ${report.transitions} transition(s) (want 2: dissolve + cross-fade); ${report.markers} marker(s)`,
+  );
+else check(false, 'transitions and markers: not run');
+
+if (report.style)
+  check(
+    report.style.texts >= 1 && report.style.effects >= 1 && report.style.music >= 1,
+    `style: ${report.style.texts} text item(s), ${report.style.effects} effect(s), ${report.style.music} music clip(s) on the styled short`,
+  );
+else check(false, 'style (text + effects): not run');
+
 if (report.cutGapMs !== undefined)
   check(report.cutGapMs <= MAX_CUT_GAP_MS, `jump cut: longest near-silence at the cut ${report.cutGapMs} ms (max ${MAX_CUT_GAP_MS})`);
 else check(false, 'jump cut: not measured');
 
-const expected = { first: 6, cut: 6, 'sync-start (10-45 s)': 35, 'sync-middle (1800-1840 s)': 40, 'sync-end (3540-3595 s)': 55 };
+const expected = {
+  first: 6,
+  cut: 6,
+  denoised: 6,
+  styled: 6,
+  'sync-start (10-45 s)': 35,
+  'sync-middle (1800-1840 s)': 40,
+  'sync-end (3540-3595 s)': 55,
+};
 for (const e of report.exports ?? []) {
   const want = expected[e.short];
   const hasAv = e.streams.some((s) => s.startsWith('video:h264')) && e.streams.some((s) => s.startsWith('audio:aac'));
@@ -107,6 +158,13 @@ for (const e of report.exports ?? []) {
     check(
       Math.abs((e.durationSec ?? 0) - want) <= MAX_DURATION_ERROR,
       `${e.short}: duration ${e.durationSec?.toFixed(3)} s (want ${want} s) · ${e.elapsedText}`,
+    );
+  // Loudness normalization (on by default): the tone fixtures land on -14 LUFS. The sync shorts are
+  // mostly silence with short beeps, so their true peak, not loudness, sets the gain: not checked.
+  if (!e.sync)
+    check(
+      e.loudness !== null && Math.abs(e.loudness - -14) <= 1,
+      `${e.short}: loudness ${e.loudness?.toFixed(1) ?? 'n/a'} LUFS (want -14 ± 1)`,
     );
   if (e.sync) {
     const s = e.sync;

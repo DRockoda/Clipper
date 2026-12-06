@@ -1,4 +1,5 @@
-import { Compositor, rasterizeText, type LayerTexture, type Rotation } from '@clipper/render';
+import { defaultTextStyle } from '@clipper/core';
+import { Compositor, rasterizeStyledText, type LayerTexture, type Rotation } from '@clipper/render';
 import type { VideoSample } from 'mediabunny';
 import { layoutTestScene, type SceneSource } from './scene';
 
@@ -66,17 +67,10 @@ export class SceneRenderer {
 
   private drawText(text: string): void {
     const c = this.compositor;
-    const fontSize = Math.round(c.width * 0.05);
-    const key = `${text}|${fontSize}`;
+    const key = `${text}|${c.width}`;
     if (key !== this.textKey) {
-      const raster = rasterizeText(text, {
-        font: `800 ${fontSize}px "Segoe UI", system-ui, sans-serif`,
-        color: '#ffffff',
-        strokeColor: '#000000',
-        strokeWidth: Math.max(2, fontSize * 0.08),
-        maxWidth: c.width * 0.85,
-        align: 'center',
-      });
+      const style = { ...defaultTextStyle(), font: 'Segoe UI', size: 54, maxWidth: 0.85, strokes: [{ color: '#000000', width: 4 }] };
+      const raster = rasterizeStyledText({ content: text, style, pxScale: c.width / 1080 });
       c.upload(this.textTexture, raster.canvas, raster.width, raster.height, 0, true);
       this.textKey = key;
       this.textSize = { width: raster.width, height: raster.height };

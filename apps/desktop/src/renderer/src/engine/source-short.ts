@@ -30,16 +30,31 @@ export function sourceShort(media: MediaAsset): Short {
   return fitted;
 }
 
-/** What each media item decodes from: the seek-friendly copy for pictures when there is one. */
-export function resolveMedia(rt: MediaRuntime | undefined): ResolvedMedia | null {
+/** What each media item decodes from. `preview` uses the seek-friendly copy for pictures when there is one. */
+export function resolveMedia(rt: MediaRuntime | undefined, preview = true): ResolvedMedia | null {
   const s = rt?.summary;
   if (!s || rt.status !== 'ready') return null;
-  if (s.kind === 'image') return { kind: 'image', videoUrl: s.playable.url, audioUrl: null };
+  const base = {
+    durationMicros: s.kind === 'image' || s.durationSec === null ? Infinity : Math.round(s.durationSec * 1e6),
+    peaks: s.peaks ? { url: s.peaks.url, perSecond: s.peaksPerSecond } : null,
+    denoised: denoisedUrls(rt),
+  };
+  if (s.kind === 'image') return { ...base, kind: 'image', videoUrl: s.playable.url, audioUrl: null };
   return {
+    ...base,
     kind: s.hasVideo ? 'video' : 'audio',
-    videoUrl: s.hasVideo ? (s.seek?.url ?? s.playable.url) : null,
+    videoUrl: s.hasVideo ? ((preview ? s.seek?.url : null) ?? s.playable.url) : null,
     audioUrl: s.hasAudio ? s.playable.url : null,
   };
+}
+
+function denoisedUrls(rt: MediaRuntime): ResolvedMedia['denoised'] {
+  const out: ResolvedMedia['denoised'] = {};
+  for (const level of ['light', 'strong'] as const) {
+    const url = rt.denoised?.[level]?.url;
+    if (url) out[level] = url;
+  }
+  return out;
 }
 
 let lastKey = '';
@@ -53,7 +68,9 @@ export function stableResolver(media: Record<string, MediaRuntime>): MediaResolv
     const r = resolveMedia(rt);
     if (!r) continue;
     table.set(id, r);
-    parts.push(`${id}=${r.kind}|${r.videoUrl ?? ''}|${r.audioUrl ?? ''}`);
+    parts.push(
+      `${id}=${r.kind}|${r.videoUrl ?? ''}|${r.audioUrl ?? ''}|${r.peaks?.url ?? ''}|${r.denoised?.light ?? ''}|${r.denoised?.strong ?? ''}`,
+    );
   }
   const key = parts.sort().join(';');
   if (key !== lastKey) {
@@ -65,14 +82,5 @@ export function stableResolver(media: Record<string, MediaRuntime>): MediaResolv
 
 /** Export always decodes the full-quality file, never the seek-friendly preview copy. */
 export function exportResolver(media: Record<string, MediaRuntime>): MediaResolver {
-  return (id) => {
-    const s = media[id]?.summary;
-    if (!s || media[id]?.status !== 'ready') return null;
-    if (s.kind === 'image') return { kind: 'image', videoUrl: s.playable.url, audioUrl: null };
-    return {
-      kind: s.hasVideo ? 'video' : 'audio',
-      videoUrl: s.hasVideo ? s.playable.url : null,
-      audioUrl: s.hasAudio ? s.playable.url : null,
-    };
-  };
+  return (id) => resolveMedia(media[id], false);
 }

@@ -17,8 +17,24 @@ export interface AudioClip {
   end: number;
   /** Source time at `start`. */
   sourceIn: number;
-  /** Linear gain. */
+  /** Linear gain (ignored when `gainCurve` is set). */
   gain: number;
+  /** Playback speed: source seconds per timeline second (default 1). Pitch follows speed. */
+  rate?: number;
+  /** Stereo position, -1 left … 1 right (ignored when `panCurve` is set). */
+  pan?: number;
+  /** Gain over time (volume keyframes, fades, cross-fades, ducking), sampled from `start`. */
+  gainCurve?: AutomationCurve;
+  panCurve?: AutomationCurve;
+  /** Changes whenever the curves change, so the clip is rescheduled. */
+  key?: string;
+}
+
+/** Values every `step` seconds from timeline time `start`. */
+export interface AutomationCurve {
+  start: number;
+  step: number;
+  values: Float32Array;
 }
 
 export interface ClockAnchor {
@@ -37,18 +53,22 @@ export interface BufferPlacement {
 /** Short fades at clip edges stop cuts from clicking. */
 export const EDGE_FADE_SEC = 0.003;
 
-/** Where a decoded buffer lands, trimmed to its clip and to `notBefore` (the playhead when playback started). */
+/**
+ * Where a decoded buffer lands, trimmed to its clip and to `notBefore` (the playhead when playback
+ * started). `offset` and `duration` are in buffer (source) seconds, as AudioBufferSourceNode wants.
+ */
 export function placeBuffer(
-  clip: Pick<AudioClip, 'start' | 'end' | 'sourceIn'>,
+  clip: Pick<AudioClip, 'start' | 'end' | 'sourceIn' | 'rate'>,
   buffer: Pick<WrappedAudioBuffer, 'timestamp' | 'duration'>,
   anchor: ClockAnchor,
   notBefore: number,
 ): BufferPlacement | null {
-  const bufStart = clip.start + (buffer.timestamp - clip.sourceIn);
+  const rate = clip.rate ?? 1;
+  const bufStart = clip.start + (buffer.timestamp - clip.sourceIn) / rate;
   const from = Math.max(bufStart, clip.start, notBefore);
-  const to = Math.min(bufStart + buffer.duration, clip.end);
+  const to = Math.min(bufStart + buffer.duration / rate, clip.end);
   if (to - from <= 1e-6) return null;
-  return { when: anchor.ctx + (from - anchor.timeline), offset: from - bufStart, duration: to - from };
+  return { when: anchor.ctx + (from - anchor.timeline), offset: (from - bufStart) * rate, duration: (to - from) * rate };
 }
 
 /** dB → linear gain. -60 dB and below is silence. */
@@ -58,7 +78,9 @@ export function dbToGain(db: number): number {
 
 interface ClipStream {
   clip: AudioClip;
+  /** First node of the clip's chain (edge fades → curve gain → panner → destination). */
   gain: GainNode;
+  chain: AudioNode[];
   iterator: AsyncGenerator<WrappedAudioBuffer, void, unknown> | null;
   /** Timeline time scheduled so far. */
   scheduledUntil: number;
@@ -142,17 +164,49 @@ export class AudioScheduler {
 
   private createStream(clip: AudioClip): ClipStream {
     const gain = this.ctx.createGain();
-    gain.connect(this.destination);
+    const chain: AudioNode[] = [gain];
     const from = Math.max(clip.start, this.notBefore);
     // Fade in at the clip start (or where playback starts inside it) and out at its end.
     const startCtx = this.toCtx(from);
     const endCtx = this.toCtx(clip.end);
     const fade = Math.min(EDGE_FADE_SEC, (endCtx - startCtx) / 2);
+    const level = clip.gainCurve ? 1 : clip.gain;
     gain.gain.setValueAtTime(0, Math.max(0, startCtx));
-    gain.gain.linearRampToValueAtTime(clip.gain, Math.max(0, startCtx + fade));
-    gain.gain.setValueAtTime(clip.gain, Math.max(0, endCtx - fade));
+    gain.gain.linearRampToValueAtTime(level, Math.max(0, startCtx + fade));
+    gain.gain.setValueAtTime(level, Math.max(0, endCtx - fade));
     gain.gain.linearRampToValueAtTime(0, Math.max(0, endCtx));
-    return { clip, gain, iterator: null, scheduledUntil: from, nodes: new Set(), pumping: null, done: false };
+    if (clip.gainCurve) {
+      const env = this.ctx.createGain();
+      this.applyCurve(env.gain, clip.gainCurve, from, clip.end);
+      chain.push(env);
+    }
+    if (clip.panCurve || (clip.pan ?? 0) !== 0) {
+      const panner = this.ctx.createStereoPanner();
+      if (clip.panCurve) this.applyCurve(panner.pan, clip.panCurve, from, clip.end);
+      else panner.pan.value = clip.pan ?? 0;
+      chain.push(panner);
+    }
+    for (let i = 0; i < chain.length - 1; i++) chain[i]!.connect(chain[i + 1]!);
+    chain[chain.length - 1]!.connect(this.destination);
+    return { clip, gain, chain, iterator: null, scheduledUntil: from, nodes: new Set(), pumping: null, done: false };
+  }
+
+  /** Schedules the part of `curve` from timeline time `from` to `to` on a parameter. */
+  private applyCurve(param: AudioParam, curve: AutomationCurve, from: number, to: number): void {
+    const n = curve.values.length;
+    const i0 = Math.min(n - 1, Math.max(0, Math.floor((from - curve.start) / curve.step)));
+    const i1 = Math.min(n - 1, Math.max(i0 + 1, Math.ceil((to - curve.start) / curve.step)));
+    param.setValueAtTime(curve.values[i0]!, Math.max(0, this.toCtx(curve.start + i0 * curve.step)));
+    if (i1 <= i0 || n < 2) return;
+    const slice = curve.values.slice(i0, i1 + 1);
+    const at = this.toCtx(curve.start + i0 * curve.step);
+    const duration = (i1 - i0) * curve.step;
+    if (at < 0) {
+      // Starts before the context began: hold the first value instead.
+      param.setValueAtTime(slice[slice.length - 1]!, Math.max(0, at + duration));
+      return;
+    }
+    param.setValueCurveAtTime(slice, at + 1e-6, duration);
   }
 
   private async pump(stream: ClipStream, horizon: number, gen: number): Promise<void> {
@@ -165,8 +219,9 @@ export class AudioScheduler {
           stream.done = true;
           return;
         }
-        const sourceFrom = clip.sourceIn + Math.max(0, this.notBefore - clip.start);
-        const sourceTo = clip.sourceIn + (clip.end - clip.start);
+        const rate = clip.rate ?? 1;
+        const sourceFrom = clip.sourceIn + Math.max(0, this.notBefore - clip.start) * rate;
+        const sourceTo = clip.sourceIn + (clip.end - clip.start) * rate;
         stream.iterator = sink.buffers(sourceFrom, sourceTo);
       }
       while (gen === this.generation && !stream.done && stream.scheduledUntil < horizon) {
@@ -177,16 +232,18 @@ export class AudioScheduler {
           return;
         }
         const placement = placeBuffer(clip, result.value, this.anchor, this.notBefore);
-        const bufEnd = clip.start + (result.value.timestamp - clip.sourceIn) + result.value.duration;
+        const rate = clip.rate ?? 1;
+        const bufEnd = clip.start + (result.value.timestamp - clip.sourceIn + result.value.duration) / rate;
         stream.scheduledUntil = Math.max(stream.scheduledUntil, bufEnd);
         if (!placement) continue;
         const node = this.ctx.createBufferSource();
         node.buffer = result.value.buffer;
+        if (rate !== 1) node.playbackRate.value = rate;
         node.connect(stream.gain);
         // A buffer that should already be playing starts now, skipping what was missed.
         const late = Math.max(0, this.ctx.currentTime - placement.when);
-        if (late >= placement.duration) continue;
-        node.start(placement.when + late, placement.offset + late, placement.duration - late);
+        if (late * rate >= placement.duration) continue;
+        node.start(placement.when + late, placement.offset + late * rate, placement.duration - late * rate);
         stream.nodes.add(node);
         node.onended = () => {
           stream.nodes.delete(node);
@@ -222,7 +279,7 @@ export class AudioScheduler {
       node.disconnect();
     }
     s.nodes.clear();
-    s.gain.disconnect();
+    for (const node of s.chain) node.disconnect();
     s.done = true;
   }
 
@@ -232,5 +289,14 @@ export class AudioScheduler {
 }
 
 function sameClip(a: AudioClip, b: AudioClip): boolean {
-  return a.url === b.url && a.start === b.start && a.end === b.end && a.sourceIn === b.sourceIn && a.gain === b.gain;
+  return (
+    a.url === b.url &&
+    a.start === b.start &&
+    a.end === b.end &&
+    a.sourceIn === b.sourceIn &&
+    a.gain === b.gain &&
+    (a.rate ?? 1) === (b.rate ?? 1) &&
+    (a.pan ?? 0) === (b.pan ?? 0) &&
+    a.key === b.key
+  );
 }

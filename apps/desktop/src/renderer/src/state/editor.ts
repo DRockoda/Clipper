@@ -1,32 +1,62 @@
 import {
+  addDefaultTransitions,
+  addEffect,
+  addMarker,
+  addTransition,
+  applyEffectStack,
   closeGaps,
   copyItems,
   createId,
   createProject,
   createShort,
   DEFAULT_CANVAS,
+  defaultParams,
+  effectDef,
   expandLinked,
   findItem,
+  findTransition,
+  MARKER_COLORS,
+  normalizeTransitions,
   hasLinks,
   History,
   insertClip,
+  insertText,
+  mapItems,
+  nearestCut,
+  newEffect,
   linkItems,
   nextShortName,
   pasteItems,
   removeItems,
+  removeMarkers,
+  removeTransitions,
   rippleDelete,
   secondsToMicros,
   SHORT_COLORS,
   splitAt,
+  textItemFromPreset,
+  transitionDef,
   unlinkItems,
+  updateMarker,
   type Canvas,
   type ClipboardData,
+  type EffectStackPreset,
+  type Marker,
   type MediaAsset,
   type Project,
   type Short,
+  type TextPreset,
 } from '@clipper/core';
 import { create } from 'zustand';
-import type { DerivedEvent, IngestEvent, IngestSummary, OpenedProject, RecentProject, RecoverableProject } from '../../../shared/ipc';
+import type {
+  DenoiseLevel,
+  DerivedEvent,
+  IngestEvent,
+  IngestSummary,
+  OpenedProject,
+  RecentProject,
+  RecoverableProject,
+} from '../../../shared/ipc';
 
 /**
  * The document being edited, its undo history, selection, and the runtime state of its media
@@ -42,6 +72,14 @@ export interface MediaRuntime {
   error: string | null;
   /** 0..1 while the seek-friendly copy is being made in the background. */
   seekFraction: number | null;
+  /** Noise-reduced copies of the sound: URL when ready, a fraction while being made. */
+  denoised?: Partial<Record<DenoiseLevel, DenoisedCopy>>;
+}
+
+export interface DenoisedCopy {
+  url: string | null;
+  fraction: number;
+  error?: string;
 }
 
 /** A file being imported that isn't in the project yet. */
@@ -61,7 +99,8 @@ export interface Doc {
 }
 
 export type EditorMode = 'source' | 'timeline';
-export type TimelineTool = 'select' | 'razor';
+/** Select (V), razor (C), ripple edit (B), rolling edit (N). */
+export type TimelineTool = 'select' | 'razor' | 'ripple' | 'roll';
 
 export interface SourceRange {
   in: number | null;
@@ -85,7 +124,10 @@ export interface EditorState {
   doc: Doc | null;
   history: HistoryInfo;
   activeShortId: string | null;
+  /** Selected items and transitions (by id). */
   selection: string[];
+  /** Selected marker on the ruler (selecting clips clears it, and the other way round). */
+  selectedMarkerId: string | null;
   media: Record<string, MediaRuntime>;
   pending: PendingImport[];
   selectedMediaId: string | null;
@@ -122,6 +164,7 @@ export const useEditor = create<EditorState>(() => ({
   history: historyInfo(),
   activeShortId: null,
   selection: [],
+  selectedMarkerId: null,
   media: {},
   pending: [],
   selectedMediaId: null,
@@ -197,8 +240,10 @@ export function commitShort(label: string, fn: (s: Short) => Short | { short: Sh
   commitProject(label, (p) => replaceShort(p, next), select ? { selection: select } : undefined);
 }
 
+/** Puts a changed short into the project. Transitions are re-checked here, so every edit keeps them on valid cuts. */
 export function replaceShort(project: Project, short: Short): Project {
-  return { ...project, shorts: project.shorts.map((s) => (s.id === short.id ? short : s)) };
+  const next = normalizeTransitions(short);
+  return { ...project, shorts: project.shorts.map((s) => (s.id === next.id ? next : s)) };
 }
 
 /** Starts a drag: changes previewed until endGesture() become one undo step. */
@@ -282,9 +327,9 @@ export function select(ids: string[], options: { additive?: boolean; linked?: bo
       if (allIn) current.delete(id);
       else current.add(id);
     }
-    set({ selection: [...current] });
+    set({ selection: [...current], selectedMarkerId: null });
   } else {
-    set({ selection: [...expanded] });
+    set({ selection: [...expanded], selectedMarkerId: null });
   }
 }
 
@@ -312,7 +357,7 @@ export function setSourceRange(mediaId: string, range: Partial<SourceRange>): vo
 }
 
 export function setActiveShort(id: string): void {
-  set({ activeShortId: id, selection: [], mode: 'timeline' });
+  set({ activeShortId: id, selection: [], selectedMarkerId: null, mode: 'timeline' });
 }
 
 // ------------------------------------------------------------------ shorts
@@ -322,7 +367,12 @@ export function addShort(canvas?: Canvas): string | null {
   if (!doc) return null;
   const base = activeShort()?.canvas ?? DEFAULT_CANVAS;
   const short = createShort(nextShortName(doc.project), canvas ?? base, SHORT_COLORS[doc.project.shorts.length % SHORT_COLORS.length]);
-  commitProject('New short', (p) => ({ ...p, shorts: [...p.shorts, short] }), { activeShortId: short.id, selection: [], mode: 'timeline' });
+  commitProject('New short', (p) => ({ ...p, shorts: [...p.shorts, short] }), {
+    activeShortId: short.id,
+    selection: [],
+    selectedMarkerId: null,
+    mode: 'timeline',
+  });
   return short.id;
 }
 
@@ -353,6 +403,7 @@ export function duplicateShort(id: string): void {
   commitProject('Duplicate short', (p) => ({ ...p, shorts: [...p.shorts.slice(0, at + 1), copy, ...p.shorts.slice(at + 1)] }), {
     activeShortId: copy.id,
     selection: [],
+    selectedMarkerId: null,
     mode: 'timeline',
   });
 }
@@ -365,7 +416,11 @@ export function deleteShort(id: string): void {
   }
   const remaining = doc.project.shorts.filter((s) => s.id !== id);
   const active = get().activeShortId === id ? remaining[0]!.id : get().activeShortId;
-  commitProject('Delete short', (p) => ({ ...p, shorts: p.shorts.filter((s) => s.id !== id) }), { activeShortId: active, selection: [] });
+  commitProject('Delete short', (p) => ({ ...p, shorts: p.shorts.filter((s) => s.id !== id) }), {
+    activeShortId: active,
+    selection: [],
+    selectedMarkerId: null,
+  });
 }
 
 export function updateShort(id: string, label: string, fn: (s: Short) => Short): void {
@@ -436,12 +491,150 @@ export function splitAtTime(time: number): void {
 }
 
 export function deleteSelection(ripple: boolean): void {
-  const sel = get().selection;
+  const { selection: sel, selectedMarkerId } = get();
+  if (selectedMarkerId) {
+    commitShort('Delete marker', (short) => removeMarkers(short, [selectedMarkerId]));
+    set({ selectedMarkerId: null });
+    return;
+  }
   if (!sel.length) return;
-  commitShort(ripple ? 'Ripple delete' : 'Delete', (short) => ({
-    short: ripple ? rippleDelete(short, sel) : removeItems(short, sel),
-    select: [],
-  }));
+  commitShort(ripple ? 'Ripple delete' : 'Delete', (short) => {
+    const transitions = sel.filter((id) => findTransition(short, id));
+    const items = sel.filter((id) => !transitions.includes(id));
+    let next = removeTransitions(short, transitions);
+    if (items.length) next = ripple ? rippleDelete(next, items) : removeItems(next, items);
+    return { short: next, select: [] };
+  });
+}
+
+// ------------------------------------------------------------------ library: text, effects, transitions
+
+/** Adds a text item from a library preset at `time`, on a free track above the picture, and selects it. */
+export function addTextFromPreset(
+  preset: Pick<TextPreset, 'content' | 'style' | 'animation' | 'placement' | 'rotation' | 'duration'>,
+  time: number,
+): void {
+  setMode('timeline');
+  commitShort('Add text', (s) => {
+    const r = insertText(s, textItemFromPreset(preset, { start: time, canvas: s.canvas }));
+    return { short: r.short, select: [r.id] };
+  });
+}
+
+/** Selected clips an effect can go on (video and text, not sound). */
+function selectedVisualIds(type: string | null): Set<string> {
+  const short = activeShort();
+  const sel = new Set(get().selection);
+  const def = type ? effectDef(type) : null;
+  const out = new Set<string>();
+  if (!short) return out;
+  for (const t of short.tracks)
+    for (const i of t.items)
+      if (sel.has(i.id) && i.type !== 'audio' && !t.locked && (!def || def.appliesTo.includes(i.type))) out.add(i.id);
+  return out;
+}
+
+/** Adds an effect to one clip (dropped on it) or to every selected picture clip. */
+export function addEffectTo(type: string, itemId?: string): void {
+  const ids = itemId ? new Set([itemId]) : selectedVisualIds(type);
+  if (!ids.size) {
+    notify('Select a video or text clip first, or drag the effect onto one.');
+    return;
+  }
+  const def = effectDef(type);
+  commitShort(`Add ${def?.name ?? 'effect'}`, (s) =>
+    mapItems(s, (i) =>
+      ids.has(i.id) && i.type !== 'audio' && (!def || def.appliesTo.includes(i.type))
+        ? addEffect(i, newEffect(type, def ? defaultParams(def.params) : {}))
+        : i,
+    ),
+  );
+}
+
+export function applyEffectPresetTo(preset: EffectStackPreset, itemId?: string): void {
+  const ids = itemId ? new Set([itemId]) : selectedVisualIds(null);
+  if (!ids.size) {
+    notify('Select a video or text clip first, or drag the preset onto one.');
+    return;
+  }
+  commitShort(`Apply ${preset.name}`, (s) =>
+    mapItems(s, (i) => (ids.has(i.id) && i.type !== 'audio' ? applyEffectStack(i, preset.effects, true) : i)),
+  );
+}
+
+/** Puts a transition from the library on the cut nearest `time` (on the selected clips' tracks, or any track of its kind). */
+export function addTransitionAt(time: number, type: string): void {
+  const short = activeShort();
+  const def = transitionDef(type);
+  if (!short || !def) return;
+  const sel = new Set(get().selection);
+  const tracks = short.tracks.flatMap((t, i) => (t.kind === def.kind && !t.locked ? [i] : []));
+  const preferred = tracks.filter((i) => short.tracks[i]!.items.some((it) => sel.has(it.id)));
+  let best: ReturnType<typeof nearestCut> = null;
+  for (const i of preferred.length ? preferred : tracks) {
+    const cut = nearestCut(short, i, time, 2_000_000);
+    if (cut && (!best || Math.abs(cut.time - time) < Math.abs(best.time - time))) best = cut;
+  }
+  if (!best) {
+    notify('Move the playhead near a cut between two clips, or drag the transition onto a cut.');
+    return;
+  }
+  const cut = best;
+  let id: string | null = null;
+  commitShort(`Add ${def.name}`, (s) => {
+    const r = addTransition(s, cut, def.type, def.defaultDuration, { params: defaultParams(def.params) });
+    id = r.id;
+    return r.short;
+  });
+  if (id) set({ selection: [id], selectedMarkerId: null });
+}
+
+// ------------------------------------------------------------------ markers and transitions
+
+/** Adds a marker at `time` (M), cycling colours, and selects it. An existing marker there is selected instead. */
+export function addMarkerAt(time: number): void {
+  const short = activeShort();
+  if (!short) return;
+  const existing = short.markers.find((m) => m.time === time);
+  if (existing) {
+    set({ selectedMarkerId: existing.id, selection: [] });
+    return;
+  }
+  const color = MARKER_COLORS[short.markers.length % MARKER_COLORS.length]!;
+  let id = '';
+  commitShort('Add marker', (s) => {
+    const r = addMarker(s, time, { color });
+    id = r.id;
+    return r.short;
+  });
+  if (id) set({ selectedMarkerId: id, selection: [] });
+}
+
+export function selectMarker(id: string | null): void {
+  set({ selectedMarkerId: id, selection: id ? [] : get().selection });
+}
+
+export function editMarker(id: string, label: string, patch: Partial<Omit<Marker, 'id'>>): void {
+  commitShort(label, (s) => updateMarker(s, id, patch));
+}
+
+/**
+ * Ctrl+D (video), Ctrl+Shift+D (audio), Shift+D (both): the default transition at the cut nearest
+ * the playhead, on the tracks of the selected clips (all tracks when nothing is selected).
+ */
+export function addDefaultTransitionsAt(time: number, kinds: Array<'video' | 'audio'>): void {
+  const short = activeShort();
+  if (!short) return;
+  const sel = new Set(get().selection);
+  const selectedTracks = new Set(short.tracks.flatMap((t, i) => (t.items.some((it) => sel.has(it.id)) ? [i] : [])));
+  const indexes = short.tracks.flatMap((t, i) => (kinds.includes(t.kind) && (!selectedTracks.size || selectedTracks.has(i)) ? [i] : []));
+  let added: string[] = [];
+  commitShort('Add transition', (s) => {
+    const r = addDefaultTransitions(s, time, indexes, 2_000_000);
+    added = r.ids;
+    return r.short;
+  });
+  if (!added.length) notify('No cut near the playhead to put a transition on.');
 }
 
 export function toggleLinkSelection(): void {
@@ -504,6 +697,7 @@ function setDoc(opened: { project: Project; path: string | null; saved: Project 
     history: historyInfo(),
     activeShortId: opened.project.shorts[0]?.id ?? null,
     selection: [],
+    selectedMarkerId: null,
     media,
     pending: [],
     selectedMediaId: null,
@@ -564,6 +758,7 @@ export function closeProject(): void {
       history: historyInfo(),
       activeShortId: null,
       selection: [],
+      selectedMarkerId: null,
       media: {},
       pending: [],
       selectedMediaId: null,
@@ -799,10 +994,69 @@ function onDerivedEvent(e: DerivedEvent): void {
   const id = s.doc?.project.media.find((m) => m.fingerprint === e.fingerprint)?.id;
   const rt = id ? s.media[id] : undefined;
   if (!id || !rt) return;
-  if (e.type === 'seek-progress') updateRuntime(id, { seekFraction: e.fraction });
-  else if (e.type === 'seek-ready' && rt.summary)
-    updateRuntime(id, { seekFraction: null, summary: { ...rt.summary, seek: e.seek, seekPending: false } });
-  else updateRuntime(id, { seekFraction: null, summary: rt.summary ? { ...rt.summary, seekPending: false } : null });
+  switch (e.type) {
+    case 'seek-progress':
+      updateRuntime(id, { seekFraction: e.fraction });
+      break;
+    case 'seek-ready':
+      if (rt.summary) updateRuntime(id, { seekFraction: null, summary: { ...rt.summary, seek: e.seek, seekPending: false } });
+      break;
+    case 'seek-error':
+      updateRuntime(id, { seekFraction: null, summary: rt.summary ? { ...rt.summary, seekPending: false } : null });
+      break;
+    case 'denoise-progress':
+      setDenoised(id, e.level, { url: null, fraction: e.fraction });
+      break;
+    case 'denoise-ready':
+      setDenoised(id, e.level, { url: e.audio.url, fraction: 1 });
+      break;
+    case 'denoise-error':
+      setDenoised(id, e.level, { url: null, fraction: 0, error: e.message });
+      notify(`Noise reduction failed for ${mediaAsset(id)?.name ?? 'a file'}: ${e.message}`, 'error');
+      break;
+  }
+}
+
+// ------------------------------------------------------------------ noise reduction
+
+function setDenoised(mediaId: string, level: DenoiseLevel, copy: DenoisedCopy): void {
+  const rt = get().media[mediaId];
+  if (rt) updateRuntime(mediaId, { denoised: { ...rt.denoised, [level]: copy } });
+}
+
+/**
+ * Asks main for the cleaned copies the project's audio clips use and don't have yet (after the
+ * Inspector turns noise reduction on, or when a project opens). Until a copy is ready the clip
+ * plays its original sound.
+ */
+function requestDenoisedCopies(): void {
+  const s = get();
+  if (!s.doc) return;
+  const wanted = new Set<string>();
+  for (const short of s.doc.project.shorts)
+    for (const track of short.tracks)
+      for (const item of track.items) if (item.type === 'audio' && item.denoise !== 'off') wanted.add(`${item.mediaId}|${item.denoise}`);
+  for (const key of wanted) {
+    const [mediaId, level] = key.split('|') as [string, DenoiseLevel];
+    const rt = get().media[mediaId];
+    if (rt?.status !== 'ready' || !rt.summary?.hasAudio || rt.denoised?.[level]) continue;
+    setDenoised(mediaId, level, { url: null, fraction: 0 });
+    window.clipper.media.denoise(rt.summary.fingerprint, level).catch((err: unknown) => {
+      setDenoised(mediaId, level, { url: null, fraction: 0, error: errorText(err) });
+    });
+  }
+}
+
+/** Media whose cleaned copy a short still waits for (export holds until these are ready). */
+export function pendingDenoise(short: Short, media: EditorState['media'] = get().media): Array<{ mediaId: string; fraction: number }> {
+  const out = new Map<string, number>();
+  for (const track of short.tracks)
+    for (const item of track.items) {
+      if (item.type !== 'audio' || item.denoise === 'off') continue;
+      const copy = media[item.mediaId]?.denoised?.[item.denoise];
+      if (copy && !copy.url && !copy.error) out.set(item.mediaId, copy.fraction);
+    }
+  return [...out].map(([mediaId, fraction]) => ({ mediaId, fraction }));
 }
 
 // ------------------------------------------------------------------ startup wiring
@@ -812,6 +1066,9 @@ const AUTOSAVE_MS = 30_000;
 export function initEditor(): void {
   window.clipper.media.onIngestEvent(onIngestEvent);
   window.clipper.media.onDerivedEvent(onDerivedEvent);
+  useEditor.subscribe((s, prev) => {
+    if (s.doc?.project !== prev.doc?.project || s.media !== prev.media) requestDenoisedCopies();
+  });
   window.clipper.project.onCloseRequest(() => {
     guardUnsaved('Close The Clipper?', () => window.clipper.project.confirmClose());
   });

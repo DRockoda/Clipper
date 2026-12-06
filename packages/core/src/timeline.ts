@@ -1,6 +1,7 @@
 import { createId } from './ids';
+import { shiftKeyframes } from './keyframes';
+import { newAudioItem, newVideoItem } from './project';
 import type { AudioItem, Item, MediaAsset, Short, SourceItem, Track, VideoItem } from './schema/project';
-import { DEFAULT_CROP, DEFAULT_TRANSFORM } from './schema/project';
 import type { Micros } from './time';
 
 /**
@@ -25,6 +26,13 @@ export interface ItemRef {
 export const itemEnd = (item: Item): Micros => item.start + item.duration;
 
 export const isSourceItem = (item: Item): item is SourceItem => item.type === 'video' || item.type === 'audio';
+
+/** A freeze frame shows one source frame, so its length isn't limited by the media. */
+export const isFrozen = (item: Item): boolean => item.type === 'video' && item.freeze;
+
+/** Source time reached at the item's end. */
+export const sourceOut = (item: SourceItem): Micros =>
+  isFrozen(item) ? item.sourceIn : item.sourceIn + Math.round(item.duration * item.speed);
 
 export function shortDuration(short: Short): Micros {
   let end = 0;
@@ -60,22 +68,22 @@ export function expandLinked(short: Short, ids: Iterable<string>): Set<string> {
   return out;
 }
 
-const sortItems = (items: Item[]): Item[] => [...items].sort((a, b) => a.start - b.start);
+export const sortItems = (items: Item[]): Item[] => [...items].sort((a, b) => a.start - b.start);
 
-function withTracks(short: Short, tracks: Track[]): Short {
+export function withTracks(short: Short, tracks: Track[]): Short {
   return tracks.every((t, i) => t === short.tracks[i]) && tracks.length === short.tracks.length ? short : { ...short, tracks };
 }
 
-/** Moves an item's start edge to `newStart`, keeping its end (adjusts sourceIn). */
-function trimStartTo<T extends Item>(item: T, newStart: Micros): T {
+/** Moves an item's start edge to `newStart`, keeping its end (adjusts sourceIn; keyframes stay on their picture). */
+export function trimStartTo<T extends Item>(item: T, newStart: Micros): T {
   const delta = newStart - item.start;
-  const next = { ...item, start: newStart, duration: item.duration - delta };
-  if (isSourceItem(item)) (next as SourceItem).sourceIn = Math.max(0, Math.round(item.sourceIn + delta * item.speed));
+  const next = { ...item, start: newStart, duration: item.duration - delta, keyframes: shiftKeyframes(item.keyframes, -delta) };
+  if (isSourceItem(item) && !isFrozen(item)) (next as SourceItem).sourceIn = Math.max(0, Math.round(item.sourceIn + delta * item.speed));
   return next;
 }
 
 /** Splits an item at `time` (must be strictly inside). The right part gets `rightId`. */
-function splitItem<T extends Item>(item: T, time: Micros, rightId: string, rightLink?: string): [T, T] {
+export function splitItem<T extends Item>(item: T, time: Micros, rightId: string, rightLink?: string): [T, T] {
   const left = { ...item, duration: time - item.start };
   const right = trimStartTo({ ...item, id: rightId }, time);
   if (rightLink !== undefined) right.linkGroupId = rightLink;
@@ -167,21 +175,8 @@ export function insertClip(short: Short, opts: InsertClipOptions): { short: Shor
     tracks[index] = { ...cleared, items: sortItems([...cleared.items, item]) };
     ids.push(item.id);
   };
-  if (wantVideo) {
-    const v: VideoItem = {
-      ...base,
-      id: createId('item'),
-      type: 'video',
-      transform: { ...DEFAULT_TRANSFORM },
-      crop: { ...DEFAULT_CROP },
-      fit: 'fill',
-    };
-    place(videoIdx!, v);
-  }
-  if (wantAudio) {
-    const a: AudioItem = { ...base, id: createId('item'), type: 'audio', volumeDb: 0 };
-    place(audioIdx!, a);
-  }
+  if (wantVideo) place(videoIdx!, newVideoItem(base));
+  if (wantAudio) place(audioIdx!, newAudioItem(base));
   next = withTracks(next, tracks);
   return { short: next, ids };
 }
@@ -259,12 +254,12 @@ export function trimItem(
     if (edge === 'start') {
       const prevEnd = Math.max(0, ...others.filter((o) => itemEnd(o) <= item.start).map(itemEnd));
       lo = Math.max(lo, prevEnd - item.start);
-      if (isSourceItem(item)) lo = Math.max(lo, -Math.floor(item.sourceIn / item.speed));
+      if (isSourceItem(item) && !isFrozen(item)) lo = Math.max(lo, -Math.floor(item.sourceIn / item.speed));
       hi = Math.min(hi, item.duration - minDur);
     } else {
       const nextStart = Math.min(Infinity, ...others.filter((o) => o.start >= itemEnd(item)).map((o) => o.start));
       hi = Math.min(hi, nextStart - itemEnd(item));
-      if (isSourceItem(item)) {
+      if (isSourceItem(item) && !isFrozen(item)) {
         const total = mediaDuration(item.mediaId);
         if (Number.isFinite(total)) hi = Math.min(hi, Math.floor((total - item.sourceIn) / item.speed) - item.duration);
       }

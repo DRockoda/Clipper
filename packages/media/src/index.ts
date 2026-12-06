@@ -6,3 +6,4 @@ export * from './run';
 export * from './peaks';
 export * from './fingerprint';
 export * from './ingest';
+export * from './audio-process';

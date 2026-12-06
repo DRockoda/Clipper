@@ -28,10 +28,16 @@ const api: ClipperApi = {
     ingest: (paths) => ipcRenderer.invoke(IPC.ingest, paths),
     onIngestEvent: (listener) => subscribe<IngestEvent>(IPC.ingestEvent, listener),
     onDerivedEvent: (listener) => subscribe<DerivedEvent>(IPC.derivedEvent, listener),
+    denoise: (fingerprint, level) => ipcRenderer.invoke(IPC.denoise, fingerprint, level),
     saveExport: (request) => ipcRenderer.invoke(IPC.saveExport, request),
     pickExportPath: (name) => ipcRenderer.invoke(IPC.pickExportPath, name),
     cacheInfo: () => ipcRenderer.invoke(IPC.cacheInfo),
     clearCache: (keep) => ipcRenderer.invoke(IPC.clearCache, keep),
+  },
+  presets: {
+    list: () => ipcRenderer.invoke(IPC.presetsList),
+    save: (kind, preset) => ipcRenderer.invoke(IPC.presetsSave, kind, preset),
+    remove: (kind, id) => ipcRenderer.invoke(IPC.presetsRemove, kind, id),
   },
   project: {
     open: (path) => ipcRenderer.invoke(IPC.projectOpen, path),

@@ -1,4 +1,6 @@
 import {
+  addTransition,
+  defaultParams,
   expandLinked,
   findItem,
   frameDurationMicros,
@@ -6,20 +8,29 @@ import {
   itemEnd,
   itemsInBox,
   moveItems,
+  nearestCut,
+  rippleTrim,
+  rollEdit,
   shortDuration,
   snapDelta,
   snapTargets,
   splitAt,
   formatTimecode,
   tracksOfKind,
+  transitionDef,
+  transitionSpans,
   trimItem,
+  updateMarker,
+  updateTransition,
   type Short,
   type SnapTarget,
   type Track,
+  type Transition,
 } from '@clipper/core';
 import { cn, IconButton, Panel, Tooltip } from '@clipper/ui';
 import {
   ArrowLeftToLine,
+  Columns2,
   Eye,
   EyeOff,
   Link2,
@@ -29,6 +40,7 @@ import {
   Scissors,
   SquareSplitHorizontal,
   Trash2,
+  UnfoldHorizontal,
   Unlock,
   Volume2,
   VolumeX,
@@ -40,6 +52,8 @@ import {
   activeShort,
   beginGesture,
   cancelGesture,
+  addEffectTo,
+  applyEffectPresetTo,
   closeAllGaps,
   commitShort,
   deleteSelection,
@@ -47,14 +61,19 @@ import {
   mediaDurationLookup,
   previewShortGesture,
   select,
+  selectMarker,
   setMode,
   sourceSelection,
+  notify,
   splitAtTime,
   toggleLinkSelection,
   updateShort,
   useEditor,
 } from '../../state/editor';
 import { setPosition, shortTime, usePlayback } from '../../state/playback';
+import { MarkerEditor } from './MarkerEditor';
+import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, TRANSITION_DRAG_TYPE } from '../drag-types';
+import { usePresets } from '../../state/presets';
 import { MEDIA_DRAG_TYPE } from '../MediaPanel';
 import { rulerLabel, rulerTicks } from './ruler';
 import { TimelineItemView } from './TimelineItem';
@@ -65,6 +84,11 @@ const VIDEO_LANE_H = 56;
 const AUDIO_LANE_H = 44;
 /** Distance from a clip edge (px) that grabs the edge for trimming. */
 const EDGE_PX = 6;
+/** Distance from a transition's edge (px) that grabs it to change its length. */
+const TRANSITION_EDGE_PX = 5;
+/** A transition dropped this close (px) to a cut lands on it. */
+const DROP_CUT_PX = 40;
+
 /** Snap distance in screen pixels. */
 const SNAP_PX = 8;
 export const MIN_PX_PER_SEC = 0.5;
@@ -82,7 +106,21 @@ interface Lane {
 
 type Drag =
   | { kind: 'move'; ids: string[]; x0: number; grabKind: Track['kind']; lane0: number; edges: number[]; targets: SnapTarget[] }
-  | { kind: 'trim'; id: string; edge: 'start' | 'end'; x0: number; edgeTime: number; targets: SnapTarget[]; solo: boolean }
+  | {
+      kind: 'trim';
+      id: string;
+      edge: 'start' | 'end';
+      x0: number;
+      edgeTime: number;
+      targets: SnapTarget[];
+      solo: boolean;
+      /** trim: this clip only; ripple: later clips follow; roll: the cut moves between two clips. */
+      mode: 'trim' | 'ripple' | 'roll';
+      /** Roll: the clips left and right of the cut. */
+      pair?: [string, string];
+    }
+  | { kind: 'transition'; id: string; cut: number; alignment: Transition['alignment']; side: 'start' | 'end' }
+  | { kind: 'marker'; id: string; x0: number; time0: number; moved: boolean }
   | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; additive: boolean; base: string[] }
   | { kind: 'scrub' };
 
@@ -143,6 +181,10 @@ function TimelineBody({ short }: { short: Short }) {
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [razorX, setRazorX] = useState<number | null>(null);
   const [dropX, setDropX] = useState<number | null>(null);
+  const [dropCut, setDropCut] = useState<{ trackIndex: number; time: number } | null>(null);
+  const [editingMarker, setEditingMarker] = useState<string | null>(null);
+  const [dropClip, setDropClip] = useState<string | null>(null);
+  const selectedMarkerId = useEditor((s) => s.selectedMarkerId);
 
   const fps = short.canvas.fps;
   const frame = frameDurationMicros(fps);
@@ -150,6 +192,7 @@ function TimelineBody({ short }: { short: Short }) {
   const contentWidth = Math.max(view.width - HEADER_W, ((duration / 1e6 + 30) * pxPerSec) | 0);
   const selected = useMemo(() => new Set(selection), [selection]);
   const mediaById = useMemo(() => new Map((media ?? []).map((m) => [m.id, m])), [media]);
+  const spans = useMemo(() => transitionSpans(short), [short]);
 
   const lanes = useMemo<Lane[]>(() => {
     const out: Lane[] = [];
@@ -258,12 +301,44 @@ function TimelineBody({ short }: { short: Short }) {
     return { id, edge };
   };
 
+  /** The clip touching `id` at one of its edges (for rolling edits). */
+  const neighborAt = (id: string, edge: 'start' | 'end'): string | null => {
+    const ref = findItem(short, id);
+    if (!ref) return null;
+    const at = edge === 'start' ? ref.item.start : itemEnd(ref.item);
+    const other = ref.track.items.find((i) => i.id !== id && (edge === 'start' ? itemEnd(i) === at : i.start === at));
+    return other?.id ?? null;
+  };
+
+  const hitTransition = (target: EventTarget, x: number): { id: string; side: 'start' | 'end' | null } | null => {
+    const el = (target as HTMLElement).closest<HTMLElement>('[data-transition-id]');
+    const id = el?.dataset.transitionId;
+    const span = id ? spans.find((sp) => sp.transition.id === id) : undefined;
+    if (!span) return null;
+    const left = (span.start / 1e6) * pxPerSec;
+    const right = (span.end / 1e6) * pxPerSec;
+    const side = x - left <= TRANSITION_EDGE_PX ? 'start' : right - x <= TRANSITION_EDGE_PX ? 'end' : null;
+    return { id: span.transition.id, side };
+  };
+
   // ---------------------------------------------------------------- pointer handling
 
   const onLanesPointerDown = (e: React.PointerEvent): void => {
     if (e.button !== 0) return;
     setMode('timeline');
     const p = toContent(e);
+    const tr = hitTransition(e.target, p.x);
+    if (tr) {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      const span = spans.find((sp) => sp.transition.id === tr.id)!;
+      if (e.shiftKey || e.ctrlKey) select([tr.id], { additive: true, linked: false });
+      else if (!selected.has(tr.id)) select([tr.id], { linked: false });
+      if (tr.side && !span.track.locked) {
+        beginGesture();
+        drag.current = { kind: 'transition', id: tr.id, cut: span.cut, alignment: span.transition.alignment, side: tr.side };
+      }
+      return;
+    }
     const hit = hitItem(e.target, p.x);
     const additive = e.shiftKey || e.ctrlKey || e.metaKey;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -285,14 +360,19 @@ function TimelineBody({ short }: { short: Short }) {
         if (!selected.has(hit.id)) select([hit.id], { linked: !e.altKey });
         beginGesture();
         const edgeTime = hit.edge === 'start' ? ref.item.start : itemEnd(ref.item);
+        const neighbor = tool === 'roll' ? neighborAt(hit.id, hit.edge) : null;
+        const mode = tool === 'ripple' ? 'ripple' : neighbor ? 'roll' : 'trim';
+        const exclude = expandLinked(short, neighbor ? [hit.id, neighbor] : [hit.id]);
         drag.current = {
           kind: 'trim',
           id: hit.id,
           edge: hit.edge,
           x0: p.x,
           edgeTime,
-          targets: snapTargets(short, { playhead: time, exclude: expandLinked(short, [hit.id]) }),
+          targets: snapTargets(short, { playhead: time, exclude }),
           solo: e.altKey,
+          mode,
+          ...(neighbor ? { pair: (hit.edge === 'end' ? [hit.id, neighbor] : [neighbor, hit.id]) as [string, string] } : {}),
         };
         return;
       }
@@ -328,10 +408,22 @@ function TimelineBody({ short }: { short: Short }) {
     const p = toContent(e);
     const d = drag.current;
     if (!d) {
-      // Hover feedback: trim cursor near edges, cut line for the razor.
-      const hit = hitItem(e.target, p.x);
-      (e.currentTarget as HTMLElement).style.cursor =
-        tool === 'razor' ? (hit ? 'crosshair' : 'default') : hit?.edge ? 'ew-resize' : 'default';
+      // Hover feedback: trim cursor near edges (a cut cursor for rolling edits), cut line for the razor.
+      const tr = hitTransition(e.target, p.x);
+      const hit = tr ? null : hitItem(e.target, p.x);
+      (e.currentTarget as HTMLElement).style.cursor = tr
+        ? tr.side
+          ? 'ew-resize'
+          : 'pointer'
+        : tool === 'razor'
+          ? hit
+            ? 'crosshair'
+            : 'default'
+          : hit?.edge
+            ? tool === 'roll' && neighborAt(hit.id, hit.edge)
+              ? 'col-resize'
+              : 'ew-resize'
+            : 'default';
       if (tool === 'razor') setRazorX(hit ? p.x : null);
       return;
     }
@@ -369,7 +461,15 @@ function TimelineBody({ short }: { short: Short }) {
       if (line === null) delta = snapFrame(d.edgeTime + delta) - d.edgeTime;
       setSnapLine(line);
       const lookup = mediaDurationLookup();
-      previewShortGesture((base) => trimItem(base, d.id, d.edge, delta, lookup, { minDuration: frame, solo: d.solo }).short);
+      if (d.mode === 'ripple') previewShortGesture((base) => rippleTrim(base, d.id, d.edge, delta, lookup).short);
+      else if (d.mode === 'roll' && d.pair) previewShortGesture((base) => rollEdit(base, d.pair![0], d.pair![1], delta, lookup).short);
+      else previewShortGesture((base) => trimItem(base, d.id, d.edge, delta, lookup, { minDuration: frame, solo: d.solo }).short);
+    } else if (d.kind === 'transition') {
+      // Length from the dragged edge to the cut; a centred transition grows on both sides.
+      const edge = snapFrame(timeAt(p.x));
+      const reach = d.side === 'start' ? d.cut - edge : edge - d.cut;
+      const duration = Math.max(frame, d.alignment === 'center' ? 2 * reach : reach);
+      previewShortGesture((base) => updateTransition(base, d.id, (t) => ({ ...t, duration })));
     } else if (d.kind === 'box') {
       d.x1 = p.x;
       d.y1 = p.y;
@@ -391,12 +491,13 @@ function TimelineBody({ short }: { short: Short }) {
     setBox(null);
     if (!d) return;
     if (d.kind === 'move') endGesture('Move clips');
-    else if (d.kind === 'trim') endGesture('Trim');
+    else if (d.kind === 'trim') endGesture(d.mode === 'ripple' ? 'Ripple edit' : d.mode === 'roll' ? 'Rolling edit' : 'Trim');
+    else if (d.kind === 'transition') endGesture('Transition length');
   };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && drag.current && drag.current.kind !== 'box') {
+      if (e.key === 'Escape' && drag.current && drag.current.kind !== 'box' && drag.current.kind !== 'scrub') {
         drag.current = null;
         cancelGesture();
         setSnapLine(null);
@@ -419,7 +520,41 @@ function TimelineBody({ short }: { short: Short }) {
 
   // ---------------------------------------------------------------- drop from Media
 
+  /** The cut a transition dragged to `e` would land on. */
+  const cutForDrop = (e: React.DragEvent): { trackIndex: number; time: number; cut: NonNullable<ReturnType<typeof nearestCut>> } | null => {
+    const p = toContent(e);
+    const lane = laneAt(p.y);
+    if (!lane || lane.track.locked) return null;
+    const cut = nearestCut(short, lane.index, timeAt(p.x), (DROP_CUT_PX / pxPerSec) * 1e6);
+    return cut ? { trackIndex: lane.index, time: cut.time, cut } : null;
+  };
+
+  /** The picture clip under a dragged effect, if it can take one. */
+  const clipForEffect = (e: React.DragEvent): string | null => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-item-id]');
+    const ref = el?.dataset.itemId ? findItem(short, el.dataset.itemId) : undefined;
+    return ref && ref.item.type !== 'audio' && !ref.track.locked ? ref.item.id : null;
+  };
+
   const onDragOver = (e: React.DragEvent): void => {
+    if (e.dataTransfer.types.includes(EFFECT_DRAG_TYPE) || e.dataTransfer.types.includes(EFFECT_PRESET_DRAG_TYPE)) {
+      const id = clipForEffect(e);
+      setDropClip(id);
+      if (id) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }
+      return;
+    }
+    if (e.dataTransfer.types.includes(TRANSITION_DRAG_TYPE)) {
+      const target = cutForDrop(e);
+      setDropCut(target ? { trackIndex: target.trackIndex, time: target.time } : null);
+      if (target) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }
+      return;
+    }
     if (!e.dataTransfer.types.includes(MEDIA_DRAG_TYPE)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
@@ -428,6 +563,46 @@ function TimelineBody({ short }: { short: Short }) {
 
   const onDrop = (e: React.DragEvent): void => {
     setDropX(null);
+    setDropCut(null);
+    setDropClip(null);
+    const fx = e.dataTransfer.getData(EFFECT_DRAG_TYPE);
+    const fxPreset = e.dataTransfer.getData(EFFECT_PRESET_DRAG_TYPE);
+    if (fx || fxPreset) {
+      const id = clipForEffect(e);
+      if (!id) return;
+      e.preventDefault();
+      setMode('timeline');
+      if (fx) addEffectTo(fx, id);
+      else {
+        const preset = usePresets.getState().effects.find((p) => p.id === fxPreset);
+        if (preset) applyEffectPresetTo(preset, id);
+      }
+      select([id]);
+      return;
+    }
+    if (e.dataTransfer.types.includes(TRANSITION_DRAG_TYPE)) {
+      const def = transitionDef(e.dataTransfer.getData(TRANSITION_DRAG_TYPE));
+      const target = cutForDrop(e);
+      if (!def || !target) return;
+      e.preventDefault();
+      if (def.kind !== short.tracks[target.trackIndex]?.kind) {
+        notify(
+          def.kind === 'audio'
+            ? 'Drop audio transitions on a cut between sound clips.'
+            : 'Drop video transitions on a cut between picture clips.',
+        );
+        return;
+      }
+      setMode('timeline');
+      let id: string | null = null;
+      commitShort('Add transition', (s) => {
+        const r = addTransition(s, target.cut, def.type, def.defaultDuration, { params: defaultParams(def.params) });
+        id = r.id;
+        return r.short;
+      });
+      if (id) select([id], { linked: false });
+      return;
+    }
     const mediaId = e.dataTransfer.getData(MEDIA_DRAG_TYPE);
     const asset = mediaById.get(mediaId);
     const range = mediaId ? sourceSelection(mediaId) : null;
@@ -480,7 +655,11 @@ function TimelineBody({ short }: { short: Short }) {
         ref={scrollerRef}
         className="relative min-h-0 flex-1 overflow-auto"
         onDragOver={onDragOver}
-        onDragLeave={() => setDropX(null)}
+        onDragLeave={() => {
+          setDropX(null);
+          setDropCut(null);
+          setDropClip(null);
+        }}
         onDrop={onDrop}
       >
         <div className="relative" style={{ width: HEADER_W + contentWidth, height: RULER_H + lanesHeight + 24 }}>
@@ -507,11 +686,63 @@ function TimelineBody({ short }: { short: Short }) {
               {short.markers.map((m) => (
                 <div
                   key={m.id}
-                  className="absolute top-0 size-2 -translate-x-1/2 rotate-45"
-                  style={{ left: (m.time / 1e6) * pxPerSec, background: m.color }}
-                  title={m.name}
-                />
+                  className="group absolute top-0 flex h-full -translate-x-[5px] cursor-grab items-start"
+                  style={{ left: (m.time / 1e6) * pxPerSec }}
+                  title={`${m.name || 'Marker'} · double-click to edit`}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    if (e.button !== 0) return;
+                    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                    setMode('timeline');
+                    selectMarker(m.id);
+                    setPosition(key, m.time);
+                    beginGesture();
+                    drag.current = { kind: 'marker', id: m.id, x0: toContent(e).x, time0: m.time, moved: false };
+                  }}
+                  onPointerMove={(e) => {
+                    const d = drag.current;
+                    if (d?.kind !== 'marker') return;
+                    const x = toContent(e).x;
+                    if (!d.moved && Math.abs(x - d.x0) < 3) return;
+                    d.moved = true;
+                    let t = snapFrame(Math.max(0, d.time0 + dtime(d.x0, x)));
+                    if (snapping !== e.shiftKey) {
+                      const hitSnap = snapDelta([t], snapTargets(short, { playhead: time }), snapThreshold);
+                      if (hitSnap) t = hitSnap.target.time;
+                    }
+                    previewShortGesture((base) => updateMarker(base, d.id, { time: t }));
+                  }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    const d = drag.current;
+                    drag.current = null;
+                    if (d?.kind !== 'marker') return;
+                    if (d.moved) endGesture('Move marker');
+                    else cancelGesture();
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    setEditingMarker(m.id);
+                  }}
+                >
+                  <div
+                    className={cn('mt-0.5 h-2.5 w-2.5 rounded-[2px] rounded-bl-none', selectedMarkerId === m.id && 'ring-2 ring-white')}
+                    style={{ background: m.color }}
+                  />
+                  {m.name && (
+                    <span className="relative z-[1] ml-0.5 max-w-28 truncate rounded-sm bg-surface-2 px-0.5 text-[10px] leading-3 text-text">
+                      {m.name}
+                    </span>
+                  )}
+                </div>
               ))}
+              {editingMarker && short.markers.some((m) => m.id === editingMarker) && (
+                <MarkerEditor
+                  marker={short.markers.find((m) => m.id === editingMarker)!}
+                  left={(short.markers.find((m) => m.id === editingMarker)!.time / 1e6) * pxPerSec}
+                  onClose={() => setEditingMarker(null)}
+                />
+              )}
             </div>
           </div>
 
@@ -527,6 +758,33 @@ function TimelineBody({ short }: { short: Short }) {
                 onPointerCancel={onLanesPointerUp}
                 onPointerLeave={() => tool === 'razor' && setRazorX(null)}
               >
+                {spans
+                  .filter((sp) => sp.trackIndex === lane.index)
+                  .map((sp) => {
+                    const left = (sp.start / 1e6) * pxPerSec;
+                    const width = Math.max(6, ((sp.end - sp.start) / 1e6) * pxPerSec);
+                    const isSel = selected.has(sp.transition.id);
+                    return (
+                      <div
+                        key={sp.transition.id}
+                        data-transition-id={sp.transition.id}
+                        className={cn(
+                          'absolute top-1/2 z-[5] flex h-5 -translate-y-1/2 items-center justify-center overflow-hidden rounded border px-1 text-[9px] font-medium whitespace-nowrap shadow',
+                          isSel ? 'border-white bg-accent text-accent-fg' : 'border-white/60 bg-black/65 text-white',
+                        )}
+                        style={{ left, width }}
+                        title={`${transitionDef(sp.transition.type)?.name ?? sp.transition.type} · ${(sp.transition.duration / 1e6).toFixed(2)} s (drag an edge to change the length)`}
+                      >
+                        {width > 46 ? (transitionDef(sp.transition.type)?.name ?? sp.transition.type) : ''}
+                      </div>
+                    );
+                  })}
+                {dropCut?.trackIndex === lane.index && (
+                  <div
+                    className="pointer-events-none absolute inset-y-0 z-[6] w-1 -translate-x-1/2 rounded bg-accent"
+                    style={{ left: (dropCut.time / 1e6) * pxPerSec }}
+                  />
+                )}
                 {lane.track.items.map((item) => {
                   const left = (item.start / 1e6) * pxPerSec;
                   const right = (itemEnd(item) / 1e6) * pxPerSec;
@@ -539,7 +797,7 @@ function TimelineBody({ short }: { short: Short }) {
                       runtime={item.type === 'text' ? undefined : runtime[item.mediaId]}
                       pxPerSec={pxPerSec}
                       height={lane.height}
-                      selected={selected.has(item.id)}
+                      selected={selected.has(item.id) || dropClip === item.id}
                       locked={lane.track.locked}
                       viewLeft={viewLeft}
                       viewRight={viewRight}
@@ -640,6 +898,22 @@ function TimelineToolbar({ short }: { short: Short }) {
         onClick={() => useEditor.setState({ tool: 'razor' })}
       >
         <Scissors size={14} />
+      </IconButton>
+      <IconButton
+        label="Ripple edit tool (B): trimming an edge moves everything after it, so no gap opens"
+        size="sm"
+        active={tool === 'ripple'}
+        onClick={() => useEditor.setState({ tool: 'ripple' })}
+      >
+        <UnfoldHorizontal size={14} />
+      </IconButton>
+      <IconButton
+        label="Rolling edit tool (N): drag a cut to move it between two clips"
+        size="sm"
+        active={tool === 'roll'}
+        onClick={() => useEditor.setState({ tool: 'roll' })}
+      >
+        <Columns2 size={14} />
       </IconButton>
       <div className="mx-1 h-4 w-px bg-border" />
       <IconButton

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Notices, UnsavedPrompt } from '../editor/Dialogs';
 import { ExportDialog } from '../editor/ExportDialog';
 import { Inspector } from '../editor/Inspector';
-import { MediaPanel } from '../editor/MediaPanel';
+import { LibraryPanel } from '../editor/LibraryPanel';
 import { PreviewPanel } from '../editor/PreviewPanel';
 import { ShortsPanel } from '../editor/ShortsPanel';
 import { handleShortcut, registerExportShortcut } from '../editor/shortcuts';
@@ -85,7 +85,7 @@ function Workspace() {
         style={{ gridTemplateColumns: '272px minmax(0,1fr) 300px', gridTemplateRows: `minmax(0,1fr) ${timelineHeight}px` }}
       >
         <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_minmax(0,232px)] gap-px">
-          <MediaPanel />
+          <LibraryPanel />
           <Panel title="Shorts">
             <ShortsPanel />
           </Panel>

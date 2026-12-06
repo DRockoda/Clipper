@@ -3,9 +3,10 @@
 A free Windows desktop app for turning long videos into vertical shorts and reels: layouts for one or two
 speakers, picture-in-picture, masks, text, effects, music, auto captions and fast GPU export.
 
-> **Status: Stage 0 (foundations).** The app shell, media import for most formats, GPU preview, export
-> pipeline, installer and auto-update work. The editor itself (timeline, layouts, text, …) arrives from
-> Stage 1. See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/SPEC.md](docs/SPEC.md).
+> **Status: Stage 1, v0.2 "Style".** Import, Source mode, a multi-track timeline, MP4 export, styled and
+> animated text, keyframes, effects, transitions, noise reduction and loudness normalization work.
+> Link import, more export formats and settings come in v0.3; layouts and captions after that. See
+> [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/SPEC.md](docs/SPEC.md).
 
 ## Getting started
 
@@ -34,10 +35,13 @@ npm run dev            # starts the app with hot reload
 ### End-to-end check and screenshots
 
 `npm run e2e` builds the app and walks the main flow through the real UI: new project, import,
-In/Out in Source mode, create a short, play, export. It then checks the results:
+In/Out in Source mode, create a short, play, export, then a jump cut with noise reduction, a
+cross dissolve, markers, a hook title, a punch-in and music. It then checks the results:
 
-- **Golden frame:** the paused preview and the exported frame at the same time must match.
-- **Exports:** each has H.264 video, AAC audio and the expected duration.
+- **Golden frames:** every effect, transition and text animation, rendered and compared with
+  the references in `tests/golden/` (`-- --update-golden` to accept new ones). The paused
+  preview and the exported frame at the same time must match too.
+- **Exports:** each has H.264 video, AAC audio, the expected duration and −14 LUFS loudness.
 - **1-hour A/V sync:** `fixtures/podcast_1h_sync.mp4` has a flash and a beep every 5 s. Three
   30–60 s shorts are cut from its start, middle and end. The flashes and beeps must line up in
   every export, and the preview must keep up with the audio clock while it plays.
@@ -53,10 +57,10 @@ $env:CLIPPER_CAPTURE = "$PWD\bench-results\screens"; $env:CLIPPER_CAPTURE_MEDIA 
 
 ```
 apps/desktop        Electron app: main process, preload bridge, React renderer
-packages/core       Project model, time maths, schema migrations (no platform code)
-packages/media      FFmpeg/FFprobe: probing, import plans, remux/optimize, waveform peaks
+packages/core       Project model, timeline edits, keyframes, effect/transition registries (no platform code)
+packages/media      FFmpeg/FFprobe: probing, import plans, remux/optimize, peaks, noise reduction, loudness
 packages/playback   WebCodecs decoding (Mediabunny), frame queue, playback clock
-packages/render     WebGL2 compositor shared by preview and export, text rasterizer
+packages/render     WebGL2 compositor shared by preview and export: effects, transitions, LUTs, text
 packages/ui         Design tokens (dark + light) and base components
 scripts             FFmpeg download, fixtures, benchmarks, update test, icon
 docs                Spec, roadmap and decision records (docs/adr)

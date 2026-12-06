@@ -1,7 +1,9 @@
-import { activeVisuals, audioSegments, itemEnd, shortDuration, type Short } from '@clipper/core';
-import { AudioScheduler, dbToGain, FrameStream, MediaPool, type AudioClip } from '@clipper/playback';
+import { shortDuration, visualsAt, type Short } from '@clipper/core';
+import { AudioScheduler, FrameStream, MediaPool } from '@clipper/playback';
 import { BufferTarget, canEncodeVideo, CanvasSource, Mp4OutputFormat, Output } from 'mediabunny';
-import { ShortRenderer, type DrawLayer, type FrameSource } from './short-renderer';
+import { loadFontsFor } from '../fonts';
+import { AudioPlanner } from './audio-plan';
+import { ShortRenderer, type FrameSource } from './short-renderer';
 import type { MediaResolver } from './timeline-player';
 
 export const EXPORT_SAMPLE_RATE = 48000;
@@ -67,6 +69,7 @@ export async function exportShort(
   };
 
   try {
+    await loadFontsFor(short);
     // ---- audio mix
     options.onProgress?.({ phase: 'audio', fraction: 0 });
     const mix = await mixAudio(short, resolve, pool, seconds);
@@ -96,12 +99,19 @@ export async function exportShort(
       for (let i = 0; i < totalFrames; i++) {
         checkAbort();
         const t = Math.round((i * 1e6 * settings.fps.den) / settings.fps.num);
-        const visuals = activeVisuals(short, t);
-        const layers: DrawLayer[] = [];
+        const visuals = visualsAt(short, t, {
+          mediaDuration: (id) => resolve(id)?.durationMicros ?? Infinity,
+          frame: Math.round((1e6 * settings.fps.den) / settings.fps.num),
+        });
+        const frames = new Map<string, FrameSource>();
         const live = new Set<string>();
         for (const v of visuals) {
-          live.add(v.item.id);
-          layers.push({ item: v.item, frame: await frameFor(v.item.id, v.item.mediaId, v.sourceTime / 1e6) });
+          for (const l of [v.layer, v.next]) {
+            if (!l || l.item.type !== 'video') continue;
+            live.add(l.item.id);
+            const frame = await frameFor(l.item.id, l.item.mediaId, l.sourceTime / 1e6);
+            if (frame) frames.set(l.item.id, frame);
+          }
         }
         // Clips that ended free their decoders.
         for (const [id, s] of streams) {
@@ -110,7 +120,7 @@ export async function exportShort(
             streams.delete(id);
           }
         }
-        renderer.render(layers, short.canvas.background);
+        renderer.render(short, visuals, (id) => frames.get(id) ?? null);
         await video.add(t / 1e6, 1 / fpsValue);
         if (i % 5 === 0) options.onProgress?.({ phase: 'video', fraction: i / totalFrames });
       }
@@ -161,19 +171,9 @@ export async function exportShort(
 
 /** Mixes every audible clip into one stereo buffer, or null when the short is silent. */
 export async function mixAudio(short: Short, resolve: MediaResolver, pool: MediaPool, seconds: number): Promise<AudioBuffer | null> {
-  const clips: AudioClip[] = [];
-  for (const { item } of audioSegments(short, 0, shortDuration(short))) {
-    const media = resolve(item.mediaId);
-    if (!media?.audioUrl) continue;
-    clips.push({
-      id: item.id,
-      url: media.audioUrl,
-      start: item.start / 1e6,
-      end: itemEnd(item) / 1e6,
-      sourceIn: item.sourceIn / 1e6,
-      gain: dbToGain(item.volumeDb),
-    });
-  }
+  const planner = new AudioPlanner();
+  await planner.loadLevels(short, resolve);
+  const clips = planner.clips(short, resolve, 0, shortDuration(short));
   if (!clips.length) return null;
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * EXPORT_SAMPLE_RATE)), EXPORT_SAMPLE_RATE);
   const scheduler = new AudioScheduler(ctx, ctx.destination, async (url) => (await pool.get(url)).audio);

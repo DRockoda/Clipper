@@ -1,4 +1,13 @@
-import { ingestFile, parseFfprobeJson, probeArgs, runProcess, type IngestResult } from '@clipper/media';
+import {
+  ingestFile,
+  loudnessFilter,
+  measureLoudness,
+  parseFfprobeJson,
+  probeArgs,
+  runProcess,
+  SHORTS_LOUDNESS,
+  type IngestResult,
+} from '@clipper/media';
 import { app, dialog, nativeTheme, shell, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -23,6 +32,7 @@ import { log } from './logging';
 import { isMediaPath, MEDIA_EXTENSIONS } from './media-extensions';
 import type { MediaRegistry } from './media-registry';
 import { cacheDir, ffmpegAvailable, ffmpegPath, ffprobePath, logsDir } from './paths';
+import { presetKindSchema, PresetStore } from './presets';
 import { folderSize } from './projects';
 import { checkForUpdates, getUpdaterStatus, installUpdate } from './updater';
 import { syncTitleBar } from './window';
@@ -45,6 +55,9 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): { derived:
       if (win && !win.isDestroyed()) win.webContents.send(IPC.derivedEvent, event);
     },
   });
+
+  /** Imported files this session, by fingerprint (derived jobs need their paths). */
+  const ingested = new Map<string, IngestResult>();
 
   // ---------------------------------------------------------------- app
   handle(IPC.appInfo, async (): Promise<AppInfo> => ({
@@ -134,6 +147,7 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): { derived:
           const result = await ingestFile(path, tools(), cacheDir(), {
             onProgress: (p) => send({ jobId, index, name, type: 'progress', stage: p.stage, fraction: p.fraction }),
           });
+          ingested.set(result.fingerprint, result);
           const seekPending = derived.enqueue(result);
           send({ jobId, index, name, type: 'done', result: summarize(result, registry, seekPending) });
           log.info(`ingest ${name}: ${result.plan.action}${result.fromCache ? ' (cached)' : ''}`);
@@ -144,6 +158,15 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): { derived:
       }
     })();
     return jobId;
+  });
+
+  handle(IPC.denoise, (_e, fingerprint: unknown, level: unknown) => {
+    const fp = z.string().min(1).max(200).parse(fingerprint);
+    const lvl = z.enum(['light', 'strong']).parse(level);
+    const result = ingested.get(fp);
+    if (!result) throw new Error('That file is not imported in this session.');
+    if (!result.probe.audio) throw new Error('That file has no sound to clean.');
+    derived.enqueueDenoise(result, lvl);
   });
 
   /** Export destinations the user chose in a dialog this session. */
@@ -182,6 +205,7 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): { derived:
         data: z.instanceof(ArrayBuffer),
         targetPath: z.string().min(1).optional(),
         audioWav: z.instanceof(ArrayBuffer).optional(),
+        normalizeLoudness: z.boolean().optional(),
       })
       .parse(request);
     let target: string | null;
@@ -192,14 +216,15 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): { derived:
       target = await askExportPath(req.suggestedName);
     }
     if (!target) return null;
+    let loudness: SavedFile['loudness'] = null;
     if (req.audioWav) {
-      await muxWithAudio(Buffer.from(req.data), Buffer.from(req.audioWav), target);
+      loudness = await muxWithAudio(Buffer.from(req.data), Buffer.from(req.audioWav), target, req.normalizeLoudness ?? false);
     } else {
       await writeFile(target, Buffer.from(req.data));
     }
     registry.allow(target);
     registry.register(target);
-    return { path: target, sizeBytes: (await stat(target)).size, verify: await verifyVideo(target) };
+    return { path: target, sizeBytes: (await stat(target)).size, verify: await verifyVideo(target), loudness };
   });
 
   handle(IPC.cacheInfo, async (): Promise<CacheInfo> => ({ path: cacheDir(), sizeBytes: await folderSize(cacheDir()) }));
@@ -219,6 +244,14 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): { derived:
     log.info(`cache cleared: ${doomed.length} entries removed, ${keepSet.size} kept`);
     return { path: cacheDir(), sizeBytes: await folderSize(cacheDir()) };
   });
+
+  // ---------------------------------------------------------------- presets
+  const presets = new PresetStore(join(app.getPath('userData'), 'presets.json'));
+  handle(IPC.presetsList, () => presets.list());
+  handle(IPC.presetsSave, (_e, kind: unknown, preset: unknown) => presets.save(presetKindSchema.parse(kind), preset));
+  handle(IPC.presetsRemove, (_e, kind: unknown, id: unknown) =>
+    presets.remove(presetKindSchema.parse(kind), z.string().min(1).max(200).parse(id)),
+  );
 
   // ---------------------------------------------------------------- updater
   handle(IPC.updaterGet, () => getUpdaterStatus());
@@ -305,10 +338,11 @@ function summarize(r: IngestResult, registry: MediaRegistry, seekPending: boolea
 }
 
 /**
- * Fallback for PCs without an AAC encoder: muxes the video-only MP4 with the mixed WAV, encoding
- * the audio to AAC with FFmpeg. Video is copied untouched.
+ * Muxes the video-only MP4 with the mixed WAV, encoding the audio to AAC with FFmpeg; video is
+ * copied untouched. With `normalize`, a first pass measures the mix and the encode applies
+ * loudnorm with those numbers (two-pass: one exact gain instead of a guessing limiter).
  */
-async function muxWithAudio(videoMp4: Buffer, wav: Buffer, target: string): Promise<void> {
+async function muxWithAudio(videoMp4: Buffer, wav: Buffer, target: string, normalize: boolean): Promise<SavedFile['loudness']> {
   const dir = join(cacheDir(), 'export-tmp', randomUUID());
   await mkdir(dir, { recursive: true });
   const video = join(dir, 'video.mp4');
@@ -316,6 +350,8 @@ async function muxWithAudio(videoMp4: Buffer, wav: Buffer, target: string): Prom
   try {
     await writeFile(video, videoMp4);
     await writeFile(audio, wav);
+    const stats = normalize ? await measureLoudness(ffmpegPath(), audio) : null;
+    const filter = stats ? ['-af', loudnessFilter(stats)] : [];
     await runProcess(ffmpegPath(), [
       '-hide_banner',
       '-v',
@@ -331,6 +367,7 @@ async function muxWithAudio(videoMp4: Buffer, wav: Buffer, target: string): Prom
       '1:a:0',
       '-c:v',
       'copy',
+      ...filter,
       '-c:a',
       'aac',
       '-b:a',
@@ -340,6 +377,8 @@ async function muxWithAudio(videoMp4: Buffer, wav: Buffer, target: string): Prom
       '+faststart',
       target,
     ]);
+    if (stats) log.info(`export loudness: ${stats.inputI} LUFS, true peak ${stats.inputTp} dBTP -> ${SHORTS_LOUDNESS.integrated} LUFS`);
+    return stats ? { measured: stats.inputI, target: SHORTS_LOUDNESS.integrated } : null;
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }

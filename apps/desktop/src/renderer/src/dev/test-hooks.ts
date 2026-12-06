@@ -1,9 +1,10 @@
 import { MediaPool } from '@clipper/playback';
-import { shortDuration } from '@clipper/core';
+import * as core from '@clipper/core';
 import { encodeWav, mixAudio } from '../engine/short-exporter';
 import { exportResolver } from '../engine/source-short';
 import * as editor from '../state/editor';
 import * as playback from '../state/playback';
+import { renderGoldenFrames } from './golden';
 
 /**
  * Handles for the development capture run (main's dev-capture.ts): it reads editor state and
@@ -17,6 +18,7 @@ export function exposeTestHooks(): void {
     return short;
   };
   (window as unknown as { __clipperTest: unknown }).__clipperTest = {
+    core,
     editor,
     playback,
     state: () => editor.useEditor.getState(),
@@ -25,7 +27,7 @@ export function exposeTestHooks(): void {
       const short = findShort(shortId);
       const pool = new MediaPool();
       try {
-        const mix = await mixAudio(short, exportResolver(editor.useEditor.getState().media), pool, shortDuration(short) / 1e6);
+        const mix = await mixAudio(short, exportResolver(editor.useEditor.getState().media), pool, core.shortDuration(short) / 1e6);
         if (!mix) return [];
         const data = mix.getChannelData(0);
         const per = Math.round(mix.sampleRate * 0.002);
@@ -41,5 +43,6 @@ export function exposeTestHooks(): void {
       }
     },
     encodeWav,
+    renderGoldenFrames,
   };
 }

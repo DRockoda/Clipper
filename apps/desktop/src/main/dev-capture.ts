@@ -1,6 +1,7 @@
-import { runProcess } from '@clipper/media';
+import { measureLoudness, runProcess } from '@clipper/media';
 import { app, nativeImage, type BrowserWindow } from 'electron';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { beepOnsets, flashTimes, frameMeans, meanAbsDiff, pairSync, type SyncReport } from './av-sync';
 import { devDialogs } from './dev-dialogs';
@@ -17,10 +18,22 @@ import { ffmpegPath, ffprobePath } from './paths';
  * - CLIPPER_CAPTURE_SYNC=podcast_1h_sync.mp4: the 1-hour sync fixture. Three 30–60 s shorts are
  *   cut from its start, middle and end, the preview's A/V sync is measured while playing near
  *   the end, and each export's flashes and beeps are checked against each other.
+ * - CLIPPER_GOLDEN_DIR=tests/golden: reference images for the golden frames (every effect,
+ *   transition and text style). Missing references are created; CLIPPER_GOLDEN_UPDATE=1 rewrites
+ *   them all. CLIPPER_CAPTURE_ONLY=golden stops after the golden frames.
  *
  * Never active in the installed app.
  */
-export function captureRequest(): { dir: string; media: string[]; sync: string | null } | null {
+export interface CaptureRequest {
+  dir: string;
+  media: string[];
+  sync: string | null;
+  goldenDir: string | null;
+  updateGolden: boolean;
+  goldenOnly: boolean;
+}
+
+export function captureRequest(): CaptureRequest | null {
   const dir = process.env['CLIPPER_CAPTURE'];
   if (!dir || app.isPackaged) return null;
   const media = (process.env['CLIPPER_CAPTURE_MEDIA'] ?? '')
@@ -28,7 +41,52 @@ export function captureRequest(): { dir: string; media: string[]; sync: string |
     .filter(Boolean)
     .map((p) => resolve(p));
   const sync = process.env['CLIPPER_CAPTURE_SYNC'];
-  return { dir: resolve(dir), media, sync: sync ? resolve(sync) : null };
+  const golden = process.env['CLIPPER_GOLDEN_DIR'];
+  return {
+    dir: resolve(dir),
+    media,
+    sync: sync ? resolve(sync) : null,
+    goldenDir: golden ? resolve(golden) : null,
+    updateGolden: process.env['CLIPPER_GOLDEN_UPDATE'] === '1',
+    goldenOnly: process.env['CLIPPER_CAPTURE_ONLY'] === 'golden',
+  };
+}
+
+/** Same-size frames differing by more than this (mean, 0..255) fail. */
+const MAX_GOLDEN_FRAME_DIFF = 1.5;
+
+/** Renders the golden frames, compares them with the references and reports. */
+async function goldenFrames(exec: <R>(code: string) => Promise<R>, request: CaptureRequest): Promise<Record<string, unknown>> {
+  const frames = await exec<Array<{ name: string; png: string }>>(`${T}.renderGoldenFrames(144, 256)`);
+  const outDir = join(request.dir, 'golden');
+  await mkdir(outDir, { recursive: true });
+  const created: string[] = [];
+  const failed: Array<{ name: string; diff: number }> = [];
+  let maxDiff = 0;
+  for (const f of frames) {
+    const png = Buffer.from(f.png, 'base64');
+    await writeFile(join(outDir, `${f.name}.png`), png);
+    if (!request.goldenDir) continue;
+    const ref = join(request.goldenDir, `${f.name}.png`);
+    if (request.updateGolden || !existsSync(ref)) {
+      await mkdir(request.goldenDir, { recursive: true });
+      await writeFile(ref, png);
+      created.push(f.name);
+      continue;
+    }
+    const a = nativeImage.createFromBuffer(png);
+    const b = nativeImage.createFromBuffer(await readFile(ref));
+    const sa = a.getSize();
+    const sb = b.getSize();
+    const diff = sa.width === sb.width && sa.height === sb.height ? meanAbsDiff(a.toBitmap(), b.toBitmap()) : 255;
+    maxDiff = Math.max(maxDiff, diff);
+    if (diff > MAX_GOLDEN_FRAME_DIFF) failed.push({ name: f.name, diff: Math.round(diff * 100) / 100 });
+  }
+  // Bigger copies for looking at by eye.
+  const review = await exec<Array<{ name: string; png: string }>>(`${T}.renderGoldenFrames(360, 640)`);
+  await mkdir(join(request.dir, 'golden-review'), { recursive: true });
+  for (const f of review) await writeFile(join(request.dir, 'golden-review', `${f.name}.png`), Buffer.from(f.png, 'base64'));
+  return { total: frames.length, created, failed, maxDiff: Math.round(maxDiff * 100) / 100, limit: MAX_GOLDEN_FRAME_DIFF };
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -40,14 +98,12 @@ interface ExportCheck {
   durationSec: number | null;
   streams: string[];
   elapsedText: string;
+  /** Integrated loudness of the exported sound, LUFS (null when silent). */
+  loudness: number | null;
   sync?: SyncReport;
 }
 
-export async function runCapture(
-  win: BrowserWindow,
-  _registry: MediaRegistry,
-  request: { dir: string; media: string[]; sync: string | null },
-): Promise<void> {
+export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, request: CaptureRequest): Promise<void> {
   const wc = win.webContents;
   const report: Record<string, unknown> = { startedAt: new Date().toISOString() };
   const exec = <R = unknown>(code: string): Promise<R> => wc.executeJavaScript(code, true) as Promise<R>;
@@ -110,6 +166,12 @@ export async function runCapture(
     await waitFor('test hooks', `${T}`, 10_000);
     await sleep(600);
     await shot('01-welcome-dark');
+
+    report['goldenFrames'] = await goldenFrames(exec, request);
+    if (request.goldenOnly) {
+      report['ok'] = true;
+      return;
+    }
 
     await clickButton('New project');
     await waitFor('editor', `${T}.state().doc`, 5000);
@@ -183,6 +245,62 @@ export async function runCapture(
         await closeDialog();
         exports.push({ short: 'cut', ...cut, ...(await probeExport(cut.file)) });
         report['cutGapMs'] = await silentRunAround(cut.file, 3);
+
+        // Noise reduction: turn it on for the jump cut's sound, wait for the cleaned copy, export with it.
+        const t0 = Date.now();
+        await exec(
+          `${T}.editor.commitShort('Noise reduction', (s) => ({ ...s, tracks: s.tracks.map((t) => ({ ...t, items: t.items.map((i) => (i.type === 'audio' ? { ...i, denoise: 'light' } : i)) })) }))`,
+        );
+        const copy = `${T}.state().media[${v}]?.denoised?.light`;
+        await waitFor('cleaned audio', `!!(${copy}?.url || ${copy}?.error)`, 60_000);
+        report['denoise'] = { ms: Date.now() - t0, error: await exec<string | null>(`${copy}?.error ?? null`) };
+        await sleep(300);
+        const cleaned = await exportActive('');
+        await closeDialog();
+        exports.push({ short: 'denoised', ...cleaned, ...(await probeExport(cleaned.file)) });
+
+        // Timeline furniture: Ctrl+D at the cut (dissolve + cross-fade), a named marker, audio fades,
+        // a keyframed clip; the transition stays selected for the screenshot.
+        await exec(`${T}.playback.seek(2.9e6); ${T}.editor.addDefaultTransitionsAt(2.9e6, ['video', 'audio'])`);
+        await exec(`${T}.editor.addMarkerAt(1e6)`);
+        await exec(
+          `(() => { const e = ${T}.editor; const s = e.activeShort(); e.editMarker(s.markers[0].id, 'Rename marker', { name: 'Hook' }); e.addMarkerAt(4.5e6); })()`,
+        );
+        await exec(
+          `${T}.editor.commitShort('Fades', (s) => ({ ...s, tracks: s.tracks.map((t) => ({ ...t, items: t.items.map((i, n) => (i.type === 'audio' && n === 0 ? { ...i, fadeIn: 500000 } : i.type === 'video' && n === 1 ? { ...i, speed: 1, keyframes: { 'transform.scale': [{ t: 0, v: 1, ease: 'linear' }, { t: 1500000, v: 1.2, ease: 'ease-in-out' }] } } : i)) })) }))`,
+        );
+        const trId = await exec<string>(`${T}.editor.activeShort().tracks.flatMap((t) => t.transitions)[0]?.id ?? ''`);
+        report['transitions'] = await exec<number>(`${T}.editor.activeShort().tracks.reduce((n, t) => n + t.transitions.length, 0)`);
+        report['markers'] = await exec<number>(`${T}.editor.activeShort().markers.length`);
+        const clipId = await exec<string>(`${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items[1].id`);
+        await exec(`${T}.editor.select([${JSON.stringify(clipId)}, ${JSON.stringify(trId)}], { linked: false })`);
+        await sleep(800);
+        await shot('08c-timeline-style-dark');
+
+        // Style: a hook title from the text library, a punch-in on the second clip and music under
+        // it all (the ROADMAP v0.2 exit recipe), with the Inspector showing the text and the effect;
+        // then the styled short is exported.
+        const music = media.find((m) => !m.hasVideo && m.status === 'ready');
+        if (music)
+          await exec(
+            `(() => { const e = ${T}.editor; const m = e.mediaAsset(${JSON.stringify(music.id)}); e.commitShort('Add music', (s) => { const a2 = s.tracks.findIndex((t, i) => t.kind === 'audio' && i > s.tracks.findIndex((u) => u.kind === 'audio')); const r = ${T}.core.insertClip(s, { media: m, sourceIn: 0, sourceOut: 6e6, at: 0, audioTrackIndex: a2 }); return ${T}.core.mapItems(r.short, (i) => (r.ids.includes(i.id) ? { ...i, volumeDb: -10, fadeOut: 1e6 } : i)); }); })()`,
+          );
+        await exec(`${T}.editor.addTextFromPreset(${T}.core.textPreset('hook-bold'), 0); ${T}.playback.seek(1.2e6)`);
+        await sleep(900);
+        await shot('08d-text-inspector-dark');
+        await exec(
+          `${T}.editor.addEffectTo('punch-in', ${JSON.stringify(clipId)}); ${T}.editor.select([${JSON.stringify(clipId)}], { linked: false }); ${T}.playback.seek(4.2e6)`,
+        );
+        await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Effects')?.click()`);
+        await sleep(900);
+        await shot('08e-effects-inspector-dark');
+        report['style'] = await exec(
+          `(() => { const items = ${T}.editor.activeShort().tracks.flatMap((t) => t.items); return { texts: items.filter((i) => i.type === 'text').length, effects: items.reduce((n, i) => n + (i.effects ? i.effects.length : 0), 0), music: items.filter((i) => i.type === 'audio' && i.mediaId === ${JSON.stringify(music?.id ?? '')}).length }; })()`,
+        );
+        const styled = await exportActive('');
+        await closeDialog();
+        exports.push({ short: 'styled', ...styled, ...(await probeExport(styled.file)) });
+        await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Media')?.click()`);
       }
     }
 
@@ -273,7 +391,7 @@ function baseName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-async function probeExport(file: string): Promise<{ durationSec: number | null; streams: string[] }> {
+async function probeExport(file: string): Promise<{ durationSec: number | null; streams: string[]; loudness: number | null }> {
   const res = await runProcess(
     ffprobePath(),
     ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height', '-of', 'json', file],
@@ -288,6 +406,9 @@ async function probeExport(file: string): Promise<{ durationSec: number | null; 
   return {
     durationSec: json.format?.duration ? Number(json.format.duration) : null,
     streams: (json.streams ?? []).map((s) => `${s.codec_type}:${s.codec_name}${s.width ? ` ${s.width}x${s.height}` : ''}`),
+    loudness: (json.streams ?? []).some((s) => s.codec_type === 'audio')
+      ? ((await measureLoudness(ffmpegPath(), file))?.inputI ?? null)
+      : null,
   };
 }
 

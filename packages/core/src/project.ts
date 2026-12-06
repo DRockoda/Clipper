@@ -1,5 +1,20 @@
+import type { z } from 'zod';
 import { createId } from './ids';
-import { CURRENT_PROJECT_SCHEMA_VERSION, type Canvas, type Project, type Short, type Track } from './schema/project';
+import {
+  AudioItemSchema,
+  CURRENT_PROJECT_SCHEMA_VERSION,
+  TextItemSchema,
+  TextStyleSchema,
+  VideoItemSchema,
+  type AudioItem,
+  type Canvas,
+  type Project,
+  type Short,
+  type TextItem,
+  type TextStyle,
+  type Track,
+  type VideoItem,
+} from './schema/project';
 
 export interface CanvasPreset {
   id: string;
@@ -21,7 +36,26 @@ export const DEFAULT_CANVAS: Canvas = { width: 1080, height: 1920, fps: { num: 3
 export const SHORT_COLORS = ['#6e4fff', '#31c48d', '#f5a524', '#f05252', '#3f83f8', '#e74694', '#16bdca'];
 
 export function createTrack(kind: Track['kind'], name: string): Track {
-  return { id: createId('trk'), kind, name, locked: false, muted: false, hidden: false, items: [] };
+  return { id: createId('trk'), kind, name, locked: false, muted: false, hidden: false, items: [], transitions: [] };
+}
+
+/** Fields for a new item: everything with a schema default is optional, and the id is made here. */
+type NewItem<S extends z.ZodType> = Omit<z.input<S>, 'type' | 'id'> & { id?: string };
+
+export function newVideoItem(fields: NewItem<typeof VideoItemSchema>): VideoItem {
+  return VideoItemSchema.parse({ id: createId('item'), ...fields, type: 'video' });
+}
+
+export function newAudioItem(fields: NewItem<typeof AudioItemSchema>): AudioItem {
+  return AudioItemSchema.parse({ id: createId('item'), ...fields, type: 'audio' });
+}
+
+export function newTextItem(fields: NewItem<typeof TextItemSchema>): TextItem {
+  return TextItemSchema.parse({ id: createId('item'), ...fields, type: 'text' });
+}
+
+export function defaultTextStyle(): TextStyle {
+  return TextStyleSchema.parse({});
 }
 
 export function createShort(name = 'Short 1', canvas: Canvas = DEFAULT_CANVAS, color = SHORT_COLORS[0]!): Short {

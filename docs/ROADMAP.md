@@ -59,15 +59,17 @@ Built; decisions and measurements in [ADR 0003](adr/0003-v0.1-editor.md). `npm r
 - [~] Passes on a synthetic 1-hour file: three shorts from its start, middle and end exported in sync; golden frame 1.02/255; preview keeps sync at 59:00. *(repeat with a real podcast)*
 
 ### v0.2 "Style": text, effects, transitions
-- **Text:** presets library, placement presets, full styling, highlighted words, animations, save-as-preset, bundled fonts (req #14).
-- **Keyframes** for every property in the Inspector; keyframe markers on clips.
-- **Effects:** Gaussian/motion blur, fades, dip to colour, zoom punch-in, Ken Burns, shake, colour adjust, LUT filter presets, vignette, sharpen, grain, glitch/RGB split, flash, speed + freeze frame; effect stacks and presets (req #10).
-- **Transitions:** cross dissolve (default, `Ctrl+D`), dip, slide/push, wipe, zoom, whip pan, spin, blur dissolve, glitch, flash.
-- **Audio:** volume keyframes, fades, cross-fade, pan, manual-threshold ducking, noise reduction (cleaned audio copy), loudness normalization on export.
-- Timeline: markers, ripple edit (B) and rolling edit (N) tools.
-- Effect and transition **registries** in place (SPEC §9.2). The Inspector builds its controls from parameter schemas.
+Built; decisions and measurements in [ADR 0004](adr/0004-v0.2-style.md).
+- [x] **Text:** presets library, placement presets, full styling, highlighted words, animations, save-as-preset, bundled fonts (req #14).
+- [x] **Keyframes** in the Inspector for transform, opacity, crop, volume, pan and every effect parameter; keyframe markers on clips; the canvas handles set keyframes on animated properties. *(text style values such as size and colours aren't keyframed: text moves through its Transform and its animations)*
+- [x] **Effects:** Gaussian/motion blur, fades, dip to colour, zoom punch-in, Ken Burns, shake, colour adjust, LUT filter presets, vignette, sharpen, grain, glitch/RGB split, flash, speed + freeze frame; effect stacks and presets (req #10). *(speed changes pitch; no time-stretch yet)*
+- [x] **Transitions:** cross dissolve (default, `Ctrl+D`), dip, slide/push, wipe, zoom, whip pan, spin, blur dissolve, glitch, flash.
+- [x] **Audio:** volume keyframes, fades, cross-fade, pan, manual-threshold ducking, noise reduction (cleaned audio copy), loudness normalization on export (−14 LUFS, −1 dBTP).
+- [x] Timeline: markers, ripple edit (B) and rolling edit (N) tools. *(drags need hands-on testing; the e2e run doesn't drag)*
+- [x] Effect and transition **registries** in place (SPEC §9.2). The Inspector builds its controls from parameter schemas.
 
 **Exit:** recreate a typical "hook text + zoom punch-ins + cross dissolves + music" short entirely in the app; golden-frame tests cover every effect and transition.
+- [x] `npm run e2e` builds that short through the app (hook title from the text library, punch-in, `Ctrl+D` dissolve, fades, music on A2) and exports it; 58 golden frames cover every effect, every video transition and every text animation. *(make one by hand with real footage too)*
 
 ### v0.3 "Ship": links, full export, polish
 - **Link import:** YouTube, Twitch, Kick. Section download, quality choice, YouTube heatmap/chapters saved, download queue, rights notice (req #2).

@@ -2,55 +2,40 @@ import {
   CANVAS_PRESETS,
   DEFAULT_CROP,
   DEFAULT_TRANSFORM,
+  expandLinked,
   findItem,
-  updateItem,
+  findTransition,
+  frameDurationMicros,
+  insertFreezeFrame,
+  listTransitions,
+  MAX_SPEED,
+  maxTransitionDuration,
+  MIN_SPEED,
+  removeTransitions,
+  setSpeed,
+  transitionDef,
+  transitionValues,
+  updateTransition,
+  valueAt,
   type AudioItem,
   type Crop,
+  type Duck,
   type FitMode,
   type Item,
   type Short,
-  type Transform,
+  type TextItem,
+  type Transition,
   type VideoItem,
+  type VisualItem,
 } from '@clipper/core';
-import { Button, EmptyState, IconButton, Panel, Slider } from '@clipper/ui';
-import { FlipHorizontal2, FlipVertical2, RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { useRef } from 'react';
-import {
-  activeShort,
-  beginGesture,
-  commitShort,
-  endGesture,
-  mediaAsset,
-  previewShortGesture,
-  updateShort,
-  useEditor,
-} from '../state/editor';
+import { Button, cn, EmptyState, IconButton, Panel, Toggle } from '@clipper/ui';
+import { FlipHorizontal2, FlipVertical2, RotateCcw, Snowflake, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { activeShort, commitShort, mediaAsset, select, updateShort, useEditor } from '../state/editor';
+import { shortTime } from '../state/playback';
 import { NumberField, SectionTitle, Segmented } from './common';
-
-/**
- * Edits one item with grouped undo: typing commits immediately; scrubbing a field or dragging a
- * slider previews and becomes one undo step when released.
- */
-function useItemEdit<T extends Item>(itemId: string) {
-  const scrubbing = useRef(false);
-  return {
-    start(): void {
-      scrubbing.current = true;
-      beginGesture();
-    },
-    change(label: string, fn: (item: T) => T, final: boolean): void {
-      if (scrubbing.current) {
-        previewShortGesture((s) => updateItem<T>(s, itemId, fn));
-        if (final) {
-          scrubbing.current = false;
-          endGesture(label);
-        }
-      } else {
-        commitShort(label, (s) => updateItem<T>(s, itemId, fn));
-      }
-    },
-  };
-}
+import { EffectsSection } from './inspector/EffectsSection';
+import { EaseControl, KeyedNumber, KeyedSlider, ParamField, useItemEdit, useLocalTime, useShortEdit } from './inspector/fields';
+import { TextSection } from './inspector/TextSection';
 
 export function Inspector() {
   const short = useEditor((s) => activeShort(s));
@@ -59,6 +44,9 @@ export function Inspector() {
   const refs = short ? selection.map((id) => findItem(short, id)).filter((r) => !!r) : [];
   const video = refs.find((r) => r.item.type === 'video')?.item as VideoItem | undefined;
   const audio = refs.find((r) => r.item.type === 'audio')?.item as AudioItem | undefined;
+  const text = refs.find((r) => r.item.type === 'text')?.item as TextItem | undefined;
+  const visual: VisualItem | undefined = text ?? video;
+  const transitionId = short && refs.length === 0 ? selection.find((id) => findTransition(short, id)) : undefined;
 
   if (mode === 'source') return <SourceInfo />;
 
@@ -67,17 +55,21 @@ export function Inspector() {
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
         {refs.length > 0 && (
           <ClipHeader
-            item={(video ?? audio ?? refs[0]!.item) as VideoItem | AudioItem}
+            item={(text ?? video ?? audio ?? refs[0]!.item) as Item}
             count={new Set(refs.map((r) => r.item.linkGroupId ?? r.item.id)).size}
           />
         )}
-        {video && <TransformSection key={`t-${video.id}`} item={video} />}
-        {video && <CropSection key={`c-${video.id}`} item={video} />}
-        {audio && <AudioSection key={`a-${audio.id}`} item={audio} />}
-        {refs.length === 0 && short && <ShortSection short={short} />}
+        {text && <TextSection key={`x-${text.id}`} item={text} />}
+        {visual && <TransformSection key={`t-${visual.id}`} item={visual} />}
+        {video && !text && <CropSection key={`c-${video.id}`} item={video} />}
+        {visual && <EffectsSection key={`e-${visual.id}`} item={visual} />}
+        {(video ?? audio) && !text && <TimeSection key={`s-${(video ?? audio)!.id}`} item={(video ?? audio)!} />}
+        {audio && !text && <AudioSection key={`a-${audio.id}`} item={audio} />}
+        {transitionId && short && <TransitionSection key={transitionId} short={short} id={transitionId} />}
+        {refs.length === 0 && !transitionId && short && <ShortSection short={short} />}
         {!short && (
           <EmptyState icon={<SlidersHorizontal size={26} />} title="Nothing selected">
-            Select a clip to change its position, size, crop and volume.
+            Select a clip to change its position, size, effects and sound.
           </EmptyState>
         )}
       </div>
@@ -85,34 +77,55 @@ export function Inspector() {
   );
 }
 
-function ClipHeader({ item, count }: { item: VideoItem | AudioItem; count: number }) {
-  const media = useEditor((s) => mediaAsset(item.mediaId, s));
+function ClipHeader({ item, count }: { item: Item; count: number }) {
+  const media = useEditor((s) => mediaAsset(item.type === 'text' ? null : item.mediaId, s));
+  const name = item.type === 'text' ? 'Text' : (media?.name ?? 'Clip');
   return (
     <div>
-      <div className="truncate text-[13px] font-medium" title={media?.name}>
-        {count > 1 ? `${count} clips selected` : (media?.name ?? 'Clip')}
+      <div className="truncate text-[13px] font-medium" title={name}>
+        {count > 1 ? `${count} clips selected` : name}
       </div>
       <div className="tabular mt-0.5 text-[11px] text-subtle">
-        {(item.duration / 1e6).toFixed(2)} s on the timeline · from {(item.sourceIn / 1e6).toFixed(2)} s
+        {(item.duration / 1e6).toFixed(2)} s on the timeline
+        {item.type !== 'text' &&
+          (item.type === 'video' && item.freeze ? ' · frozen frame' : ` · from ${(item.sourceIn / 1e6).toFixed(2)} s`)}
       </div>
     </div>
   );
 }
 
-function TransformSection({ item }: { item: VideoItem }) {
-  const edit = useItemEdit<VideoItem>(item.id);
+const TRANSFORM_PATHS = ['transform.x', 'transform.y', 'transform.scale', 'transform.rotation', 'transform.opacity'];
+
+/** Position, size, rotation and opacity: keyframe-aware (◇ animates a property). */
+function TransformSection({ item }: { item: VisualItem }) {
+  const edit = useItemEdit<VisualItem>(item.id);
   const t = item.transform;
-  const set = (label: string, patch: Partial<Transform>, final: boolean): void =>
-    edit.change(label, (it) => ({ ...it, transform: { ...it.transform, ...patch } }), final);
+  const flip = (patch: Partial<VisualItem['transform']>): void =>
+    edit.change('Flip', (it) => ({ ...it, transform: { ...it.transform, ...patch } }), true);
 
   return (
-    <section>
+    <section className="space-y-1.5">
       <SectionTitle
         action={
           <IconButton
             label="Reset transform"
             size="sm"
-            onClick={() => edit.change('Reset transform', (it) => ({ ...it, transform: { ...DEFAULT_TRANSFORM } }), true)}
+            onClick={() =>
+              edit.change(
+                'Reset transform',
+                (it) => {
+                  const keyframes = { ...it.keyframes };
+                  for (const p of TRANSFORM_PATHS) delete keyframes[p];
+                  return {
+                    ...it,
+                    keyframes,
+                    transform:
+                      it.type === 'text' ? { ...DEFAULT_TRANSFORM, x: it.transform.x, y: it.transform.y } : { ...DEFAULT_TRANSFORM },
+                  };
+                },
+                true,
+              )
+            }
           >
             <RotateCcw size={13} />
           </IconButton>
@@ -120,71 +133,52 @@ function TransformSection({ item }: { item: VideoItem }) {
       >
         Transform
       </SectionTitle>
-      <div className="mb-2">
+      {item.type === 'video' && (
         <Segmented<FitMode>
           value={item.fit}
-          onChange={(fit) => edit.change('Fit', (it) => ({ ...it, fit }), true)}
+          onChange={(fit) => edit.change('Fit', (it) => ({ ...it, fit }) as VisualItem, true)}
           options={[
             { value: 'fill', label: 'Fill', title: 'Cover the whole frame (crops the sides)' },
             { value: 'fit', label: 'Fit', title: 'Show the whole picture (bars)' },
             { value: 'blur-fill', label: 'Blur fill', title: 'Fit, with a blurred copy behind it' },
           ]}
         />
-      </div>
+      )}
       <div className="grid grid-cols-2 gap-1.5">
-        <NumberField
-          label="X"
-          suffix="%"
-          value={t.x * 100}
-          step={0.5}
-          onScrubStart={edit.start}
-          onChange={(v, f) => set('Position', { x: v / 100 }, f)}
-        />
-        <NumberField
-          label="Y"
-          suffix="%"
-          value={t.y * 100}
-          step={0.5}
-          onScrubStart={edit.start}
-          onChange={(v, f) => set('Position', { y: v / 100 }, f)}
-        />
-        <NumberField
+        <KeyedNumber item={item} path="transform.x" label="X" suffix="%" scale={100} step={0.5} edit={edit} fallback={0.5} />
+        <KeyedNumber item={item} path="transform.y" label="Y" suffix="%" scale={100} step={0.5} edit={edit} fallback={0.5} />
+        <KeyedNumber
+          item={item}
+          path="transform.scale"
           label="Scale"
           suffix="%"
-          value={t.scale * 100}
+          scale={100}
           min={2}
           max={2000}
           step={1}
-          onScrubStart={edit.start}
-          onChange={(v, f) => set('Scale', { scale: v / 100 }, f)}
+          edit={edit}
+          fallback={1}
         />
-        <NumberField
-          label="Rotate"
-          suffix="°"
-          value={t.rotation}
-          min={-180}
-          max={180}
-          step={1}
-          onScrubStart={edit.start}
-          onChange={(v, f) => set('Rotate', { rotation: v }, f)}
-        />
+        <KeyedNumber item={item} path="transform.rotation" label="Rotate" suffix="°" min={-720} max={720} step={1} edit={edit} />
       </div>
-      <div className="mt-2 flex items-center gap-2">
-        <span className="w-14 text-xs text-subtle">Opacity</span>
-        <SliderGesture
-          label="Opacity"
-          value={Math.round(t.opacity * 100)}
-          onStart={edit.start}
-          onChange={(v, f) => set('Opacity', { opacity: v / 100 }, f)}
-        />
-        <span className="tabular w-9 text-right text-xs text-muted">{Math.round(t.opacity * 100)}%</span>
-      </div>
-      <div className="mt-2 flex gap-1">
+      <KeyedSlider
+        item={item}
+        path="transform.opacity"
+        label="Opacity"
+        min={0}
+        max={100}
+        scale={100}
+        fallback={1}
+        edit={edit}
+        format={(v) => `${Math.round(v * 100)}%`}
+      />
+      <EaseControl item={item} paths={TRANSFORM_PATHS} edit={edit} />
+      <div className="flex gap-1">
         <Button
           size="sm"
           variant={t.flipH ? 'secondary' : 'ghost'}
           icon={<FlipHorizontal2 size={13} />}
-          onClick={() => set('Flip', { flipH: !t.flipH }, true)}
+          onClick={() => flip({ flipH: !t.flipH })}
         >
           Flip H
         </Button>
@@ -192,7 +186,7 @@ function TransformSection({ item }: { item: VideoItem }) {
           size="sm"
           variant={t.flipV ? 'secondary' : 'ghost'}
           icon={<FlipVertical2 size={13} />}
-          onClick={() => set('Flip', { flipV: !t.flipV }, true)}
+          onClick={() => flip({ flipV: !t.flipV })}
         >
           Flip V
         </Button>
@@ -201,29 +195,31 @@ function TransformSection({ item }: { item: VideoItem }) {
   );
 }
 
+const CROP_PATHS = ['crop.left', 'crop.right', 'crop.top', 'crop.bottom'];
+const OPPOSITE: Record<keyof Crop, keyof Crop> = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' };
+
+/** Crop per edge, keyframe-aware; an edge can't crop into the opposite one (at least 5 % stays). */
 function CropSection({ item }: { item: VideoItem }) {
   const edit = useItemEdit<VideoItem>(item.id);
-  const c = item.crop;
-  const set = (edge: keyof Crop, pct: number, final: boolean): void =>
-    edit.change(
-      'Crop',
-      (it) => {
-        const crop = { ...it.crop, [edge]: Math.max(0, Math.min(0.95, pct / 100)) };
-        // Never crop away everything.
-        if (crop.left + crop.right > 0.95) crop[edge] = 0.95 - (edge === 'left' ? crop.right : edge === 'right' ? crop.left : crop[edge]);
-        if (crop.top + crop.bottom > 0.95) crop[edge] = 0.95 - (edge === 'top' ? crop.bottom : edge === 'bottom' ? crop.top : crop[edge]);
-        return { ...it, crop };
-      },
-      final,
-    );
+  const { local } = useLocalTime(item);
   return (
-    <section>
+    <section className="space-y-1.5">
       <SectionTitle
         action={
           <IconButton
             label="Reset crop"
             size="sm"
-            onClick={() => edit.change('Reset crop', (it) => ({ ...it, crop: { ...DEFAULT_CROP } }), true)}
+            onClick={() =>
+              edit.change(
+                'Reset crop',
+                (it) => {
+                  const keyframes = { ...it.keyframes };
+                  for (const p of CROP_PATHS) delete keyframes[p];
+                  return { ...it, keyframes, crop: { ...DEFAULT_CROP } };
+                },
+                true,
+              )
+            }
           >
             <RotateCcw size={13} />
           </IconButton>
@@ -232,101 +228,336 @@ function CropSection({ item }: { item: VideoItem }) {
         Crop
       </SectionTitle>
       <div className="grid grid-cols-2 gap-1.5">
-        {(['left', 'right', 'top', 'bottom'] as const).map((edge) => (
-          <NumberField
-            key={edge}
-            label={edge[0]!.toUpperCase() + edge.slice(1)}
-            suffix="%"
-            value={c[edge] * 100}
-            min={0}
-            max={95}
-            step={0.5}
-            onScrubStart={edit.start}
-            onChange={(v, f) => set(edge, v, f)}
-          />
-        ))}
+        {(['left', 'right', 'top', 'bottom'] as const).map((edge) => {
+          const other = OPPOSITE[edge];
+          const max = Math.max(0, 0.95 - valueAt(item, `crop.${other}`, local, item.crop[other])) * 100;
+          return (
+            <KeyedNumber
+              key={edge}
+              item={item}
+              path={`crop.${edge}`}
+              label={edge[0]!.toUpperCase() + edge.slice(1)}
+              suffix="%"
+              scale={100}
+              min={0}
+              max={max}
+              step={0.5}
+              edit={edit}
+            />
+          );
+        })}
       </div>
+      <EaseControl item={item} paths={CROP_PATHS} edit={edit} />
     </section>
   );
 }
 
 function AudioSection({ item }: { item: AudioItem }) {
   const edit = useItemEdit<AudioItem>(item.id);
+  const maxFade = item.duration / 1e6;
+  const setFade = (key: 'fadeIn' | 'fadeOut', seconds: number, final: boolean): void =>
+    edit.change(
+      'Fade',
+      (it) => {
+        const other = key === 'fadeIn' ? it.fadeOut : it.fadeIn;
+        return { ...it, [key]: Math.round(Math.max(0, Math.min(it.duration - other, seconds * 1e6))) };
+      },
+      final,
+    );
+  const setDuck = (patch: Partial<Duck>, final: boolean): void =>
+    edit.change('Ducking', (it) => ({ ...it, duck: { ...it.duck, ...patch } }), final);
+
   return (
-    <section>
+    <section className="space-y-2">
       <SectionTitle
         action={
-          <IconButton label="Reset volume" size="sm" onClick={() => edit.change('Volume', (it) => ({ ...it, volumeDb: 0 }), true)}>
+          <IconButton
+            label="Reset audio"
+            size="sm"
+            onClick={() =>
+              edit.change(
+                'Reset audio',
+                (it) => {
+                  const keyframes = { ...it.keyframes };
+                  delete keyframes['volumeDb'];
+                  delete keyframes['pan'];
+                  return { ...it, keyframes, volumeDb: 0, pan: 0, fadeIn: 0, fadeOut: 0 };
+                },
+                true,
+              )
+            }
+          >
             <RotateCcw size={13} />
           </IconButton>
         }
       >
         Audio
       </SectionTitle>
-      <div className="flex items-center gap-2">
-        <span className="w-14 text-xs text-subtle">Volume</span>
-        <SliderGesture
-          label="Volume"
-          value={item.volumeDb}
-          min={-60}
-          max={12}
-          step={0.5}
-          onStart={edit.start}
-          onChange={(v, f) => edit.change('Volume', (it) => ({ ...it, volumeDb: v }), f)}
+      <KeyedSlider
+        item={item}
+        path="volumeDb"
+        label="Volume"
+        min={-60}
+        max={12}
+        step={0.5}
+        edit={edit}
+        format={(v) => (v <= -60 ? 'Muted' : `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`)}
+      />
+      <KeyedSlider
+        item={item}
+        path="pan"
+        label="Pan"
+        min={-100}
+        max={100}
+        scale={100}
+        edit={edit}
+        format={(v) => (Math.abs(v) < 0.005 ? 'Centre' : `${Math.round(Math.abs(v) * 100)}% ${v < 0 ? 'L' : 'R'}`)}
+      />
+      <EaseControl item={item} paths={['volumeDb', 'pan']} edit={edit} />
+      <div className="grid grid-cols-2 gap-1.5">
+        <NumberField
+          label="Fade in"
+          suffix="s"
+          value={item.fadeIn / 1e6}
+          min={0}
+          max={maxFade}
+          step={0.05}
+          digits={2}
+          onScrubStart={edit.start}
+          onChange={(v, f) => setFade('fadeIn', v, f)}
         />
-        <span className="tabular w-14 text-right text-xs text-muted">
-          {item.volumeDb <= -60 ? 'Muted' : `${item.volumeDb > 0 ? '+' : ''}${item.volumeDb.toFixed(1)} dB`}
-        </span>
+        <NumberField
+          label="Fade out"
+          suffix="s"
+          value={item.fadeOut / 1e6}
+          min={0}
+          max={maxFade}
+          step={0.05}
+          digits={2}
+          onScrubStart={edit.start}
+          onChange={(v, f) => setFade('fadeOut', v, f)}
+        />
+      </div>
+      <DenoiseControl item={item} onChange={(denoise) => edit.change('Noise reduction', (it) => ({ ...it, denoise }), true)} />
+      <div className="rounded-md border border-border p-2">
+        <Toggle checked={item.duck.enabled} onChange={(enabled) => setDuck({ enabled }, true)} label="Duck under other audio">
+          Duck under other audio
+        </Toggle>
+        <p className="mt-1 text-[11px] text-subtle">
+          Dips this clip while clips on other tracks are louder than the threshold, like music under speech.
+        </p>
+        {item.duck.enabled && (
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            <NumberField
+              label="Dip by"
+              suffix="dB"
+              value={-item.duck.amountDb}
+              min={0}
+              max={40}
+              step={0.5}
+              onScrubStart={edit.start}
+              onChange={(v, f) => setDuck({ amountDb: -v }, f)}
+            />
+            <NumberField
+              label="Threshold"
+              suffix="dB"
+              value={item.duck.thresholdDb}
+              min={-70}
+              max={0}
+              step={1}
+              onScrubStart={edit.start}
+              onChange={(v, f) => setDuck({ thresholdDb: v }, f)}
+            />
+            <NumberField
+              label="Attack"
+              suffix="ms"
+              value={item.duck.attack / 1000}
+              min={0}
+              max={2000}
+              step={10}
+              digits={0}
+              onScrubStart={edit.start}
+              onChange={(v, f) => setDuck({ attack: Math.round(v * 1000) }, f)}
+            />
+            <NumberField
+              label="Release"
+              suffix="ms"
+              value={item.duck.release / 1000}
+              min={0}
+              max={5000}
+              step={10}
+              digits={0}
+              onScrubStart={edit.start}
+              onChange={(v, f) => setDuck({ release: Math.round(v * 1000) }, f)}
+            />
+          </div>
+        )}
       </div>
     </section>
   );
 }
 
-/** A slider whose drag is one undo step. */
-function SliderGesture({
-  label,
-  value,
-  min = 0,
-  max = 100,
-  step = 1,
-  onStart,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min?: number;
-  max?: number;
-  step?: number;
-  onStart: () => void;
-  onChange: (value: number, final: boolean) => void;
-}) {
-  const active = useRef(false);
-  const last = useRef(value);
+const DENOISE_OPTIONS: Array<{ value: AudioItem['denoise']; label: string; title: string }> = [
+  { value: 'off', label: 'Off', title: 'Original sound' },
+  { value: 'light', label: 'Light', title: 'Removes steady hiss and hum, keeps the voice natural' },
+  { value: 'strong', label: 'Strong', title: 'Cuts deeper for noisy rooms (can sound a little processed)' },
+];
+
+/** Noise reduction level, and how far the cleaned copy is (it's made in the background). */
+function DenoiseControl({ item, onChange }: { item: AudioItem; onChange: (level: AudioItem['denoise']) => void }) {
+  const copy = useEditor((s) => (item.denoise === 'off' ? undefined : s.media[item.mediaId]?.denoised?.[item.denoise]));
+  let status: string | null = null;
+  if (item.denoise !== 'off') {
+    if (copy?.error) status = `Failed: ${copy.error}. Playing the original.`;
+    else if (copy?.url) status = 'Cleaned copy ready.';
+    else status = `Cleaning in the background… ${Math.round((copy?.fraction ?? 0) * 100)}% (plays the original until done)`;
+  }
   return (
-    <div
-      className="flex-1"
-      onPointerDownCapture={() => {
-        active.current = true;
-        onStart();
-      }}
-      onPointerUpCapture={() => {
-        if (!active.current) return;
-        active.current = false;
-        onChange(last.current, true);
-      }}
-    >
-      <Slider
-        label={label}
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        onChange={(v) => {
-          last.current = v;
-          onChange(v, false);
-        }}
-      />
+    <div>
+      <div className="mb-1 text-xs text-subtle">Noise reduction</div>
+      <Segmented<AudioItem['denoise']> value={item.denoise} onChange={onChange} options={DENOISE_OPTIONS} />
+      {status && <p className={cn('tabular mt-1 text-[11px]', copy?.error ? 'text-danger' : 'text-subtle')}>{status}</p>}
     </div>
+  );
+}
+
+/** Speed (linked sound follows) and freeze frames. */
+function TimeSection({ item }: { item: VideoItem | AudioItem }) {
+  const short = activeShort();
+  const frozen = item.type === 'video' && item.freeze;
+  if (!short) return null;
+  const frame = frameDurationMicros(short.canvas.fps);
+  const setTo = (speed: number): void =>
+    commitShort('Speed', (s) => setSpeed(s, expandLinked(s, [item.id]), Math.min(MAX_SPEED, Math.max(MIN_SPEED, speed)), frame));
+  return (
+    <section className="space-y-1.5">
+      <SectionTitle>Time</SectionTitle>
+      {frozen ? (
+        <p className="text-[11px] text-subtle">A held frame. Trim it to change how long it holds.</p>
+      ) : (
+        <>
+          <div className="flex items-center gap-1.5">
+            <NumberField
+              className="flex-1"
+              label="Speed"
+              suffix="×"
+              value={item.speed}
+              min={MIN_SPEED}
+              max={MAX_SPEED}
+              step={0.05}
+              digits={2}
+              onChange={(v, f) => f && setTo(v)}
+            />
+            {[0.5, 1, 2].map((v) => (
+              <Button key={v} size="sm" variant={item.speed === v ? 'secondary' : 'ghost'} onClick={() => setTo(v)}>
+                {v}×
+              </Button>
+            ))}
+          </div>
+          <p className="text-[11px] text-subtle">The clip gets shorter or longer; its sound changes pitch with it.</p>
+          {item.type === 'video' && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="-ml-2"
+              icon={<Snowflake size={13} />}
+              onClick={() => {
+                const time = shortTime(short.id);
+                if (time <= item.start || time >= item.start + item.duration) return;
+                let id: string | null = null;
+                commitShort('Freeze frame', (s) => {
+                  const r = insertFreezeFrame(s, item.id, time, 2_000_000);
+                  id = r.id;
+                  return r.short;
+                });
+                if (id) select([id], { linked: false });
+              }}
+            >
+              Freeze frame at playhead (2 s)
+            </Button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+const ALIGNMENTS: Array<{ value: Transition['alignment']; label: string; title: string }> = [
+  { value: 'end', label: 'Before', title: 'Ends at the cut' },
+  { value: 'center', label: 'Centre', title: 'Centred on the cut' },
+  { value: 'start', label: 'After', title: 'Starts at the cut' },
+];
+
+/** The selected transition: type, length, where it sits on the cut, and its parameters. */
+function TransitionSection({ short, id }: { short: Short; id: string }) {
+  const edit = useShortEdit();
+  const ref = findTransition(short, id);
+  if (!ref) return null;
+  const t = ref.transition;
+  const def = transitionDef(t.type);
+  const values = transitionValues(t);
+  const from = ref.track.items.find((i) => i.id === t.fromId);
+  const to = ref.track.items.find((i) => i.id === t.toId);
+  const max = from && to ? maxTransitionDuration(from, to, t.alignment) : t.duration;
+  const update = (label: string, fn: (t: Transition) => Transition, final = true): void =>
+    edit.change(label, (s) => updateTransition(s, id, fn), final);
+  return (
+    <section className="space-y-2">
+      <SectionTitle
+        action={
+          <IconButton
+            label="Remove transition"
+            size="sm"
+            onClick={() => commitShort('Remove transition', (s) => removeTransitions(s, [id]))}
+          >
+            <Trash2 size={13} />
+          </IconButton>
+        }
+      >
+        Transition
+      </SectionTitle>
+      <select
+        aria-label="Transition type"
+        className="h-7 w-full rounded-md border border-border bg-surface-2 px-1.5 text-xs outline-none"
+        value={t.type}
+        onChange={(e) => {
+          const next = transitionDef(e.target.value);
+          if (next) update('Change transition', (x) => ({ ...x, type: next.type, params: {} }));
+        }}
+      >
+        {listTransitions(def?.kind ?? ref.track.kind).map((d) => (
+          <option key={d.type} value={d.type}>
+            {d.name}
+          </option>
+        ))}
+      </select>
+      {def && <p className="text-[11px] text-subtle">{def.description}</p>}
+      <NumberField
+        label="Length"
+        suffix="s"
+        value={t.duration / 1e6}
+        min={0.04}
+        max={max / 1e6}
+        step={0.05}
+        digits={2}
+        onScrubStart={edit.start}
+        onChange={(v, f) => update('Transition length', (x) => ({ ...x, duration: Math.max(1000, Math.round(v * 1e6)) }), f)}
+      />
+      <Segmented<Transition['alignment']>
+        value={t.alignment}
+        onChange={(alignment) => update('Transition alignment', (x) => ({ ...x, alignment }))}
+        options={ALIGNMENTS}
+      />
+      {def?.params.map((p) => (
+        <ParamField
+          key={p.key}
+          def={p}
+          value={values[p.key]!}
+          onScrubStart={edit.start}
+          write={(v, final) => update(p.label, (x) => ({ ...x, params: { ...x.params, [p.key]: v } }), final)}
+        />
+      ))}
+    </section>
   );
 }
 

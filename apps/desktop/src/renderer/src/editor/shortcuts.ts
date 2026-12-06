@@ -1,6 +1,8 @@
-import { snapTargets } from '@clipper/core';
+import { adjacentMarker, snapTargets } from '@clipper/core';
 import {
   activeShort,
+  addDefaultTransitionsAt,
+  addMarkerAt,
   addSourceToShort,
   copySelection,
   createShortFromSource,
@@ -15,6 +17,7 @@ import {
   saveProject,
   select,
   selectAll,
+  selectMarker,
   setMode,
   setSourceRange,
   splitAtTime,
@@ -34,8 +37,8 @@ export function registerExportShortcut(fn: (() => void) | null): void {
 }
 
 /**
- * Global keyboard shortcuts (SPEC §6.3). Premiere-like where it matters: Space, I/O, Ctrl+K, C/V,
- * S for snapping, Ctrl+L to link/unlink.
+ * Global keyboard shortcuts (SPEC §6.3). Premiere-like where it matters: Space, I/O, Ctrl+K, V/C/B/N
+ * tools, S for snapping, Ctrl+L to link/unlink, M for markers, Ctrl+D for the default transition.
  */
 export function handleShortcut(e: KeyboardEvent): void {
   if (isTyping(e.target) || e.defaultPrevented) return;
@@ -87,6 +90,13 @@ export function handleShortcut(e: KeyboardEvent): void {
       case 'KeyV':
         if (inTimeline && short) return act(e, () => paste(shortTime(short.id)));
         return;
+      case 'KeyD':
+        // Ctrl+D: video transition; Ctrl+Shift+D: audio cross-fade.
+        if (short) return act(e, () => addDefaultTransitionsAt(shortTime(short.id), e.shiftKey ? ['audio'] : ['video']));
+        return;
+      case 'KeyM':
+        if (e.shiftKey && short) return act(e, () => jumpToMarker(-1));
+        return;
     }
     return;
   }
@@ -137,6 +147,17 @@ export function handleShortcut(e: KeyboardEvent): void {
       return act(e, () => useEditor.setState({ tool: 'select' }));
     case 'KeyC':
       return act(e, () => useEditor.setState({ tool: 'razor' }));
+    case 'KeyB':
+      return act(e, () => useEditor.setState({ tool: 'ripple' }));
+    case 'KeyN':
+      return act(e, () => useEditor.setState({ tool: 'roll' }));
+    case 'KeyM':
+      // M adds a marker at the playhead; Shift+M jumps to the next one (Ctrl+Shift+M: previous).
+      if (short) return act(e, () => (e.shiftKey ? jumpToMarker(1) : addMarkerAt(shortTime(short.id))));
+      return;
+    case 'KeyD':
+      if (e.shiftKey && short) return act(e, () => addDefaultTransitionsAt(shortTime(short.id), ['video', 'audio']));
+      return;
     case 'KeyS':
       return act(e, () => useEditor.setState((st) => ({ snapping: !st.snapping })));
     case 'Delete':
@@ -155,7 +176,7 @@ export function handleShortcut(e: KeyboardEvent): void {
       if (e.shiftKey) return act(e, zoomToFit);
       return;
     case 'Escape':
-      if (inTimeline) return act(e, () => select([]));
+      if (inTimeline) return act(e, () => (s.selectedMarkerId ? selectMarker(null) : select([])));
       return;
   }
 }
@@ -168,6 +189,17 @@ function act(e: KeyboardEvent, fn: () => void): void {
 function stepSeconds(n: number): void {
   pause();
   seek(currentTime() + n * 1e6);
+}
+
+/** Moves the playhead to the previous/next marker and selects it. */
+function jumpToMarker(direction: -1 | 1): void {
+  const short = activeShort();
+  if (!short) return;
+  const marker = adjacentMarker(short, currentTime(), direction);
+  if (!marker) return;
+  pause();
+  seek(marker.time);
+  selectMarker(marker.id);
 }
 
 /** Moves the playhead to the previous/next clip edge. */

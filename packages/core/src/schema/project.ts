@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 /**
- * Project file schema, version 1 (docs/SPEC.md §8.3).
+ * Project file schema, version 2 (docs/SPEC.md §8.3). v2 adds keyframes, effects, transitions,
+ * text styling and audio processing; every new field has a default, so v1 files read as v2.
  *
  * Fields are added in later stages; any change old files can't satisfy needs a new schema version
  * plus a migration in `../migrations.ts`. Times are integer microseconds on the short's frame grid.
@@ -9,7 +10,7 @@ import { z } from 'zod';
  * media cache by fingerprint.
  */
 
-export const CURRENT_PROJECT_SCHEMA_VERSION = 1;
+export const CURRENT_PROJECT_SCHEMA_VERSION = 2;
 
 export const RationalSchema = z.object({
   num: z.number().int().positive(),
@@ -84,6 +85,101 @@ export const FitModeSchema = z.enum(['fill', 'fit', 'blur-fill']);
 export const DEFAULT_TRANSFORM = { x: 0.5, y: 0.5, scale: 1, rotation: 0, opacity: 1, flipH: false, flipV: false } as const;
 export const DEFAULT_CROP = { left: 0, top: 0, right: 0, bottom: 0 } as const;
 
+// ---------------------------------------------------------------------------------------------
+// Keyframes, effects, transitions
+// ---------------------------------------------------------------------------------------------
+
+/** How a value travels from one keyframe to the next. */
+export const EaseSchema = z.enum(['linear', 'hold', 'ease-in', 'ease-out', 'ease-in-out']);
+
+export const KeyframeSchema = z.object({
+  /**
+   * Microseconds from the item's start. Keyframes stay with the picture they were set on: trimming
+   * the start shifts them, so some can sit before 0 or after the end (out of view until untrimmed).
+   */
+  t: z.number().int(),
+  v: z.number(),
+  ease: EaseSchema.default('linear'),
+});
+
+/**
+ * Keyframes per animated property, keyed by property path: 'transform.x', 'crop.left',
+ * 'volumeDb', 'pan', 'effects.<effectId>.<param>'. A property with keyframes ignores its static
+ * value; one with none uses it.
+ */
+export const KeyframesSchema = z.record(z.string(), z.array(KeyframeSchema));
+
+export const ParamValueSchema = z.union([z.number(), z.string(), z.boolean()]);
+export const ParamsSchema = z.record(z.string(), ParamValueSchema);
+
+/** One entry in a clip's effect stack. `type` is an effect registry key (SPEC §9.2). */
+export const EffectSchema = z.object({
+  id: z.string().min(1),
+  type: z.string().min(1),
+  enabled: z.boolean().default(true),
+  /** Missing params take the registry default. */
+  params: ParamsSchema.default({}),
+});
+
+/**
+ * A transition on the cut between two adjacent items of one track. `center` straddles the cut;
+ * `start` begins at the cut (the outgoing clip plays on); `end` finishes at it (the incoming clip
+ * starts early). Where a clip has no media beyond its edge, its edge frame holds.
+ */
+export const TransitionSchema = z.object({
+  id: z.string().min(1),
+  type: z.string().min(1),
+  fromId: z.string().min(1),
+  toId: z.string().min(1),
+  duration: z.number().int().positive(),
+  alignment: z.enum(['center', 'start', 'end']).default('center'),
+  params: ParamsSchema.default({}),
+});
+
+// ---------------------------------------------------------------------------------------------
+// Text
+// ---------------------------------------------------------------------------------------------
+
+export const TextStrokeSchema = z.object({ color: z.string(), width: z.number().nonnegative() });
+
+export const TextStyleSchema = z.object({
+  /** Font family name (bundled or system). */
+  font: z.string().default('Montserrat'),
+  weight: z.number().int().min(100).max(900).default(800),
+  /** Pixels on a 1080-wide canvas; scaled with the canvas. */
+  size: z.number().positive().default(96),
+  color: z.string().default('#ffffff'),
+  /** Replaces `color` when set. Angle in degrees, 90 = top to bottom. */
+  gradient: z.object({ from: z.string(), to: z.string(), angle: z.number() }).nullable().default(null),
+  uppercase: z.boolean().default(false),
+  /** Em units. */
+  letterSpacing: z.number().default(0),
+  lineHeight: z.number().positive().default(1.1),
+  align: z.enum(['left', 'center', 'right']).default('center'),
+  /** Wrap width as a fraction of the canvas width. */
+  maxWidth: z.number().positive().max(1).default(0.86),
+  /** Outlines, drawn outermost first. Widths in pixels on a 1080-wide canvas. */
+  strokes: z.array(TextStrokeSchema).default([]),
+  shadow: z.object({ color: z.string(), blur: z.number().nonnegative(), x: z.number(), y: z.number() }).nullable().default(null),
+  box: z
+    .object({ color: z.string(), opacity: z.number().min(0).max(1), padding: z.number().nonnegative(), radius: z.number().nonnegative() })
+    .nullable()
+    .default(null),
+  /** Words (by index, counting from 0) drawn in the highlight style. */
+  highlightWords: z.array(z.number().int().nonnegative()).default([]),
+  highlight: z.object({ color: z.string().default('#ffd400'), box: z.string().nullable().default(null) }).prefault({}),
+});
+
+/** In/out play once at the item's edges; loop repeats while it's on screen. Types are text-animation registry keys. */
+export const TextAnimationSchema = z.object({
+  in: z.object({ type: z.string(), duration: z.number().int().positive() }).nullable().default(null),
+  out: z.object({ type: z.string(), duration: z.number().int().positive() }).nullable().default(null),
+  loop: z
+    .object({ type: z.string(), speed: z.number().positive().default(1) })
+    .nullable()
+    .default(null),
+});
+
 const ItemBaseSchema = z.object({
   id: z.string().min(1),
   /** Position on the timeline. */
@@ -106,6 +202,21 @@ export const VideoItemSchema = ItemBaseSchema.extend({
   transform: TransformSchema.default({ ...DEFAULT_TRANSFORM }),
   crop: CropSchema.default({ ...DEFAULT_CROP }),
   fit: FitModeSchema.default('fill'),
+  /** Shows the frame at `sourceIn` for the whole item (freeze frame). */
+  freeze: z.boolean().default(false),
+  effects: z.array(EffectSchema).default([]),
+  keyframes: KeyframesSchema.default({}),
+});
+
+/** Ducking: this clip dips while other clips are louder than the threshold (music under speech). */
+export const DuckSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** How far to dip, dB (negative). */
+  amountDb: z.number().max(0).default(-12),
+  /** Level of the other clips that triggers a dip, dBFS. */
+  thresholdDb: z.number().max(0).default(-30),
+  attack: z.number().int().nonnegative().default(150_000),
+  release: z.number().int().nonnegative().default(500_000),
 });
 
 export const AudioItemSchema = ItemBaseSchema.extend({
@@ -113,12 +224,24 @@ export const AudioItemSchema = ItemBaseSchema.extend({
   ...SourceFields,
   /** Gain in dB (0 = unchanged). */
   volumeDb: z.number().min(-60).max(12).default(0),
+  /** -1 = left, 1 = right. */
+  pan: z.number().min(-1).max(1).default(0),
+  fadeIn: z.number().int().nonnegative().default(0),
+  fadeOut: z.number().int().nonnegative().default(0),
+  /** Noise reduction: plays from a cleaned copy made in the background. */
+  denoise: z.enum(['off', 'light', 'strong']).default('off'),
+  duck: DuckSchema.prefault({}),
+  keyframes: KeyframesSchema.default({}),
 });
 
 export const TextItemSchema = ItemBaseSchema.extend({
   type: z.literal('text'),
   content: z.string(),
   transform: TransformSchema.default({ ...DEFAULT_TRANSFORM }),
+  style: TextStyleSchema.prefault({}),
+  animation: TextAnimationSchema.prefault({}),
+  effects: z.array(EffectSchema).default([]),
+  keyframes: KeyframesSchema.default({}),
 });
 
 export const ItemSchema = z.discriminatedUnion('type', [VideoItemSchema, AudioItemSchema, TextItemSchema]);
@@ -132,6 +255,7 @@ export const TrackSchema = z.object({
   muted: z.boolean().default(false),
   hidden: z.boolean().default(false),
   items: z.array(ItemSchema).default([]),
+  transitions: z.array(TransitionSchema).default([]),
 });
 
 export const MarkerSchema = z.object({
@@ -183,3 +307,15 @@ export type SourceItem = VideoItem | AudioItem;
 export type Transform = z.infer<typeof TransformSchema>;
 export type Crop = z.infer<typeof CropSchema>;
 export type FitMode = z.infer<typeof FitModeSchema>;
+export type Ease = z.infer<typeof EaseSchema>;
+export type Keyframe = z.infer<typeof KeyframeSchema>;
+export type Keyframes = z.infer<typeof KeyframesSchema>;
+export type ParamValue = z.infer<typeof ParamValueSchema>;
+export type Params = z.infer<typeof ParamsSchema>;
+export type Effect = z.infer<typeof EffectSchema>;
+export type Transition = z.infer<typeof TransitionSchema>;
+export type TextStyle = z.infer<typeof TextStyleSchema>;
+export type TextAnimation = z.infer<typeof TextAnimationSchema>;
+export type Duck = z.infer<typeof DuckSchema>;
+/** Items drawn in the picture. */
+export type VisualItem = VideoItem | TextItem;

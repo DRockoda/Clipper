@@ -1,11 +1,11 @@
 import { shortDuration, type Short } from '@clipper/core';
-import { Button, ProgressBar } from '@clipper/ui';
+import { Button, ProgressBar, Toggle } from '@clipper/ui';
 import { CheckCircle2, FolderOpen } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { SavedFile } from '../../../shared/ipc';
 import { AUDIO_BITRATE, exportShort, QUALITY_STEPS, videoBitrate, type ExportProgress } from '../engine/short-exporter';
 import { exportResolver } from '../engine/source-short';
-import { activeShort, useEditor } from '../state/editor';
+import { activeShort, mediaAsset, pendingDenoise, useEditor } from '../state/editor';
 import { pause } from '../state/playback';
 import { formatDuration, Modal, Segmented, SectionTitle } from './common';
 
@@ -28,6 +28,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const [shortId, setShortId] = useState(() => activeShort()?.id ?? shorts[0]?.id ?? '');
   const [resolution, setResolution] = useState<Resolution>('1080');
   const [quality, setQuality] = useState(2);
+  const [normalize, setNormalize] = useState(true);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [result, setResult] = useState<(SavedFile & { elapsedMs: number; audio: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +46,8 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     );
     return [...ids].filter((id) => media[id]?.status !== 'ready');
   }, [short, media]);
+  // Noise-reduced sound still being made: exporting now would use the noisy original.
+  const cleaning = useMemo(() => (short ? pendingDenoise(short, media) : []), [short, media]);
 
   const start = async (): Promise<void> => {
     if (!short) return;
@@ -69,7 +72,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
         suggestedName: `${safeName}.mp4`,
         data: out.data,
         targetPath: target,
-        ...(out.audioWav ? { audioWav: out.audioWav } : {}),
+        ...(out.audioWav ? { audioWav: out.audioWav, normalizeLoudness: normalize } : {}),
       });
       if (saved) setResult({ ...saved, elapsedMs: out.elapsedMs, audio: out.audio });
     } catch (err) {
@@ -95,7 +98,11 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             <Button variant="ghost" onClick={onClose}>
               {result ? 'Close' : 'Cancel'}
             </Button>
-            <Button variant="primary" disabled={!short || seconds === 0 || missing.length > 0} onClick={() => void start()}>
+            <Button
+              variant="primary"
+              disabled={!short || seconds === 0 || missing.length > 0 || cleaning.length > 0}
+              onClick={() => void start()}
+            >
               {result ? 'Export again' : 'Export'}
             </Button>
           </>
@@ -152,8 +159,22 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             </p>
           </div>
         </div>
+        <div>
+          <Toggle checked={normalize} onChange={setNormalize} label="Normalize loudness" disabled={busy}>
+            Normalize loudness <span className="text-subtle">(−14 LUFS, peaks under −1 dBTP)</span>
+          </Toggle>
+          <p className="mt-1 text-[11px] text-subtle">
+            Matches the level TikTok, Reels and Shorts play at, so the short isn't turned down or sounds quiet.
+          </p>
+        </div>
         <p className="text-[11px] text-subtle">MP4 (H.264 + AAC), ready for TikTok, Reels and Shorts.</p>
         {missing.length > 0 && <p className="text-xs text-danger">Some clips use media that is offline or still importing.</p>}
+        {cleaning.length > 0 && (
+          <p className="tabular text-xs text-warning">
+            Cleaning up noise in {cleaning.map((c) => mediaAsset(c.mediaId)?.name ?? 'a file').join(', ')} (
+            {Math.round((cleaning.reduce((a, c) => a + c.fraction, 0) / cleaning.length) * 100)}%). Export is ready when it finishes.
+          </p>
+        )}
         {busy && (
           <div>
             <ProgressBar value={pct} label="Export progress" />
@@ -179,6 +200,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               {(result.sizeBytes / 1e6).toFixed(1)} MB
               {result.verify?.durationSec != null && ` · ${result.verify.durationSec.toFixed(2)} s`}
               {result.verify?.width != null && ` · ${result.verify.width}×${result.verify.height}`}
+              {result.loudness && ` · loudness ${result.loudness.measured.toFixed(1)} → ${result.loudness.target} LUFS`}
             </p>
             <Button
               size="sm"

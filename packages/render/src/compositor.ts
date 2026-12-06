@@ -42,13 +42,30 @@ export interface CompositorOptions {
   preserveDrawingBuffer?: boolean;
 }
 
-interface Framebuffer {
+/** An offscreen colour buffer. Its `layer` can be drawn like any texture. */
+export interface RenderTarget {
   fbo: WebGLFramebuffer;
   tex: WebGLTexture;
   layer: LayerTexture;
   width: number;
   height: number;
 }
+type Framebuffer = RenderTarget;
+
+/** A full-screen fragment program for filter and transition passes (see `pass`). */
+export interface PassProgram {
+  program: WebGLProgram;
+  uniform(name: string): WebGLUniformLocation | null;
+}
+
+/** Vertex shader for full-screen passes. Inputs and outputs are render targets (bottom-up), so v_uv maps 1:1. */
+const PASS_VERT = `#version 300 es
+in vec2 a_pos;
+out vec2 v_uv;
+void main() {
+  v_uv = a_pos;
+  gl_Position = vec4(a_pos * 2.0 - 1.0, 0.0, 1.0);
+}`;
 
 const VERT = `#version 300 es
 in vec2 a_pos;
@@ -139,6 +156,12 @@ export class Compositor {
   private readonly quadBuffer: WebGLBuffer;
   private readonly textures = new Map<number, WebGLTexture>();
   private readonly framebuffers = new Map<string, Framebuffer[]>();
+  /** Free pooled targets by size. */
+  private readonly pool = new Map<string, RenderTarget[]>();
+  private readonly pooled = new Set<RenderTarget>();
+  private readonly programs = new Map<string, PassProgram>();
+  private readonly textures3d = new Map<number, WebGLTexture>();
+  private current: RenderTarget | null = null;
   private nextId = 1;
   private target: { width: number; height: number };
   readonly white: LayerTexture;
@@ -265,12 +288,155 @@ export class Compositor {
 
   /** Starts a frame on the canvas. */
   begin(clear: RGBA = [0, 0, 0, 1]): void {
+    this.setTarget(null);
+    this.clear(clear);
+  }
+
+  /** Where draws and passes go: a render target, or the canvas (null). */
+  setTarget(target: RenderTarget | null): void {
     const gl = this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.target = { width: this.canvas.width, height: this.canvas.height };
-    gl.viewport(0, 0, this.target.width, this.target.height);
-    gl.clearColor(clear[0] * clear[3], clear[1] * clear[3], clear[2] * clear[3], clear[3]);
+    this.current = target;
+    if (target) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+      gl.viewport(0, 0, target.width, target.height);
+      this.target = { width: target.width, height: target.height };
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      this.target = { width: this.canvas.width, height: this.canvas.height };
+      gl.viewport(0, 0, this.target.width, this.target.height);
+    }
+  }
+
+  get currentTarget(): RenderTarget | null {
+    return this.current;
+  }
+
+  /** Clears the current target (premultiplied colour; transparent by default). */
+  clear(color: RGBA = [0, 0, 0, 0]): void {
+    const gl = this.gl;
+    gl.clearColor(color[0] * color[3], color[1] * color[3], color[2] * color[3], color[3]);
     gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  /** A render target from the pool (contents undefined). Give it back with `release`. */
+  acquire(width: number, height: number): RenderTarget {
+    const w = Math.max(1, Math.round(width));
+    const h = Math.max(1, Math.round(height));
+    const key = `${w}x${h}`;
+    const free = this.pool.get(key);
+    const target = free?.pop() ?? this.createFramebuffer(w, h);
+    this.pooled.add(target);
+    return target;
+  }
+
+  release(target: RenderTarget): void {
+    if (!this.pooled.delete(target)) return;
+    const key = `${target.width}x${target.height}`;
+    let free = this.pool.get(key);
+    if (!free) {
+      free = [];
+      this.pool.set(key, free);
+    }
+    free.push(target);
+  }
+
+  /** Frees pooled targets that are not in use (e.g. after the output size changed). */
+  trimPool(): void {
+    const gl = this.gl;
+    for (const list of this.pool.values())
+      for (const t of list) {
+        gl.deleteFramebuffer(t.fbo);
+        gl.deleteTexture(t.tex);
+        this.textures.delete(t.layer.id);
+      }
+    this.pool.clear();
+  }
+
+  /** Compiles (once per key) a full-screen fragment program for `pass`. */
+  passProgram(key: string, fragment: string): PassProgram {
+    let p = this.programs.get(key);
+    if (!p) {
+      const program = link(this.gl, PASS_VERT, fragment);
+      const cache = new Map<string, WebGLUniformLocation | null>();
+      const gl = this.gl;
+      p = {
+        program,
+        uniform: (name) => {
+          if (!cache.has(name)) cache.set(name, gl.getUniformLocation(program, name));
+          return cache.get(name)!;
+        },
+      };
+      this.programs.set(key, p);
+    }
+    return p;
+  }
+
+  /**
+   * Runs a full-screen pass into `dst` (null = canvas). Inputs bind to u_tex0, u_tex1…, with their
+   * texel sizes in u_texel0… `blend` composites over what's there (premultiplied); otherwise it
+   * replaces it.
+   */
+  pass(
+    program: PassProgram,
+    inputs: ReadonlyArray<LayerTexture>,
+    dst: RenderTarget | null,
+    setup?: (u: (name: string) => WebGLUniformLocation | null, gl: WebGL2RenderingContext) => void,
+    blend = false,
+  ): void {
+    const gl = this.gl;
+    this.setTarget(dst);
+    gl.useProgram(program.program);
+    gl.bindVertexArray(this.vao);
+    inputs.forEach((tex, i) => {
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, this.textures.get(tex.id)!);
+      gl.uniform1i(program.uniform(`u_tex${i}`), i);
+      gl.uniform2f(program.uniform(`u_texel${i}`), 1 / Math.max(1, tex.width), 1 / Math.max(1, tex.height));
+    });
+    gl.uniform2f(program.uniform('u_size'), this.target.width, this.target.height);
+    setup?.(program.uniform, gl);
+    if (!blend) gl.disable(gl.BLEND);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (!blend) gl.enable(gl.BLEND);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  /** Binds a 3D texture (e.g. a colour LUT) to a texture unit for the next pass. */
+  bind3d(id: number, unit: number): void {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_3D, this.textures3d.get(id) ?? null);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  /** Uploads an RGBA8 cube (size³ texels, red fastest) and returns its id. */
+  createTexture3d(size: number, data: Uint8Array): number {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    if (!tex) throw new Error('Failed to create 3D texture.');
+    gl.bindTexture(gl.TEXTURE_3D, tex);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, size, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.bindTexture(gl.TEXTURE_3D, null);
+    const id = this.nextId++;
+    this.textures3d.set(id, tex);
+    return id;
+  }
+
+  /** Copies `texture` (with crop) into `dst`, filling it, replacing its contents. */
+  copyInto(texture: LayerTexture, dst: RenderTarget, crop?: Rect): void {
+    const gl = this.gl;
+    this.setTarget(dst);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.disable(gl.BLEND);
+    this.draw(texture, { dst: { x: 0, y: 0, width: dst.width, height: dst.height }, crop });
+    gl.enable(gl.BLEND);
   }
 
   draw(texture: LayerTexture, options: DrawOptions): void {
@@ -314,7 +480,7 @@ export class Compositor {
     const w = Math.max(1, Math.round(dst.width / 4));
     const h = Math.max(1, Math.round(dst.height / 4));
     const [a, b] = this.framebufferPair(w, h);
-    const screen = this.target;
+    const back = this.current;
 
     // 1. Source → A (downscale)
     this.bindTarget(a);
@@ -337,10 +503,8 @@ export class Compositor {
     }
     gl.enable(gl.BLEND);
 
-    // 3. A → screen
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.target = screen;
-    gl.viewport(0, 0, screen.width, screen.height);
+    // 3. A → where we were drawing
+    this.setTarget(back);
     this.draw(a.layer, { dst, opacity });
   }
 
@@ -359,6 +523,13 @@ export class Compositor {
       }
     }
     this.framebuffers.clear();
+    for (const t of [...this.pooled, ...[...this.pool.values()].flat()]) gl.deleteFramebuffer(t.fbo);
+    this.pool.clear();
+    this.pooled.clear();
+    for (const p of this.programs.values()) gl.deleteProgram(p.program);
+    this.programs.clear();
+    for (const t of this.textures3d.values()) gl.deleteTexture(t);
+    this.textures3d.clear();
     gl.deleteProgram(this.quadProgram);
     gl.deleteProgram(this.blurProgram);
     gl.deleteVertexArray(this.vao);
@@ -382,10 +553,7 @@ export class Compositor {
   }
 
   private bindTarget(fb: Framebuffer): void {
-    const gl = this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fb.fbo);
-    gl.viewport(0, 0, fb.width, fb.height);
-    this.target = { width: fb.width, height: fb.height };
+    this.setTarget(fb);
   }
 
   private framebufferPair(width: number, height: number): [Framebuffer, Framebuffer] {

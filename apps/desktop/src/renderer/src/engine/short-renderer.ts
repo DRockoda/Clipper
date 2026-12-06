@@ -1,19 +1,39 @@
-import { coverUv, layerGeometry, type VideoItem } from '@clipper/core';
-import { Compositor, type LayerTexture, type RGBA, type Rotation } from '@clipper/render';
+import {
+  activeEffects,
+  animatedLayer,
+  effectValues,
+  layerGeometry,
+  textAnimationFrame,
+  transitionValues,
+  type LayerState,
+  type Short,
+  type TextItem,
+  type TrackVisual,
+  type VideoItem,
+} from '@clipper/core';
+import {
+  Compositor,
+  FrameComposer,
+  rasterizeStyledText,
+  type LayerTexture,
+  type PreparedLayer,
+  type PreparedTrack,
+  type RGBA,
+  type Rotation,
+} from '@clipper/render';
 import type { VideoSample } from 'mediabunny';
 
 /** A decoded picture: a video frame, or a still image. */
 export type FrameSource = VideoSample | ImageBitmap;
 
-export interface DrawLayer {
-  item: VideoItem;
-  /** New picture for this item, or null to keep the last one (holds the old frame while a seek decodes). */
-  frame: FrameSource | null;
-}
+/** New picture for a video item, or null to keep its last one (holds the old frame while a seek decodes). */
+export type FrameLookup = (itemId: string) => FrameSource | null;
 
 interface TextureEntry {
   tex: LayerTexture;
   frame: FrameSource | null;
+  /** For text: what the texture shows (null = re-rasterize every frame). */
+  textKey: string | null;
   lastUsed: number;
 }
 
@@ -21,13 +41,14 @@ interface TextureEntry {
 const TEXTURE_TTL_RENDERS = 300;
 
 /**
- * Draws one moment of a short: its visual items bottom to top with transform, crop, fit and
- * blur-fill. The preview and the exporter both use it, so they produce the same pixels
- * (SPEC §8.2). Geometry is computed for the output size, so a half-resolution preview is simply
- * a smaller canvas.
+ * Draws one moment of a short: per video track its item, or two items blended by a transition,
+ * with keyframes, effects and text animation applied. The preview and the exporter both use it,
+ * so they produce the same pixels (SPEC §8.2). Geometry is computed for the output size, so a
+ * half-resolution preview is simply a smaller canvas.
  */
 export class ShortRenderer {
   readonly compositor: Compositor;
+  private readonly composer: FrameComposer;
   private readonly textures = new Map<string, TextureEntry>();
   private renders = 0;
   /** Texture uploads in the last render() call. */
@@ -35,62 +56,43 @@ export class ShortRenderer {
 
   constructor(canvas: HTMLCanvasElement | OffscreenCanvas, options: { preserveDrawingBuffer?: boolean } = {}) {
     this.compositor = new Compositor(canvas, options);
+    this.composer = new FrameComposer(this.compositor);
   }
 
-  /** True if `layers` would draw a picture (some layer has a frame now or from before). */
-  hasPicture(layers: DrawLayer[]): boolean {
-    return layers.some((l) => l.frame || (this.textures.get(l.item.id)?.tex.width ?? 0) > 0);
+  /** True if the frame would show a picture (text, a new frame, or one kept from before). */
+  hasPicture(visuals: TrackVisual[], frames: FrameLookup): boolean {
+    return visuals.some((v) =>
+      [v.layer, v.next].some(
+        (l) => l && (l.item.type === 'text' || frames(l.item.id) || (this.textures.get(l.item.id)?.tex.width ?? 0) > 0),
+      ),
+    );
   }
 
-  render(layers: DrawLayer[], background: string): void {
-    const c = this.compositor;
+  render(short: Short, visuals: TrackVisual[], frames: FrameLookup): void {
     const n = ++this.renders;
     this.lastUploads = 0;
-    const W = c.width;
-    const H = c.height;
-    c.begin(parseColor(background));
-
-    for (const { item, frame } of layers) {
-      let entry = this.textures.get(item.id);
-      if (!entry) {
-        entry = { tex: c.createTexture(), frame: null, lastUsed: n };
-        this.textures.set(item.id, entry);
+    const tracks: PreparedTrack[] = [];
+    for (const v of visuals) {
+      const layer = this.prepare(v.layer, frames, n);
+      const next = v.next ? this.prepare(v.next, frames, n) : null;
+      if (v.transition && next && layer) {
+        tracks.push({
+          layer,
+          next,
+          transition: { type: v.transition.type, values: transitionValues(v.transition), progress: v.progress ?? 0 },
+        });
+      } else if (layer || next) {
+        // Only one side has a picture yet: show it alone.
+        tracks.push({ layer: (layer ?? next)! });
       }
-      entry.lastUsed = n;
-      if (frame && frame !== entry.frame) {
-        upload(c, entry.tex, frame);
-        entry.frame = frame;
-        this.lastUploads++;
-      }
-      const tex = entry.tex;
-      if (tex.width === 0) continue;
-
-      const g = layerGeometry({ width: W, height: H }, { width: tex.width, height: tex.height }, item);
-      if (g.width <= 0 || g.height <= 0 || g.opacity <= 0) continue;
-      if (item.fit === 'blur-fill') {
-        // Blurred copy of the visible (cropped) picture covering the whole frame.
-        const visible = { width: tex.width * g.crop.width, height: tex.height * g.crop.height };
-        const cover = coverUv({ width: W, height: H }, visible);
-        const uv = {
-          x: g.crop.x + cover.x * g.crop.width,
-          y: g.crop.y + cover.y * g.crop.height,
-          width: cover.width * g.crop.width,
-          height: cover.height * g.crop.height,
-        };
-        c.drawBlurred(tex, { x: 0, y: 0, width: W, height: H }, uv, 3, g.opacity);
-        c.fillRect({ x: 0, y: 0, width: W, height: H }, [0, 0, 0, 0.2 * g.opacity]);
-      }
-      c.draw(tex, {
-        dst: { x: g.cx - g.width / 2, y: g.cy - g.height / 2, width: g.width, height: g.height },
-        crop: g.crop,
-        rotation: g.rotation,
-        flipH: g.flipH,
-        flipV: g.flipV,
-        opacity: g.opacity,
-      });
     }
-
+    this.composer.compose(tracks, parseColor(short.canvas.background));
     if (n % 60 === 0) this.collect(n);
+  }
+
+  /** Text textures are redrawn on next use (e.g. after fonts finished loading). */
+  invalidateText(): void {
+    for (const e of this.textures.values()) e.textKey = null;
   }
 
   /** Forgets an item's texture (e.g. its media changed). */
@@ -106,6 +108,102 @@ export class ShortRenderer {
     this.compositor.dispose(releaseContext);
   }
 
+  // -------------------------------------------------------------------------------------------
+
+  private entry(id: string, n: number): TextureEntry {
+    let entry = this.textures.get(id);
+    if (!entry) {
+      entry = { tex: this.compositor.createTexture(), frame: null, textKey: null, lastUsed: n };
+      this.textures.set(id, entry);
+    }
+    entry.lastUsed = n;
+    return entry;
+  }
+
+  private prepare(state: LayerState, frames: FrameLookup, n: number): PreparedLayer | null {
+    return state.item.type === 'video' ? this.prepareVideo(state.item, state, frames, n) : this.prepareText(state.item, state, n);
+  }
+
+  private prepareVideo(item: VideoItem, state: LayerState, frames: FrameLookup, n: number): PreparedLayer | null {
+    const c = this.compositor;
+    const entry = this.entry(item.id, n);
+    const frame = frames(item.id);
+    if (frame && frame !== entry.frame) {
+      upload(c, entry.tex, frame);
+      entry.frame = frame;
+      this.lastUploads++;
+    }
+    const tex = entry.tex;
+    if (tex.width === 0) return null;
+    const canvas = { width: c.width, height: c.height };
+    const anim = animatedLayer(item, state.local, canvas);
+    const g = layerGeometry(
+      canvas,
+      { width: tex.width, height: tex.height },
+      { transform: anim.transform, crop: anim.crop, fit: item.fit },
+    );
+    const { cx, cy } = shifted(g.cx, g.cy, anim.shift.x * g.width, anim.shift.y * g.height, g.rotation);
+    return {
+      texture: tex,
+      crop: g.crop,
+      cx,
+      cy,
+      width: g.width,
+      height: g.height,
+      rotation: g.rotation,
+      flipH: g.flipH,
+      flipV: g.flipV,
+      opacity: g.opacity,
+      blurFill: item.fit === 'blur-fill',
+      effects: pixelEffects(item, state.local),
+      time: state.local / 1e6,
+      duration: item.duration / 1e6,
+    };
+  }
+
+  private prepareText(item: TextItem, state: LayerState, n: number): PreparedLayer | null {
+    const c = this.compositor;
+    const W = c.width;
+    const H = c.height;
+    const anim = animatedLayer(item, state.local, { width: W, height: H });
+    const ta = textAnimationFrame(item, state.local);
+    const scale = anim.transform.scale * ta.block.scale;
+    if (scale <= 0.001 || !item.content.trim()) return null;
+    // Rasterize near the drawn size so text stays crisp, in steps so a zoom doesn't redraw every frame.
+    const rasterScale = Math.min(4, Math.max(0.25, 2 ** (Math.round(Math.log2(scale) * 4) / 4)));
+    const pxScale = (W / 1080) * rasterScale;
+    const entry = this.entry(item.id, n);
+    const key = ta.perUnit ? null : `${item.content}|${JSON.stringify(item.style)}|${pxScale.toFixed(4)}`;
+    if (key === null || key !== entry.textKey || entry.tex.width === 0) {
+      const raster = rasterizeStyledText({ content: item.content, style: item.style, pxScale, perUnit: ta.perUnit });
+      c.upload(entry.tex, raster.canvas, raster.width, raster.height, 0, true);
+      entry.textKey = key;
+      this.lastUploads++;
+    }
+    const k = scale / rasterScale;
+    const em = item.style.size * (W / 1080) * scale;
+    const rotation = ((anim.transform.rotation + ta.block.rotation) * Math.PI) / 180;
+    const width = entry.tex.width * k;
+    const height = entry.tex.height * k;
+    const base = shifted(anim.transform.x * W, anim.transform.y * H, anim.shift.x * width, anim.shift.y * height, rotation);
+    return {
+      texture: entry.tex,
+      crop: { x: 0, y: 0, width: 1, height: 1 },
+      cx: base.cx + ta.block.dx * em,
+      cy: base.cy + ta.block.dy * em,
+      width,
+      height,
+      rotation,
+      flipH: anim.transform.flipH,
+      flipV: anim.transform.flipV,
+      opacity: anim.transform.opacity * ta.block.opacity,
+      blurFill: false,
+      effects: pixelEffects(item, state.local),
+      time: state.local / 1e6,
+      duration: item.duration / 1e6,
+    };
+  }
+
   private collect(now: number): void {
     for (const [id, entry] of this.textures) {
       if (now - entry.lastUsed > TEXTURE_TTL_RENDERS) {
@@ -114,6 +212,21 @@ export class ShortRenderer {
       }
     }
   }
+}
+
+/** Pixel effects of an item with their values at item-local time `local`. */
+function pixelEffects(item: VideoItem | TextItem, local: number): PreparedLayer['effects'] {
+  return activeEffects(item)
+    .filter(({ def }) => def.kind === 'pixel')
+    .map(({ effect }) => ({ type: effect.type, values: effectValues(effect, item, local) }));
+}
+
+/** Moves a centre by a shift given in the layer's own (rotated) frame. */
+function shifted(cx: number, cy: number, sx: number, sy: number, rotation: number): { cx: number; cy: number } {
+  if (!sx && !sy) return { cx, cy };
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
+  return { cx: cx + sx * cos - sy * sin, cy: cy + sx * sin + sy * cos };
 }
 
 function upload(c: Compositor, tex: LayerTexture, frame: FrameSource): void {
@@ -130,6 +243,14 @@ function upload(c: Compositor, tex: LayerTexture, frame: FrameSource): void {
   }
 }
 
+/** True when the picture changes over time even with the same source frames (animation, effects, transitions). */
+export function isAnimated(v: TrackVisual): boolean {
+  if (v.transition) return true;
+  const item = v.layer.item;
+  if (Object.keys(item.keyframes).length || item.effects.some((e) => e.enabled)) return true;
+  return item.type === 'text' && !!(item.animation.in || item.animation.out || item.animation.loop);
+}
+
 /** '#rrggbb' or '#rgb' → premultiplied-ready RGBA (0..1). */
 export function parseColor(hex: string): RGBA {
   const h = hex.replace('#', '');
@@ -140,7 +261,7 @@ export function parseColor(hex: string): RGBA {
           .map((ch) => ch + ch)
           .join('')
       : h.padEnd(6, '0').slice(0, 6);
-  const n = Number.parseInt(full, 16);
-  if (Number.isNaN(n)) return [0, 0, 0, 1];
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 1];
+  const v = Number.parseInt(full, 16);
+  if (Number.isNaN(v)) return [0, 0, 0, 1];
+  return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255, 1];
 }

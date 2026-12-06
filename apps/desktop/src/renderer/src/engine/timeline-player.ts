@@ -1,6 +1,7 @@
-import { activeVisuals, audioSegments, itemEnd, shortDuration, type Short, type VideoItem } from '@clipper/core';
-import { AudioScheduler, dbToGain, FrameStream, MediaPool, type AudioClip, type ClockAnchor } from '@clipper/playback';
-import { ShortRenderer, type DrawLayer, type FrameSource } from './short-renderer';
+import { shortDuration, transitionWindow, visualsAt, type Short, type TrackVisual, type VideoItem } from '@clipper/core';
+import { AudioScheduler, FrameStream, MediaPool, type ClockAnchor } from '@clipper/playback';
+import { AudioPlanner } from './audio-plan';
+import { isAnimated, ShortRenderer, type FrameSource } from './short-renderer';
 
 export interface ResolvedMedia {
   kind: 'video' | 'audio' | 'image';
@@ -8,6 +9,12 @@ export interface ResolvedMedia {
   videoUrl: string | null;
   /** What the sound decodes from. */
   audioUrl: string | null;
+  /** Length in microseconds (Infinity for stills). */
+  durationMicros: number;
+  /** Waveform peaks, for ducking. */
+  peaks: { url: string; perSecond: number } | null;
+  /** Noise-reduced copies of the sound that are ready. */
+  denoised?: Partial<Record<'light' | 'strong', string>>;
 }
 
 export type MediaResolver = (mediaId: string) => ResolvedMedia | null;
@@ -54,7 +61,10 @@ export class TimelinePlayer {
   private raf = 0;
   private lastAudioTick = 0;
   private needsDraw = true;
-  private lastLayers: DrawLayer[] = [];
+  private lastVisuals: TrackVisual[] = [];
+  private lastFrames = new Map<string, FrameSource>();
+  private lastDrawnMicros = -1;
+  private readonly planner = new AudioPlanner();
   private tickNo = 0;
   private disposed = false;
   private lastEmitted = -1;
@@ -79,7 +89,16 @@ export class TimelinePlayer {
     } else {
       this.scheduler = null;
     }
+    this.planner.onLevelsChanged = () => {
+      if (this.playingState) this.startAudio(this.now(), 0.03);
+    };
     this.raf = requestAnimationFrame(this.tick);
+  }
+
+  /** Redraws on the next frame (e.g. fonts finished loading). */
+  invalidate(): void {
+    this.renderer.invalidateText();
+    this.needsDraw = true;
   }
 
   /** Call whenever the document (or the media behind it) changes. */
@@ -205,19 +224,7 @@ export class TimelinePlayer {
     if (!this.scheduler || !this.short || !this.playingState) return;
     const now = this.now();
     const horizon = now + AUDIO_LOOKAHEAD_SEC;
-    const clips: AudioClip[] = [];
-    for (const { item } of audioSegments(this.short, Math.floor(now * 1e6), Math.ceil(horizon * 1e6))) {
-      const media = this.resolve(item.mediaId);
-      if (!media?.audioUrl) continue;
-      clips.push({
-        id: item.id,
-        url: media.audioUrl,
-        start: item.start / 1e6,
-        end: itemEnd(item) / 1e6,
-        sourceIn: item.sourceIn / 1e6,
-        gain: dbToGain(item.volumeDb),
-      });
-    }
+    const clips = this.planner.clips(this.short, this.resolve, Math.floor(now * 1e6), Math.ceil(horizon * 1e6));
     this.scheduler.update(clips, horizon);
     this.lastAudioTick = performance.now();
   }
@@ -243,23 +250,34 @@ export class TimelinePlayer {
     if (this.playingState && performance.now() - this.lastAudioTick > AUDIO_TICK_MS) this.scheduleAudio();
 
     const micros = Math.round(t * 1e6);
-    const layers: DrawLayer[] = [];
+    const fps = short.canvas.fps;
+    const visuals = visualsAt(short, micros, {
+      mediaDuration: (id) => this.resolve(id)?.durationMicros ?? Infinity,
+      frame: Math.round((1e6 * fps.den) / fps.num),
+    });
+    const frames = new Map<string, FrameSource>();
     let measured = false;
-    for (const v of activeVisuals(short, micros)) {
-      const slot = this.slotFor(v.item);
-      const frame = slot ? this.frameFor(slot, v.sourceTime / 1e6) : null;
-      layers.push({ item: v.item, frame });
-      if (this.playingState && !measured && frame && 'timestamp' in frame) {
-        measured = true;
-        this.measureSync(v.sourceTime / 1e6, frame.timestamp, frame.duration);
+    for (const v of visuals) {
+      for (const l of [v.layer, v.next]) {
+        if (!l || l.item.type !== 'video') continue;
+        const slot = this.slotFor(l.item);
+        const frame = slot ? this.frameFor(slot, l.sourceTime / 1e6) : null;
+        if (frame) frames.set(l.item.id, frame);
+        if (this.playingState && !measured && frame && 'timestamp' in frame) {
+          measured = true;
+          this.measureSync(l.sourceTime / 1e6, frame.timestamp, frame.duration);
+        }
       }
     }
     if (this.playingState) this.preroll(short, micros);
     this.releaseUnused();
 
-    if (this.needsDraw || this.changed(layers)) {
-      this.renderer.render(layers, short.canvas.background);
-      this.lastLayers = layers;
+    const animated = visuals.some(isAnimated) && micros !== this.lastDrawnMicros;
+    if (this.needsDraw || animated || this.changed(visuals, frames)) {
+      this.renderer.render(short, visuals, (id) => frames.get(id) ?? null);
+      this.lastVisuals = visuals;
+      this.lastFrames = frames;
+      this.lastDrawnMicros = micros;
       this.needsDraw = false;
     }
     if (this.playingState) this.emit(false);
@@ -286,9 +304,14 @@ export class TimelinePlayer {
     if (lag > frameDurationSec + 0.002) this.sync.late++;
   }
 
-  private changed(layers: DrawLayer[]): boolean {
-    if (layers.length !== this.lastLayers.length) return true;
-    return layers.some((l, i) => l.item !== this.lastLayers[i]!.item || (l.frame !== null && l.frame !== this.lastLayers[i]!.frame));
+  private changed(visuals: TrackVisual[], frames: Map<string, FrameSource>): boolean {
+    if (visuals.length !== this.lastVisuals.length) return true;
+    const sameItems = visuals.every(
+      (v, i) => v.layer.item === this.lastVisuals[i]!.layer.item && v.next?.item === this.lastVisuals[i]!.next?.item,
+    );
+    if (!sameItems) return true;
+    for (const [id, f] of frames) if (this.lastFrames.get(id) !== f) return true;
+    return false;
   }
 
   private slotFor(item: VideoItem): VideoSlot | null {
@@ -342,15 +365,20 @@ export class TimelinePlayer {
     return s.frameAt(sourceSec);
   }
 
-  /** Starts decoding clips that begin shortly, so the cut shows the right frame immediately. */
+  /** Starts decoding clips that appear shortly, so the cut (or transition) shows the right frame immediately. */
   private preroll(short: Short, micros: number): void {
     const until = micros + VIDEO_PREROLL_SEC * 1e6;
     for (const track of short.tracks) {
       if (track.kind !== 'video' || track.hidden) continue;
       for (const item of track.items) {
-        if (item.type !== 'video' || item.start <= micros || item.start > until) continue;
+        if (item.type !== 'video') continue;
+        // An incoming transition shows the clip before its start.
+        const t = track.transitions.find((tr) => tr.toId === item.id);
+        const appears = t ? Math.min(item.start, transitionWindow(t, item.start).start) : item.start;
+        if (appears <= micros || appears > until) continue;
         const slot = this.slotFor(item);
-        if (slot?.stream && !slot.stream.started) slot.stream.seek(item.sourceIn / 1e6);
+        const source = item.freeze ? item.sourceIn : Math.max(0, item.sourceIn + (appears - item.start) * item.speed);
+        if (slot?.stream && !slot.stream.started) slot.stream.seek(source / 1e6);
       }
     }
   }

@@ -1,6 +1,6 @@
 import { Badge, Button, cn, EmptyState, IconButton, Panel, ProgressBar, Tooltip } from '@clipper/ui';
 import { AlertTriangle, FolderOpen, HardDrive, ImageIcon, Link2, Music, Plus, Trash2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { CacheInfo } from '../../../shared/ipc';
 import { dismissPending, importFiles, relinkMedia, removeMedia, selectMedia, useEditor, type MediaRuntime } from '../state/editor';
 import type { MediaAsset } from '@clipper/core';
@@ -19,7 +19,7 @@ const STAGE_LABEL: Record<string, string> = {
   done: 'Ready',
 };
 
-export function MediaPanel() {
+export function MediaPanel({ title = 'Media' }: { title?: ReactNode }) {
   const media = useEditor((s) => s.doc?.project.media ?? EMPTY);
   const pending = useEditor((s) => s.pending);
   const runtime = useEditor((s) => s.media);
@@ -27,7 +27,7 @@ export function MediaPanel() {
 
   return (
     <Panel
-      title="Media"
+      title={title}
       actions={
         <IconButton label="Import media (Ctrl+I)" size="sm" onClick={() => void importFiles()}>
           <Plus size={16} />

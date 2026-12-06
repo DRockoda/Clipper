@@ -1,9 +1,10 @@
-import { formatTimecode, shortDuration, type Rational, type Short } from '@clipper/core';
-import { Button, cn, IconButton, Panel, Tooltip } from '@clipper/ui';
+import { formatTimecode, SAFE_AREA_VERTICAL, shortDuration, type Rational, type Short } from '@clipper/core';
+import { Button, IconButton, Panel, Tooltip } from '@clipper/ui';
 import { ChevronFirst, ChevronLast, Clapperboard, Grid2x2, Pause, Play, Plus, SkipBack, SkipForward } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { sourceShort, stableResolver } from '../engine/source-short';
 import { TimelinePlayer } from '../engine/timeline-player';
+import { loadBundledFonts } from '../fonts';
 import {
   activeShort,
   addSourceToShort,
@@ -61,6 +62,10 @@ export function PreviewPanel() {
     player.onError = (m) => notify(m, 'error');
     playerRef.current = player;
     attachPlayer(player);
+    // Text drawn before the bundled fonts arrive used a fallback face: redraw it once they have.
+    void loadBundledFonts().then(() => {
+      if (playerRef.current === player) player.invalidate();
+    });
     return () => {
       attachPlayer(null);
       player.dispose();
@@ -258,14 +263,19 @@ function SourceScrubber({ short }: { short: Short }) {
   );
 }
 
-/** Approximate areas covered by app buttons and captions on TikTok/Reels/Shorts. */
+/** Approximate areas covered by app buttons and captions on TikTok/Reels/Shorts (the same ones text placements avoid). */
 function SafeZones() {
+  const { top, bottom, left, right } = SAFE_AREA_VERTICAL;
+  const pc = (v: number): string => `${v * 100}%`;
   return (
     <div className="pointer-events-none absolute inset-0">
-      <div className="absolute inset-x-0 top-0 h-[8%] bg-black/40" />
-      <div className="absolute inset-x-0 bottom-0 h-[20%] bg-black/40" />
-      <div className="absolute top-[8%] right-0 bottom-[20%] w-[14%] bg-black/40" />
-      <div className={cn('absolute inset-[8%_14%_20%_6%] rounded border border-dashed border-white/40')} />
+      <div className="absolute inset-x-0 top-0 bg-black/40" style={{ height: pc(top) }} />
+      <div className="absolute inset-x-0 bottom-0 bg-black/40" style={{ height: pc(bottom) }} />
+      <div className="absolute right-0 bg-black/40" style={{ top: pc(top), bottom: pc(bottom), width: pc(right) }} />
+      <div
+        className="absolute rounded border border-dashed border-white/40"
+        style={{ top: pc(top), bottom: pc(bottom), left: pc(left), right: pc(right) }}
+      />
     </div>
   );
 }

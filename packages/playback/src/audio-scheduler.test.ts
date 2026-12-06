@@ -42,3 +42,18 @@ describe('dbToGain', () => {
     expect(dbToGain(-60)).toBe(0);
   });
 });
+
+describe('placeBuffer at other speeds', () => {
+  it('maps source time through the rate and returns buffer-time offsets', () => {
+    const fast = { start: 10, end: 20, sourceIn: 100, rate: 2 };
+    // Source 104 plays at timeline 12 when running at 2×.
+    const p = placeBuffer(fast, { timestamp: 104, duration: 1 }, anchor, 10)!;
+    expect(p.when).toBeCloseTo(7);
+    expect(p.offset).toBeCloseTo(0);
+    expect(p.duration).toBeCloseTo(1);
+    // Starting mid-buffer: 0.25 s of timeline is 0.5 s of source.
+    const q = placeBuffer(fast, { timestamp: 104, duration: 1 }, { ctx: 1, timeline: 12.25 }, 12.25)!;
+    expect(q.offset).toBeCloseTo(0.5);
+    expect(q.duration).toBeCloseTo(0.5);
+  });
+});

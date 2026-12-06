@@ -4,7 +4,7 @@
  *
  * Type-only imports, so it's safe to bundle into main, preload and renderer alike.
  */
-import type { Project } from '@clipper/core';
+import type { PresetsFile, Project } from '@clipper/core';
 
 export const IPC = {
   appInfo: 'app:info',
@@ -18,6 +18,7 @@ export const IPC = {
   saveExport: 'media:save-export',
   pickExportPath: 'media:pick-export-path',
   derivedEvent: 'media:derived-event',
+  denoise: 'media:denoise',
   cacheInfo: 'media:cache-info',
   clearCache: 'media:clear-cache',
   projectOpen: 'project:open',
@@ -35,6 +36,9 @@ export const IPC = {
   updaterCheck: 'updater:check',
   updaterInstall: 'updater:install',
   updaterStatus: 'updater:status',
+  presetsList: 'presets:list',
+  presetsSave: 'presets:save',
+  presetsRemove: 'presets:remove',
   benchConfig: 'bench:config',
   benchReport: 'bench:report',
 } as const;
@@ -118,11 +122,16 @@ export interface FilmstripSummary {
   thumbHeight: number;
 }
 
-/** Background work on media after import (seek-friendly copies). */
+export type DenoiseLevel = 'light' | 'strong';
+
+/** Background work on media after import: seek-friendly copies and noise-reduced sound. */
 export type DerivedEvent =
   | { type: 'seek-progress'; fingerprint: string; fraction: number }
   | { type: 'seek-ready'; fingerprint: string; seek: MediaHandle }
-  | { type: 'seek-error'; fingerprint: string; message: string };
+  | { type: 'seek-error'; fingerprint: string; message: string }
+  | { type: 'denoise-progress'; fingerprint: string; level: DenoiseLevel; fraction: number }
+  | { type: 'denoise-ready'; fingerprint: string; level: DenoiseLevel; audio: MediaHandle }
+  | { type: 'denoise-error'; fingerprint: string; level: DenoiseLevel; message: string };
 
 export interface CacheInfo {
   path: string;
@@ -192,17 +201,18 @@ export interface SaveExportRequest {
   data: ArrayBuffer;
   /** Where to write (from pickExportPath). Without it a save dialog is shown. */
   targetPath?: string;
-  /**
-   * 16-bit stereo WAV to mux in with FFmpeg, when this PC can't encode AAC itself (Windows N
-   * editions have no AAC encoder). `data` is then the video-only MP4.
-   */
+  /** The mix as 16-bit stereo WAV, for FFmpeg to encode to AAC and mux in. `data` is then the video-only MP4. */
   audioWav?: ArrayBuffer;
+  /** Normalize the mix to -14 LUFS, true peak -1 dBTP (two-pass FFmpeg loudnorm). */
+  normalizeLoudness?: boolean;
 }
 
 export interface SavedFile {
   path: string;
   sizeBytes: number;
   verify: { durationSec: number | null; frames: number | null; codec: string | null; width: number | null; height: number | null } | null;
+  /** Loudness of the mix before normalizing, and the target (null when not normalized: off, silent or no audio). */
+  loudness: { measured: number; target: number } | null;
 }
 
 export type BenchTest = 'playback' | 'seek' | 'export';
@@ -232,12 +242,20 @@ export interface ClipperApi {
     ingest(paths: string[]): Promise<string>;
     onIngestEvent(listener: (event: IngestEvent) => void): () => void;
     onDerivedEvent(listener: (event: DerivedEvent) => void): () => void;
+    /** Makes a noise-reduced copy of an imported file's sound in the background (see DerivedEvent). */
+    denoise(fingerprint: string, level: DenoiseLevel): Promise<void>;
     saveExport(request: SaveExportRequest): Promise<SavedFile | null>;
     /** Asks where to save an export before it starts. Null when cancelled. */
     pickExportPath(suggestedName: string): Promise<string | null>;
     cacheInfo(): Promise<CacheInfo>;
     /** Deletes cached files except those of the listed fingerprints (media still in use). */
     clearCache(keepFingerprints: string[]): Promise<CacheInfo>;
+  };
+  /** The user's saved effect stacks and text styles (app-wide, not per project). */
+  presets: {
+    list(): Promise<PresetsFile>;
+    save(kind: 'effects' | 'text', preset: unknown): Promise<PresetsFile>;
+    remove(kind: 'effects' | 'text', id: string): Promise<PresetsFile>;
   };
   project: {
     /** Opens a project: from a dialog, or a path from the recent list. Null when cancelled. */

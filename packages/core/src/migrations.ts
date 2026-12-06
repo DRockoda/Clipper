@@ -14,7 +14,9 @@ type Migration = (input: RawProject) => RawProject;
 
 /** Key = version the migration upgrades FROM. */
 const MIGRATIONS: Record<number, Migration> = {
-  // 1: (v1) => ({ ...v1, schemaVersion: 2, newField: defaultValue }),
+  // v2 adds keyframes, effects, transitions, text styling and audio processing. Every new field
+  // has a schema default, so a v1 file only needs its version bumped.
+  1: (v1) => ({ ...v1, schemaVersion: 2 }),
 };
 
 export class ProjectVersionError extends Error {

@@ -1,7 +1,7 @@
 import { dbToGain } from '@clipper/playback';
-import type { Item, MediaAsset } from '@clipper/core';
+import { keyframeTimes, type Item, type MediaAsset } from '@clipper/core';
 import { cn } from '@clipper/ui';
-import { Link2, Music } from 'lucide-react';
+import { Link2, Music, Snowflake, Type } from 'lucide-react';
 import { memo, useEffect, useRef } from 'react';
 import type { FilmstripSummary } from '../../../../shared/ipc';
 import type { MediaRuntime } from '../../state/editor';
@@ -21,7 +21,7 @@ export interface ItemViewProps {
   viewRight: number;
 }
 
-/** One clip on the timeline: filmstrip for video, waveform for audio. Only the visible part is drawn. */
+/** One clip on the timeline: filmstrip for video, waveform for audio, the words for text. Only the visible part is drawn. */
 export const TimelineItemView = memo(function TimelineItemView({
   item,
   media,
@@ -38,17 +38,26 @@ export const TimelineItemView = memo(function TimelineItemView({
   // Part of the clip that is on screen, relative to the clip.
   const visFrom = Math.max(0, viewLeft - left);
   const visTo = Math.min(width, viewRight - left);
-  const offline = runtime?.status === 'offline' || !media;
-  const name = media?.name ?? 'Missing media';
+  const isText = item.type === 'text';
+  const offline = !isText && (runtime?.status === 'offline' || !media);
+  const name = isText ? item.content.replace(/s+/g, ' ').trim() || 'Text' : (media?.name ?? 'Missing media');
   const isVideo = item.type === 'video';
+  const badges = clipBadges(item);
+  const keyframes = selected ? keyframeTimes(item).filter((t) => t >= 0 && t <= item.duration) : [];
 
   return (
     <div
       data-item-id={item.id}
       className={cn(
         'absolute top-0.5 overflow-hidden rounded-[5px] border text-[10px] leading-none text-white select-none',
-        isVideo ? 'bg-[#3b2f80]' : 'bg-[#155e4a]',
-        selected ? 'border-white ring-1 ring-white/80' : isVideo ? 'border-[#6e4fff]/70' : 'border-[#31c48d]/60',
+        isText ? 'bg-[#6b4310]' : isVideo ? 'bg-[#3b2f80]' : 'bg-[#155e4a]',
+        selected
+          ? 'border-white ring-1 ring-white/80'
+          : isText
+            ? 'border-[#f5a524]/70'
+            : isVideo
+              ? 'border-[#6e4fff]/70'
+              : 'border-[#31c48d]/60',
         offline && 'bg-[repeating-linear-gradient(45deg,#5b1d1d,#5b1d1d_6px,#401414_6px,#401414_12px)]',
         locked && 'opacity-60',
       )}
@@ -84,12 +93,16 @@ export const TimelineItemView = memo(function TimelineItemView({
           gain={dbToGain(item.volumeDb)}
         />
       )}
+      {item.type === 'audio' && (item.fadeIn > 0 || item.fadeOut > 0) && (
+        <Fades width={width} height={height - 4} fadeIn={(item.fadeIn / 1e6) * pxPerSec} fadeOut={(item.fadeOut / 1e6) * pxPerSec} />
+      )}
       <div
         className="pointer-events-none absolute top-0 flex max-w-full items-center gap-1 rounded-br bg-black/45 px-1 py-0.5"
         style={{ left: Math.min(Math.max(0, visFrom), Math.max(0, width - 40)) }}
       >
         {item.linkGroupId && <Link2 size={9} className="shrink-0 opacity-80" />}
         {item.type === 'audio' && <Music size={9} className="shrink-0 opacity-80" />}
+        {isText && <Type size={9} className="shrink-0 opacity-80" />}
         <span className="truncate">{offline ? `${name} (offline)` : name}</span>
         {item.type === 'audio' && item.volumeDb !== 0 && (
           <span className="opacity-70">
@@ -97,12 +110,63 @@ export const TimelineItemView = memo(function TimelineItemView({
             {item.volumeDb.toFixed(1)} dB
           </span>
         )}
+        {badges.map((b) => (
+          <span key={b} className="flex shrink-0 items-center gap-0.5 rounded-sm bg-white/20 px-0.5 font-medium">
+            {b === 'Freeze' && <Snowflake size={8} />}
+            {b}
+          </span>
+        ))}
       </div>
+      {keyframes.length > 0 && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0.5 h-2">
+          {keyframes.map((t) => (
+            <div
+              key={t}
+              className="absolute top-0 size-1.5 -translate-x-1/2 rotate-45 border border-black/60 bg-warning"
+              style={{ left: (t / 1e6) * pxPerSec }}
+            />
+          ))}
+        </div>
+      )}
       {/* Trim handles: hit areas are handled by the timeline, these just show where they are. */}
       <div className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-white/0 group-hover:bg-white/20" />
     </div>
   );
 });
+
+/** Short labels for what's been done to a clip: speed, freeze frame, effects. */
+function clipBadges(item: Item): string[] {
+  const out: string[] = [];
+  if (item.type !== 'text') {
+    if (item.type === 'video' && item.freeze) out.push('Freeze');
+    else if (item.speed !== 1) out.push(`${Math.round(item.speed * 100) / 100}×`);
+  }
+  if (item.type !== 'audio') {
+    const active = item.effects.filter((e) => e.enabled).length;
+    if (active) out.push(`fx${active > 1 ? ` ${active}` : ''}`);
+  }
+  return out;
+}
+
+/** Volume ramps drawn over an audio clip's start and end. */
+function Fades({ width, height, fadeIn, fadeOut }: { width: number; height: number; fadeIn: number; fadeOut: number }) {
+  return (
+    <svg className="pointer-events-none absolute inset-0" width={width} height={height}>
+      {fadeIn > 0 && (
+        <>
+          <polygon points={`0,0 ${fadeIn},0 0,${height}`} fill="rgba(0,0,0,0.35)" />
+          <line x1={0} y1={height} x2={fadeIn} y2={0} stroke="rgba(255,255,255,0.7)" strokeWidth={1} />
+        </>
+      )}
+      {fadeOut > 0 && (
+        <>
+          <polygon points={`${width - fadeOut},0 ${width},0 ${width},${height}`} fill="rgba(0,0,0,0.35)" />
+          <line x1={width - fadeOut} y1={0} x2={width} y2={height} stroke="rgba(255,255,255,0.7)" strokeWidth={1} />
+        </>
+      )}
+    </svg>
+  );
+}
 
 function Filmstrip({
   film,
