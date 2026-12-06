@@ -102,7 +102,8 @@ frame when the playhead rests. Phone and camera footage usually has a 0.5–2 s 
 unaffected; screen recordings and some downloads have long GOPs.
 
 **Not yet measured:** audio/video drift over 1 hour. It needs the Stage 1 audio engine
-(AudioContext as the master clock). It is a Stage 1 exit check instead.
+(AudioContext as the master clock). It is a Stage 1 exit check instead. *(Measured in
+[ADR 0003](0003-v0.1-editor.md): no drift at 59:00, in the preview or in exports.)*
 
 ## 5. Openverse (music search, no API key)
 

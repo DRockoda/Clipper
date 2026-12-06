@@ -1,17 +1,37 @@
 import { createId } from './ids';
-import { CURRENT_PROJECT_SCHEMA_VERSION, type Project, type Short } from './schema/project';
+import { CURRENT_PROJECT_SCHEMA_VERSION, type Canvas, type Project, type Short, type Track } from './schema/project';
 
-export const DEFAULT_CANVAS = { width: 1080, height: 1920, fps: { num: 30, den: 1 } } as const;
+export interface CanvasPreset {
+  id: string;
+  label: string;
+  width: number;
+  height: number;
+}
 
-export function createShort(name = 'Short 1'): Short {
+/** SPEC §6.4: 9:16 by default, plus square, 4:5 and landscape. */
+export const CANVAS_PRESETS: readonly CanvasPreset[] = [
+  { id: '9:16', label: '9:16 Vertical', width: 1080, height: 1920 },
+  { id: '1:1', label: '1:1 Square', width: 1080, height: 1080 },
+  { id: '4:5', label: '4:5 Portrait', width: 1080, height: 1350 },
+  { id: '16:9', label: '16:9 Landscape', width: 1920, height: 1080 },
+];
+
+export const DEFAULT_CANVAS: Canvas = { width: 1080, height: 1920, fps: { num: 30, den: 1 }, background: '#000000' };
+
+export const SHORT_COLORS = ['#6e4fff', '#31c48d', '#f5a524', '#f05252', '#3f83f8', '#e74694', '#16bdca'];
+
+export function createTrack(kind: Track['kind'], name: string): Track {
+  return { id: createId('trk'), kind, name, locked: false, muted: false, hidden: false, items: [] };
+}
+
+export function createShort(name = 'Short 1', canvas: Canvas = DEFAULT_CANVAS, color = SHORT_COLORS[0]!): Short {
   return {
     id: createId('short'),
     name,
-    canvas: { ...DEFAULT_CANVAS, fps: { ...DEFAULT_CANVAS.fps }, background: '#000000' },
-    tracks: [
-      { id: createId('trk'), kind: 'video', name: 'V1', locked: false, muted: false, hidden: false, items: [] },
-      { id: createId('trk'), kind: 'audio', name: 'A1', locked: false, muted: false, hidden: false, items: [] },
-    ],
+    color,
+    canvas: { ...canvas, fps: { ...canvas.fps } },
+    tracks: [createTrack('video', 'V1'), createTrack('video', 'V2'), createTrack('audio', 'A1'), createTrack('audio', 'A2')],
+    markers: [],
   };
 }
 
@@ -26,4 +46,13 @@ export function createProject(name = 'Untitled project', now = new Date()): Proj
     media: [],
     shorts: [createShort()],
   };
+}
+
+/** Next free "Short N" name. */
+export function nextShortName(project: Project): string {
+  const used = new Set(project.shorts.map((s) => s.name));
+  for (let i = project.shorts.length + 1; ; i++) {
+    const name = `Short ${i}`;
+    if (!used.has(name)) return name;
+  }
 }

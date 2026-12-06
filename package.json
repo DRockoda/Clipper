@@ -29,6 +29,7 @@
     "fixtures": "node scripts/make-fixtures.mjs",
     "spike:ingest": "vitest run --config vitest.integration.config.ts",
     "bench": "node scripts/run-bench.mjs",
+    "e2e": "node scripts/run-e2e.mjs",
     "test:update": "node scripts/test-update.mjs",
     "icon": "electron scripts/make-icon.cjs",
     "check": "npm run typecheck && npm run lint && npm run test",

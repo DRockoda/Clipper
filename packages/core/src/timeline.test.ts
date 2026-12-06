@@ -1,0 +1,273 @@
+import { describe, expect, it } from 'vitest';
+import { createShort } from './project';
+import type { MediaAsset, Short } from './schema/project';
+import {
+  activeVisuals,
+  audioSegments,
+  clearRange,
+  closeGaps,
+  copyItems,
+  expandLinked,
+  findItem,
+  insertClip,
+  itemEnd,
+  linkItems,
+  moveItems,
+  pasteItems,
+  removeItems,
+  rippleDelete,
+  shortDuration,
+  snapDelta,
+  snapTargets,
+  splitAt,
+  tracksOfKind,
+  trimItem,
+  unlinkItems,
+} from './timeline';
+
+const S = 1_000_000;
+const media = (id: string, seconds = 600, audio = true): MediaAsset => ({
+  id,
+  kind: 'video',
+  name: id,
+  origin: { type: 'file', path: `C:/${id}.mp4` },
+  fingerprint: id,
+  durationMicros: seconds * S,
+  width: 1920,
+  height: 1080,
+  hasVideo: true,
+  hasAudio: audio,
+});
+const lookup = (m: MediaAsset[]) => (id: string) => m.find((x) => x.id === id)?.durationMicros ?? Infinity;
+
+/** V1/A1 with clips [0,10) from m1@100s and [10,20) from m2@0s. */
+function twoClips(): { short: Short; a: string[]; b: string[] } {
+  let short = createShort();
+  const r1 = insertClip(short, { media: media('m1'), sourceIn: 100 * S, sourceOut: 110 * S, at: 0 });
+  const r2 = insertClip(r1.short, { media: media('m2'), sourceIn: 0, sourceOut: 10 * S, at: 10 * S });
+  short = r2.short;
+  return { short, a: r1.ids, b: r2.ids };
+}
+
+const v1 = (s: Short) => tracksOfKind(s, 'video')[0]!.track;
+const a1 = (s: Short) => tracksOfKind(s, 'audio')[0]!.track;
+
+describe('insertClip', () => {
+  it('creates linked video + audio items', () => {
+    const { short, a } = twoClips();
+    expect(a).toHaveLength(2);
+    const [v, au] = a.map((id) => findItem(short, id)!.item);
+    expect(v!.type).toBe('video');
+    expect(au!.type).toBe('audio');
+    expect(v!.linkGroupId).toBeDefined();
+    expect(v!.linkGroupId).toBe(au!.linkGroupId);
+    expect(shortDuration(short)).toBe(20 * S);
+  });
+
+  it('video-only media makes one unlinked item', () => {
+    const r = insertClip(createShort(), { media: media('m', 60, false), sourceIn: 0, sourceOut: 5 * S, at: 0 });
+    expect(r.ids).toHaveLength(1);
+    expect(findItem(r.short, r.ids[0]!)!.item.linkGroupId).toBeUndefined();
+  });
+
+  it('overwrite mode trims what is underneath', () => {
+    const { short } = twoClips();
+    const r = insertClip(short, { media: media('m3'), sourceIn: 0, sourceOut: 4 * S, at: 8 * S });
+    const items = v1(r.short).items;
+    expect(items.map((i) => [i.start / S, itemEnd(i) / S])).toEqual([
+      [0, 8],
+      [8, 12],
+      [12, 20],
+    ]);
+    // The second clip's source start moved forward by the 2 s that were overwritten.
+    expect(items[2]!.type === 'video' && items[2]!.sourceIn).toBe(2 * S);
+  });
+
+  it('insert mode pushes later clips right and splits a clip under the insert point', () => {
+    const { short } = twoClips();
+    const r = insertClip(short, { media: media('m3'), sourceIn: 0, sourceOut: 4 * S, at: 5 * S, mode: 'insert' });
+    expect(v1(r.short).items.map((i) => [i.start / S, itemEnd(i) / S])).toEqual([
+      [0, 5],
+      [5, 9],
+      [9, 14],
+      [14, 24],
+    ]);
+    // Audio stays in sync.
+    expect(a1(r.short).items.map((i) => [i.start / S, itemEnd(i) / S])).toEqual(
+      v1(r.short).items.map((i) => [i.start / S, itemEnd(i) / S]),
+    );
+  });
+});
+
+describe('clearRange', () => {
+  it('splits an item spanning the range', () => {
+    const { short } = twoClips();
+    const t = clearRange(v1(short), 2 * S, 4 * S);
+    expect(t.items.map((i) => [i.start / S, itemEnd(i) / S])).toEqual([
+      [0, 2],
+      [4, 10],
+      [10, 20],
+    ]);
+    expect(t.items[1]!.type === 'video' && t.items[1]!.sourceIn).toBe(104 * S);
+  });
+});
+
+describe('moveItems', () => {
+  it('moves linked items together and overwrites at the destination', () => {
+    const { short, a } = twoClips();
+    const moved = moveItems(short, expandLinked(short, [a[0]!]), 15 * S);
+    expect(v1(moved).items.map((i) => [i.start / S, itemEnd(i) / S])).toEqual([
+      [10, 15],
+      [15, 25],
+    ]);
+    expect(a1(moved).items.map((i) => [i.start / S, itemEnd(i) / S])).toEqual([
+      [10, 15],
+      [15, 25],
+    ]);
+  });
+
+  it('never moves before zero', () => {
+    const { short, b } = twoClips();
+    const moved = moveItems(short, b, -50 * S);
+    expect(findItem(moved, b[0]!)!.item.start).toBe(0);
+  });
+
+  it('changes lanes within the same kind only', () => {
+    const { short, a } = twoClips();
+    const moved = moveItems(short, a, 0, { video: 1, audio: 0 });
+    expect(findItem(moved, a[0]!)!.track.name).toBe('V2');
+    expect(findItem(moved, a[1]!)!.track.name).toBe('A1');
+  });
+
+  it('skips items on locked tracks', () => {
+    const { short, a } = twoClips();
+    const locked = { ...short, tracks: short.tracks.map((t) => (t.name === 'V1' ? { ...t, locked: true } : t)) };
+    const moved = moveItems(locked, a, 30 * S);
+    expect(findItem(moved, a[0]!)!.item.start).toBe(0);
+    expect(findItem(moved, a[1]!)!.item.start).toBe(30 * S);
+  });
+});
+
+describe('trimItem', () => {
+  it('trims both linked items and adjusts sourceIn on the start edge', () => {
+    const { short, b } = twoClips();
+    const r = trimItem(short, b[0]!, 'start', 3 * S, lookup([media('m1'), media('m2')]));
+    expect(r.applied).toBe(3 * S);
+    for (const id of b) {
+      const it = findItem(r.short, id)!.item;
+      expect([it.start, it.duration]).toEqual([13 * S, 7 * S]);
+      expect(it.type !== 'text' && it.sourceIn).toBe(3 * S);
+    }
+  });
+
+  it('stops at the neighbouring clip and at the source start', () => {
+    const { short, b } = twoClips();
+    // m2 clip starts at source 0, so extending its start left is impossible.
+    expect(trimItem(short, b[0]!, 'start', -5 * S, lookup([])).applied).toBe(0);
+    // First clip can't grow past the second.
+    const { a } = twoClips();
+    const first = twoClips();
+    expect(trimItem(first.short, first.a[0]!, 'end', 5 * S, lookup([])).applied).toBe(0);
+    expect(a).toHaveLength(2);
+  });
+
+  it('stops at the end of the source media', () => {
+    let short = createShort();
+    const m = media('short', 12);
+    const r = insertClip(short, { media: m, sourceIn: 0, sourceOut: 10 * S, at: 0 });
+    short = r.short;
+    expect(trimItem(short, r.ids[0]!, 'end', 5 * S, lookup([m])).applied).toBe(2 * S);
+  });
+
+  it('keeps a minimum duration', () => {
+    const { short, a } = twoClips();
+    const r = trimItem(short, a[0]!, 'end', -20 * S, lookup([]), { minDuration: S / 30 });
+    expect(findItem(r.short, a[0]!)!.item.duration).toBe(Math.ceil(S / 30));
+  });
+});
+
+describe('splitAt', () => {
+  it('splits all tracks and keeps the right halves linked to each other', () => {
+    const { short } = twoClips();
+    const r = splitAt(short, 4 * S);
+    expect(r.rightIds).toHaveLength(2);
+    const [rv, ra] = r.rightIds.map((id) => findItem(r.short, id)!.item);
+    expect(rv!.linkGroupId).toBe(ra!.linkGroupId);
+    expect(rv!.type === 'video' && rv!.sourceIn).toBe(104 * S);
+    expect(v1(r.short).items).toHaveLength(3);
+  });
+
+  it('only splits the given items', () => {
+    const { short, a } = twoClips();
+    const r = splitAt(short, 4 * S, [a[0]!]);
+    expect(v1(r.short).items).toHaveLength(3);
+    expect(a1(r.short).items).toHaveLength(2);
+  });
+});
+
+describe('delete', () => {
+  it('ripple delete closes the gap on all tracks', () => {
+    const { short, a, b } = twoClips();
+    const r = rippleDelete(short, a);
+    expect(findItem(r, b[0]!)!.item.start).toBe(0);
+    expect(findItem(r, b[1]!)!.item.start).toBe(0);
+  });
+
+  it('plain delete leaves the gap, close gaps removes it', () => {
+    const { short, a, b } = twoClips();
+    const r = removeItems(short, a);
+    expect(findItem(r, b[0]!)!.item.start).toBe(10 * S);
+    expect(findItem(closeGaps(r), b[0]!)!.item.start).toBe(0);
+  });
+});
+
+describe('links', () => {
+  it('unlink and relink', () => {
+    const { short, a } = twoClips();
+    const un = unlinkItems(short, [a[0]!]);
+    expect(expandLinked(un, [a[0]!]).size).toBe(1);
+    const re = linkItems(un, a);
+    expect(expandLinked(re, [a[0]!]).size).toBe(2);
+  });
+});
+
+describe('clipboard', () => {
+  it('pastes with fresh ids, relative timing and new link groups', () => {
+    const { short, a } = twoClips();
+    const data = copyItems(short, a)!;
+    const r = pasteItems(short, data, 30 * S);
+    expect(r.ids).toHaveLength(2);
+    const pasted = r.ids.map((id) => findItem(r.short, id)!.item);
+    expect(pasted.every((p) => p.start === 30 * S)).toBe(true);
+    expect(pasted[0]!.linkGroupId).toBe(pasted[1]!.linkGroupId);
+    expect(pasted[0]!.linkGroupId).not.toBe(findItem(short, a[0]!)!.item.linkGroupId);
+  });
+});
+
+describe('snapping', () => {
+  it('finds the nearest edge within the threshold', () => {
+    const { short, a } = twoClips();
+    const targets = snapTargets(short, { playhead: 13 * S, exclude: new Set(a) });
+    const hit = snapDelta([12.9 * S, 22.9 * S], targets, 0.2 * S);
+    expect(hit?.target.kind).toBe('playhead');
+    expect(Math.round(hit!.delta)).toBe(0.1 * S);
+    expect(snapDelta([5 * S], targets, 0.2 * S)).toBeNull();
+  });
+});
+
+describe('evaluation', () => {
+  it('maps timeline time to source time and lists audio', () => {
+    const { short } = twoClips();
+    const vis = activeVisuals(short, 12 * S);
+    expect(vis).toHaveLength(1);
+    expect(vis[0]!.sourceTime).toBe(2 * S);
+    expect(audioSegments(short, 9 * S, 11 * S)).toHaveLength(2);
+  });
+
+  it('skips hidden video tracks and muted audio tracks', () => {
+    const { short } = twoClips();
+    const hidden = { ...short, tracks: short.tracks.map((t) => ({ ...t, hidden: t.kind === 'video', muted: t.kind === 'audio' })) };
+    expect(activeVisuals(hidden, 1 * S)).toHaveLength(0);
+    expect(audioSegments(hidden, 0, 20 * S)).toHaveLength(0);
+  });
+});

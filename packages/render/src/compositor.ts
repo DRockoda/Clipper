@@ -30,6 +30,11 @@ export interface DrawOptions {
   borderColor?: RGBA;
   /** Multiplies the sampled colour (premultiplied). Used for solid fills with the white texture. */
   tint?: RGBA;
+  /** Radians, clockwise, about the centre of `dst`. */
+  rotation?: number;
+  /** Mirror the image inside `dst`. */
+  flipH?: boolean;
+  flipV?: boolean;
 }
 
 export interface CompositorOptions {
@@ -52,12 +57,20 @@ uniform vec4 u_dst;
 uniform vec4 u_crop;
 uniform int u_rot;
 uniform bool u_flipY;
+uniform float u_angle;
+uniform vec2 u_mirror;
 out vec2 v_uv;
 out vec2 v_local;
 void main() {
-  vec2 px = u_dst.xy + a_pos * u_dst.zw;
+  // Rotate about the centre of dst (y points down, so a positive angle turns clockwise).
+  vec2 half_ = u_dst.zw * 0.5;
+  vec2 local = a_pos * u_dst.zw - half_;
+  float c = cos(u_angle);
+  float s = sin(u_angle);
+  vec2 px = u_dst.xy + half_ + vec2(local.x * c - local.y * s, local.x * s + local.y * c);
   gl_Position = vec4(px.x / u_resolution.x * 2.0 - 1.0, 1.0 - px.y / u_resolution.y * 2.0, 0.0, 1.0);
-  vec2 d = u_crop.xy + a_pos * u_crop.zw;
+  vec2 m = mix(a_pos, 1.0 - a_pos, u_mirror);
+  vec2 d = u_crop.xy + m * u_crop.zw;
   vec2 t = d;
   if (u_rot == 1) t = vec2(d.y, 1.0 - d.x);
   else if (u_rot == 2) t = vec2(1.0 - d.x, 1.0 - d.y);
@@ -165,6 +178,8 @@ export class Compositor {
       'u_border',
       'u_borderColor',
       'u_tint',
+      'u_angle',
+      'u_mirror',
     ]);
     this.blurU = uniforms(gl, this.blurProgram, ['u_resolution', 'u_dst', 'u_crop', 'u_rot', 'u_flipY', 'u_tex', 'u_dir']);
 
@@ -280,6 +295,8 @@ export class Compositor {
     gl.uniform4f(u.u_borderColor!, bc[0], bc[1], bc[2], bc[3]);
     const tint = options.tint ?? [1, 1, 1, 1];
     gl.uniform4f(u.u_tint!, tint[0] * tint[3], tint[1] * tint[3], tint[2] * tint[3], tint[3]);
+    gl.uniform1f(u.u_angle!, options.rotation ?? 0);
+    gl.uniform2f(u.u_mirror!, options.flipH ? 1 : 0, options.flipV ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { classifyMedia } from './classify';
-import { optimizeArgs, remuxArgs } from './ffmpeg-args';
+import { filmstripArgs, filmstripLayout, optimizeArgs, remuxArgs } from './ffmpeg-args';
 import { bytesToFloat32, computePeaks } from './peaks';
 import { parseFfprobeJson } from './probe';
 import { lastOutTimeSeconds } from './run';
-import { analyzeFrameTiming, parsePacketTimes, pickConformFps } from './timing';
+import { analyzeFrameTiming, keyframeStats, parseKeyframeTimes, parsePacketTimes, pickConformFps } from './timing';
 
 describe('timing', () => {
   it('parses ffprobe packet CSV', () => {
@@ -85,5 +85,46 @@ describe('peaks', () => {
     const bytes = new Uint8Array(src.buffer.byteLength + 2);
     bytes.set(new Uint8Array(src.buffer));
     expect(Array.from(bytesToFloat32(bytes))).toEqual([1, -1]);
+  });
+});
+
+describe('keyframes', () => {
+  it('reads key packets from pts_time,flags CSV', () => {
+    const csv = ['0.000000,K__', '0.033333,___', '4.000000,K__', '2.000000,___', 'N/A,K__', '8.000000,K_D', ''].join('\r\n');
+    expect(parseKeyframeTimes(csv)).toEqual([0, 4, 8]);
+  });
+
+  it('measures the gap between keyframes', () => {
+    expect(keyframeStats([0, 1, 2, 6], [0, 6])).toEqual({ maxSec: 4, medianSec: 1, lowerBound: false });
+  });
+
+  it('reports a lower bound when only one keyframe was sampled', () => {
+    expect(keyframeStats([0], [0, 0.5, 19.9])).toEqual({ maxSec: 19.9, medianSec: 19.9, lowerBound: true });
+    expect(keyframeStats([], [])).toBeNull();
+  });
+
+  it('falls back to dts when the container has no pts (AVI)', () => {
+    const csv = ['N/A,0.000000,K__', 'N/A,0.040000,___', 'N/A,2.000000,K__', ''].join('\n');
+    expect(parsePacketTimes(csv)).toEqual([0, 0.04, 2]);
+    expect(parseKeyframeTimes(csv)).toEqual([0, 2]);
+  });
+});
+
+describe('filmstrip', () => {
+  it('uses 1 s thumbnails for short clips and caps the count for long ones', () => {
+    expect(filmstripLayout(30)).toMatchObject({ intervalSec: 1, count: 30, cols: 20, rows: 2 });
+    const hour = filmstripLayout(3600);
+    expect(hour.intervalSec).toBe(9);
+    expect(hour.count).toBe(400);
+    expect(hour.rows).toBe(20);
+    expect(filmstripLayout(0.4).count).toBe(1);
+  });
+
+  it('decodes keyframes only for long files', () => {
+    const long = filmstripArgs('in.mp4', 'out.jpg', filmstripLayout(3600), 3600);
+    expect(long.indexOf('-skip_frame')).toBeLessThan(long.indexOf('-i'));
+    expect(long).toContain('nokey');
+    expect(filmstripArgs('in.mp4', 'out.jpg', filmstripLayout(60), 60)).not.toContain('-skip_frame');
+    expect(long.at(-1)).toBe('out.jpg');
   });
 });

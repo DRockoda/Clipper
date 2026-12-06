@@ -1,27 +1,50 @@
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { classifyMedia, type IngestPlan } from './classify';
-import { audioPcmArgs, optimizeArgs, packetTimingArgs, probeArgs, remuxArgs } from './ffmpeg-args';
+import {
+  audioPcmArgs,
+  filmstripArgs,
+  filmstripLayout,
+  optimizeArgs,
+  packetTimingArgs,
+  probeArgs,
+  remuxArgs,
+  type FilmstripLayout,
+} from './ffmpeg-args';
 import { fingerprintFile } from './fingerprint';
 import { bytesToFloat32, computePeaks } from './peaks';
 import { parseFfprobeJson, type MediaProbe } from './probe';
 import { runProcess } from './run';
-import { analyzeFrameTiming, parsePacketTimes, type FrameTimingStats } from './timing';
+import {
+  analyzeFrameTiming,
+  keyframeStats,
+  parseKeyframeTimes,
+  parsePacketTimes,
+  type FrameTimingStats,
+  type KeyframeStats,
+} from './timing';
 
 /** Bump when the ingest output format changes, so stale cache entries are rebuilt. */
-export const INGEST_CACHE_VERSION = 1;
+export const INGEST_CACHE_VERSION = 2;
+
+/** Sources whose keyframes are further apart than this get a seek-friendly copy (docs/adr/0002). */
+export const SEEK_COPY_GOP_SEC = 2;
 
 export interface IngestTools {
   ffmpeg: string;
   ffprobe: string;
 }
 
-export type IngestStage = 'fingerprint' | 'probe' | 'timing' | 'process' | 'peaks' | 'done';
+export type IngestStage = 'fingerprint' | 'probe' | 'timing' | 'process' | 'peaks' | 'thumbnails' | 'done';
 
 export interface IngestProgress {
   stage: IngestStage;
   /** 0..1 within the current stage (only meaningful for "process"). */
   fraction: number;
+}
+
+export interface FilmstripInfo extends FilmstripLayout {
+  path: string;
 }
 
 export interface IngestResult {
@@ -30,13 +53,20 @@ export interface IngestResult {
   fingerprint: string;
   probe: MediaProbe;
   timing: FrameTimingStats | null;
+  keyframes: KeyframeStats | null;
   plan: IngestPlan;
   /** The file the editor should decode: the original, or the remuxed/optimized copy. */
   playablePath: string;
-  /** Waveform peaks file (Float32 min/max pairs at PEAKS_PER_SECOND), if the file has audio. */
+  /** Waveform peaks file (Float32 min/max pairs at `peaksPerSecond`), if the file has audio. */
   peaksPath: string | null;
   peaksPerSecond: number;
-  /** Milliseconds spent in each stage (for the Stage 0 measurements). */
+  /** Thumbnail sprite for the timeline, if the file has video. */
+  filmstrip: FilmstripInfo | null;
+  /** True when keyframes are far apart and a seek-friendly copy should be made in the background. */
+  seekCopyRecommended: boolean;
+  /** The seek-friendly copy (1 s keyframes), once made by makeSeekCopy(). */
+  seekPath: string | null;
+  /** Milliseconds spent in each stage. */
   timingsMs: Partial<Record<IngestStage, number>>;
   fromCache: boolean;
 }
@@ -87,16 +117,17 @@ export async function ingestFile(
     return parseFfprobeJson(JSON.parse(stdout.toString('utf8')));
   });
 
-  const timing =
-    probe.video && !probe.isStillImage
-      ? await timed('timing', async () => {
-          const { stdout } = await runProcess(tools.ffprobe, packetTimingArgs(source), {
-            captureStdout: true,
-            signal: options.signal,
-          });
-          return analyzeFrameTiming(parsePacketTimes(stdout.toString('utf8')));
-        })
-      : null;
+  let timing: FrameTimingStats | null = null;
+  let keyframes: KeyframeStats | null = null;
+  if (probe.video && !probe.isStillImage) {
+    await timed('timing', async () => {
+      const { stdout } = await runProcess(tools.ffprobe, packetTimingArgs(source), { captureStdout: true, signal: options.signal });
+      const csv = stdout.toString('utf8');
+      const times = parsePacketTimes(csv);
+      timing = analyzeFrameTiming(times);
+      keyframes = keyframeStats(parseKeyframeTimes(csv), times);
+    });
+  }
 
   const plan = classifyMedia(probe, timing, extname(source));
 
@@ -129,16 +160,39 @@ export async function ingestFile(
     });
   }
 
+  let filmstrip: FilmstripInfo | null = null;
+  if (plan.kind === 'video' && probe.durationSec) {
+    const durationSec = probe.durationSec;
+    filmstrip = await timed('thumbnails', async () => {
+      const layout = filmstripLayout(durationSec);
+      const out = join(dir, 'filmstrip.jpg');
+      try {
+        await runProcess(tools.ffmpeg, filmstripArgs(playablePath, out, layout, durationSec), { signal: options.signal });
+        await stat(out);
+        return { ...layout, path: out };
+      } catch {
+        return null; // thumbnails are nice to have; never fail an import over them
+      }
+    });
+  }
+
+  const kf = keyframes as KeyframeStats | null;
+  const seekCopyRecommended = plan.kind === 'video' && plan.action !== 'optimize' && !!kf && kf.maxSec > SEEK_COPY_GOP_SEC;
+
   const result: IngestResult = {
     cacheVersion: INGEST_CACHE_VERSION,
     source,
     fingerprint,
     probe,
     timing,
+    keyframes,
     plan,
     playablePath,
     peaksPath,
     peaksPerSecond: PEAKS_PER_SECOND,
+    filmstrip,
+    seekCopyRecommended,
+    seekPath: null,
     timingsMs,
     fromCache: false,
   };
@@ -147,11 +201,38 @@ export async function ingestFile(
   return result;
 }
 
+/**
+ * Makes the seek-friendly copy (same encode as "optimize": 1 s keyframes) for a long-GOP source,
+ * records it in the cache manifest and returns the updated result. Meant for a background queue.
+ */
+export async function makeSeekCopy(
+  result: IngestResult,
+  tools: IngestTools,
+  cacheRoot: string,
+  options: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
+): Promise<IngestResult> {
+  if (result.seekPath || !result.seekCopyRecommended) return result;
+  const dir = join(cacheRoot, result.fingerprint);
+  const output = join(dir, 'seek.mp4');
+  // Video only: audio keeps playing from the playable file, so the copy only needs short GOPs.
+  const plan: IngestPlan = { ...result.plan, action: 'optimize', audio: 'none' };
+  await runProcess(tools.ffmpeg, optimizeArgs(result.playablePath, output, plan, result.probe), {
+    durationSec: result.probe.durationSec,
+    signal: options.signal,
+    onProgress: options.onProgress,
+    lowPriority: true,
+  });
+  const next = { ...result, seekPath: output };
+  await writeFile(join(dir, 'ingest.json'), JSON.stringify({ ...next, fromCache: false }, null, 2));
+  return next;
+}
+
 async function readCachedResult(manifestPath: string, source: string): Promise<IngestResult | null> {
   try {
     const parsed = JSON.parse(await readFile(manifestPath, 'utf8')) as IngestResult;
     if (parsed.cacheVersion !== INGEST_CACHE_VERSION) return null;
     await stat(parsed.playablePath); // derived file still exists
+    if (parsed.seekPath) await stat(parsed.seekPath).catch(() => (parsed.seekPath = null));
     return { ...parsed, source };
   } catch {
     return null;

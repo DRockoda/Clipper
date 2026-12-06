@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { constants, setPriority } from 'node:os';
 
 export interface RunResult {
   code: number;
@@ -14,6 +15,8 @@ export interface RunOptions {
   signal?: AbortSignal;
   /** Keep stdout as a buffer (for ffprobe JSON or raw PCM). Off for ffmpeg jobs that report progress there. */
   captureStdout?: boolean;
+  /** Run below normal priority (background jobs that must not slow the editor down). */
+  lowPriority?: boolean;
 }
 
 export class ProcessError extends Error {
@@ -31,6 +34,13 @@ export class ProcessError extends Error {
 export function runProcess(binary: string, args: string[], options: RunOptions = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(binary, args, { windowsHide: true, shell: false });
+    if (options.lowPriority && child.pid) {
+      try {
+        setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
+      } catch {
+        // Not fatal: the job just runs at normal priority.
+      }
+    }
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     let progressBuffer = '';

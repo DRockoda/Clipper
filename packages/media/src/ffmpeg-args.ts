@@ -22,7 +22,7 @@ export function packetTimingArgs(input: string, packetCount = 600): string[] {
     '-read_intervals',
     `%+#${packetCount}`,
     '-show_entries',
-    'packet=pts_time',
+    'packet=pts_time,dts_time,flags',
     '-of',
     'csv=p=0',
     input,
@@ -121,4 +121,52 @@ function audioArgs(plan: Pick<IngestPlan, 'audio'>): string[] {
     default:
       return ['-an'];
   }
+}
+
+export interface FilmstripLayout {
+  intervalSec: number;
+  count: number;
+  cols: number;
+  rows: number;
+  thumbWidth: number;
+  thumbHeight: number;
+}
+
+/** One thumbnail every ~duration/400 s (at least 1 s), tiled 20 wide into a single JPEG sprite. */
+export function filmstripLayout(durationSec: number): FilmstripLayout {
+  const intervalSec = Math.max(1, durationSec / 400);
+  const count = Math.max(1, Math.floor(durationSec / intervalSec));
+  const cols = Math.min(20, count);
+  return { intervalSec, count, cols, rows: Math.ceil(count / cols), thumbWidth: 160, thumbHeight: 90 };
+}
+
+/** Filmstrip sprite. Long files decode keyframes only, which is many times faster. */
+export function filmstripArgs(input: string, output: string, layout: FilmstripLayout, durationSec: number): string[] {
+  const { thumbWidth: w, thumbHeight: h } = layout;
+  const vf = [
+    `fps=1/${layout.intervalSec.toFixed(4)}`,
+    `scale=${w}:${h}:force_original_aspect_ratio=decrease`,
+    `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2`,
+    `tile=${layout.cols}x${layout.rows}`,
+  ].join(',');
+  return [
+    '-hide_banner',
+    '-v',
+    'error',
+    '-y',
+    ...(durationSec > 120 ? ['-skip_frame', 'nokey'] : []),
+    '-i',
+    input,
+    '-an',
+    '-sn',
+    '-vf',
+    vf,
+    '-frames:v',
+    '1',
+    '-update',
+    '1',
+    '-q:v',
+    '5',
+    output,
+  ];
 }

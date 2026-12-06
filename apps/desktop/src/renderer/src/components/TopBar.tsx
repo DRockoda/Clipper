@@ -1,6 +1,7 @@
-import { Badge, Button, cn, IconButton, Tooltip } from '@clipper/ui';
-import { Download, FlaskConical, Monitor, Moon, RefreshCw, Scissors, Sun } from 'lucide-react';
+import { Badge, Button, cn, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from '@clipper/ui';
+import { ChevronDown, Download, FlaskConical, Monitor, Moon, Redo2, RefreshCw, Scissors, Share, Sun, Undo2 } from 'lucide-react';
 import type { ThemeSource } from '../../../shared/ipc';
+import { closeProject, importFiles, isDirty, newProject, openProject, redo, saveProject, undo, useEditor } from '../state/editor';
 import { useApp, type View } from '../store';
 
 /** Width reserved on the right for the native minimise/maximise/close buttons. */
@@ -47,9 +48,12 @@ export function TopBar() {
         ))}
       </nav>
 
+      {view === 'editor' && <ProjectControls />}
+
       <div className="flex-1" />
 
       <div className="no-drag flex items-center gap-1">
+        {view === 'editor' && <ExportButton />}
         <UpdateChip />
         <IconButton label={`${THEME_LABEL[theme]} (click to change)`} onClick={() => setTheme(NEXT_THEME[theme])}>
           {theme === 'dark' ? <Moon size={16} /> : theme === 'light' ? <Sun size={16} /> : <Monitor size={16} />}
@@ -57,6 +61,104 @@ export function TopBar() {
       </div>
       <div style={{ width: WINDOW_CONTROLS_WIDTH }} className="h-full shrink-0" />
     </header>
+  );
+}
+
+function ProjectControls() {
+  const doc = useEditor((s) => s.doc);
+  const dirty = useEditor(isDirty);
+  const history = useEditor((s) => s.history);
+  const recents = useEditor((s) => s.recents);
+  const hasDoc = doc !== null;
+
+  return (
+    <div className="no-drag flex min-w-0 items-center gap-1">
+      <Menu>
+        <MenuTrigger asChild>
+          <Button size="sm" variant="ghost" className="gap-1 px-2">
+            File <ChevronDown size={12} />
+          </Button>
+        </MenuTrigger>
+        <MenuContent>
+          <MenuItem shortcut="Ctrl+N" onSelect={newProject}>
+            New project
+          </MenuItem>
+          <MenuItem shortcut="Ctrl+O" onSelect={() => openProject()}>
+            Open project…
+          </MenuItem>
+          {recents.length > 0 && (
+            <>
+              <MenuLabel>Recent</MenuLabel>
+              {recents.slice(0, 5).map((r) => (
+                <MenuItem key={r.path} disabled={r.missing} onSelect={() => openProject(r.path)} title={r.path}>
+                  {r.name}
+                </MenuItem>
+              ))}
+            </>
+          )}
+          <MenuSeparator />
+          <MenuItem shortcut="Ctrl+S" disabled={!hasDoc} onSelect={() => void saveProject(false)}>
+            Save
+          </MenuItem>
+          <MenuItem shortcut="Ctrl+Shift+S" disabled={!hasDoc} onSelect={() => void saveProject(true)}>
+            Save as…
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem shortcut="Ctrl+I" disabled={!hasDoc} onSelect={() => void importFiles()}>
+            Import media…
+          </MenuItem>
+          <MenuItem shortcut="Ctrl+E" disabled={!hasDoc} onSelect={() => useApp.getState().openDialog('export')}>
+            Export short…
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem disabled={!hasDoc} onSelect={closeProject}>
+            Close project
+          </MenuItem>
+        </MenuContent>
+      </Menu>
+      {doc && (
+        <>
+          <IconButton
+            label={history.undoLabel ? `Undo ${history.undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
+            size="sm"
+            disabled={!history.canUndo}
+            onClick={undo}
+          >
+            <Undo2 size={15} />
+          </IconButton>
+          <IconButton
+            label={history.redoLabel ? `Redo ${history.redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
+            size="sm"
+            disabled={!history.canRedo}
+            onClick={redo}
+          >
+            <Redo2 size={15} />
+          </IconButton>
+          <span className="ml-2 flex min-w-0 items-center gap-1.5 text-xs text-muted" title={doc.path ?? 'Not saved yet'}>
+            <span className="truncate">{doc.project.name}</span>
+            {dirty && <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-label="Unsaved changes" />}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ExportButton() {
+  const hasContent = useEditor((s) => !!s.doc?.project.shorts.some((sh) => sh.tracks.some((t) => t.items.length > 0)));
+  const hasDoc = useEditor((s) => s.doc !== null);
+  if (!hasDoc) return null;
+  return (
+    <Button
+      size="sm"
+      variant="primary"
+      icon={<Share size={13} />}
+      disabled={!hasContent}
+      className="mr-1"
+      onClick={() => useApp.getState().openDialog('export')}
+    >
+      Export
+    </Button>
   );
 }
 

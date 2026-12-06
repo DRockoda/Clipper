@@ -37,7 +37,7 @@ No calendar dates on purpose. Each milestone has **exit criteria** instead. It's
 - [x] A v0.0.2 update installs itself on a machine that has v0.0.1. *(local feed via `npm run test:update`; repeat on GitHub Releases once the repo exists)*
 - [x] Preview holds **30 fps** with 3 layers + text on an integrated-GPU laptop. *(29.9 fps, 0 dropped, Radeon 780M)*
 - [x] Export runs at **≥ 1× real time** for 1080×1920 30 fps (or a documented fallback that does). *(4.1× integrated, 9× RTX)*
-- [~] Seek to any frame < 150 ms; no audio drift over 1 hour. *(seek passes with ≤ 2 s keyframe spacing; long-GOP sources get a seek copy; drift test moved to Stage 1 with the audio engine)*
+- [x] Seek to any frame < 150 ms; no audio drift over 1 hour. *(seek passes with ≤ 2 s keyframe spacing; long-GOP sources get a seek copy; drift measured in Stage 1: none at 59:00, [ADR 0003](adr/0003-v0.1-editor.md))*
 - [~] All 10 test files import and play. *(22 synthetic files across 20 formats pass; your real footage still to test)*
 
 ---
@@ -45,16 +45,18 @@ No calendar dates on purpose. Each milestone has **exit criteria** instead. It's
 ## Stage 1: Core editor (v0.1 → v0.3)
 
 ### v0.1 "Cut": make and export a basic short
-- Projects: new / open / save / recent, **autosave + crash recovery**, `.clipper` file with schema version.
-- **Local import** with the ingest pipeline (status badges, background optimizing, thumbnails, waveforms, cache management).
-- Media library; **Shorts list** (multiple shorts per project; any short uses any source).
-- **Source mode:** scrub, In/Out, *Create short from selection*, *Add to current short* (req #9).
-- **Timeline:** video/audio tracks, move/trim/split (`Ctrl+K`), razor, delete/ripple delete, **link/unlink** (`Ctrl+L`), snapping (`S`), zoom, multi-select, copy/paste, undo/redo (req #3).
-- **Preview:** canvas presets (9:16 / 1:1 / 4:5 / 16:9), transform/crop handles, smart guides, **safe-zone overlays**, playback quality (req #4).
-- **Inspector:** Transform, Fit (fill / fit / blur-fill), Audio volume (req #5).
-- **Export:** MP4 H.264, 1080p, quality slider (req #13, basic).
+Built; decisions and measurements in [ADR 0003](adr/0003-v0.1-editor.md). `npm run e2e` checks the main flow end to end.
+- [x] Projects: new / open / save / recent, **autosave + crash recovery**, `.clipper` file with schema version.
+- [x] **Local import** with the ingest pipeline (status badges, background optimizing, thumbnails, waveforms, cache management). Also drag and drop from Explorer.
+- [x] Media library; **Shorts list** (multiple shorts per project; any short uses any source).
+- [x] **Source mode:** scrub, In/Out, *Create short from selection*, *Add to current short* (req #9).
+- [x] **Timeline:** video/audio tracks, move/trim/split (`Ctrl+K`), razor, delete/ripple delete, **link/unlink** (`Ctrl+L`), snapping (`S`), zoom, multi-select, copy/paste, undo/redo (req #3). *(drag interactions still need hands-on testing; the e2e run doesn't drag)*
+- [x] **Preview:** canvas presets (9:16 / 1:1 / 4:5 / 16:9), transform/crop handles, smart guides, **safe-zone overlays**, playback quality (req #4).
+- [x] **Inspector:** Transform, Fit (fill / fit / blur-fill), Audio volume (req #5).
+- [x] **Export:** MP4 H.264 + AAC, 1080p / 720p, quality slider with size estimate (req #13, basic).
 
 **Exit:** from a 1-hour local podcast, make three 30–60 s shorts and export them; exports match the preview (golden-frame tests pass).
+- [~] Passes on a synthetic 1-hour file: three shorts from its start, middle and end exported in sync; golden frame 1.02/255; preview keeps sync at 59:00. *(repeat with a real podcast)*
 
 ### v0.2 "Style": text, effects, transitions
 - **Text:** presets library, placement presets, full styling, highlighted words, animations, save-as-preset, bundled fonts (req #14).

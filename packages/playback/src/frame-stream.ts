@@ -21,6 +21,7 @@ export class FrameStream {
   /** Distinct frames handed out. */
   presentedFrames = 0;
   private lastPresented: VideoSample | null = null;
+  private startSec = 0;
 
   constructor(
     track: InputVideoTrack,
@@ -33,7 +34,8 @@ export class FrameStream {
   seek(timeSec: number): void {
     this.generation++;
     void this.iterator?.return();
-    this.iterator = this.sink.samples(Math.max(0, timeSec));
+    this.startSec = Math.max(0, timeSec);
+    this.iterator = this.sink.samples(this.startSec);
     for (const s of this.queue) s.close();
     this.queue.length = 0;
     this.current?.close();
@@ -88,6 +90,26 @@ export class FrameStream {
 
   get bufferedFrames(): number {
     return this.queue.length;
+  }
+
+  /** True once seek() (or a first frameAt()) has started decoding. */
+  get started(): boolean {
+    return this.iterator !== null;
+  }
+
+  /** Timestamp of the frame being shown, or where decoding was asked to start. */
+  get positionSec(): number {
+    return this.current?.timestamp ?? this.startSec;
+  }
+
+  /** Timestamp of the newest decoded frame (how far ahead decoding has got). */
+  get bufferedEndSec(): number {
+    return this.queue[this.queue.length - 1]?.timestamp ?? this.positionSec;
+  }
+
+  /** True when decoding reached the end of the track. */
+  get atEnd(): boolean {
+    return this.ended && this.queue.length === 0;
   }
 
   dispose(): void {

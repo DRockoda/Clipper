@@ -310,6 +310,37 @@ const fixtures = [
     ],
     true,
   ],
+  [
+    // A/V sync over an hour: a white flash frame and a 40 ms 1 kHz beep every 5 s, both exactly on
+    // the 5 s mark. The drift test checks they stay together in previews and exports deep into the file.
+    'podcast_1h_sync.mp4',
+    [
+      '-f',
+      'lavfi',
+      '-i',
+      String.raw`testsrc2=size=640x360:rate=30:duration=3600,drawbox=enable=lt(mod(n\,150)\,1):color=white:t=fill`,
+      '-f',
+      'lavfi',
+      '-i',
+      String.raw`aevalsrc=exprs=if(lt(mod(t\,5)\,0.04)\,0.8*sin(2*PI*1000*t)\,0):s=48000:d=3600`,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-crf',
+      '28',
+      '-pix_fmt',
+      'yuv420p',
+      '-g',
+      '60',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '128k',
+      '-shortest',
+    ],
+    true,
+  ],
 ];
 
 let made = 0;

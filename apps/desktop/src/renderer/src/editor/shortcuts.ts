@@ -1,0 +1,184 @@
+import { snapTargets } from '@clipper/core';
+import {
+  activeShort,
+  addSourceToShort,
+  copySelection,
+  createShortFromSource,
+  cutSelection,
+  deleteSelection,
+  importFiles,
+  mediaAsset,
+  newProject,
+  openProject,
+  paste,
+  redo,
+  saveProject,
+  select,
+  selectAll,
+  setMode,
+  setSourceRange,
+  splitAtTime,
+  toggleLinkSelection,
+  undo,
+  useEditor,
+} from '../state/editor';
+import { currentTime, pause, seek, shortTime, stepFrames, togglePlay } from '../state/playback';
+import { sourceShort } from '../engine/source-short';
+import { isTyping } from './common';
+import { zoomBy, zoomToFit } from './timeline/Timeline';
+
+/** Opens the export dialog (registered by the editor view). */
+let openExport: (() => void) | null = null;
+export function registerExportShortcut(fn: (() => void) | null): void {
+  openExport = fn;
+}
+
+/**
+ * Global keyboard shortcuts (SPEC §6.3). Premiere-like where it matters: Space, I/O, Ctrl+K, C/V,
+ * S for snapping, Ctrl+L to link/unlink.
+ */
+export function handleShortcut(e: KeyboardEvent): void {
+  if (isTyping(e.target) || e.defaultPrevented) return;
+  // A dialog is open: it handles its own keys.
+  if (document.querySelector('[aria-modal="true"]')) return;
+  const s = useEditor.getState();
+  if (!s.doc) {
+    if (e.ctrlKey && e.code === 'KeyN') act(e, newProject);
+    else if (e.ctrlKey && e.code === 'KeyO') act(e, () => openProject());
+    return;
+  }
+  const ctrl = e.ctrlKey || e.metaKey;
+  const short = activeShort(s);
+  const source = s.mode === 'source' ? mediaAsset(s.selectedMediaId, s) : null;
+  const fps = (source ? sourceShort(source) : short)?.canvas.fps ?? { num: 30, den: 1 };
+  const inTimeline = s.mode === 'timeline';
+
+  if (ctrl) {
+    switch (e.code) {
+      case 'KeyZ':
+        return act(e, e.shiftKey ? redo : undo);
+      case 'KeyY':
+        return act(e, redo);
+      case 'KeyS':
+        return act(e, () => void saveProject(e.shiftKey));
+      case 'KeyO':
+        return act(e, () => openProject());
+      case 'KeyN':
+        if (e.shiftKey && s.mode === 'source' && s.selectedMediaId) return act(e, () => createShortFromSource(s.selectedMediaId!));
+        return act(e, newProject);
+      case 'KeyI':
+        return act(e, () => void importFiles());
+      case 'KeyE':
+        return act(e, () => openExport?.());
+      case 'KeyK':
+        if (short) return act(e, () => splitAtTime(shortTime(short.id)));
+        return;
+      case 'KeyL':
+        return act(e, toggleLinkSelection);
+      case 'KeyA':
+        if (inTimeline) return act(e, selectAll);
+        return;
+      case 'KeyC':
+        if (inTimeline) return act(e, () => void copySelection());
+        return;
+      case 'KeyX':
+        if (inTimeline) return act(e, cutSelection);
+        return;
+      case 'KeyV':
+        if (inTimeline && short) return act(e, () => paste(shortTime(short.id)));
+        return;
+    }
+    return;
+  }
+
+  switch (e.code) {
+    case 'Space':
+      return act(e, togglePlay);
+    case 'KeyK':
+      return act(e, pause);
+    case 'ArrowLeft':
+      return act(e, () => (e.shiftKey ? stepSeconds(-1) : stepFrames(-1, fps)));
+    case 'ArrowRight':
+      return act(e, () => (e.shiftKey ? stepSeconds(1) : stepFrames(1, fps)));
+    case 'ArrowUp':
+    case 'ArrowDown':
+      if (inTimeline && short) return act(e, () => jumpToEdit(e.code === 'ArrowUp' ? -1 : 1));
+      return;
+    case 'Home':
+      return act(e, () => seek(0));
+    case 'End':
+      return act(e, () => seek(Number.MAX_SAFE_INTEGER));
+    case 'KeyI':
+      if (s.mode === 'source' && s.selectedMediaId) return act(e, () => setSourceRange(s.selectedMediaId!, { in: currentTime() }));
+      return;
+    case 'KeyO':
+      if (s.mode === 'source' && s.selectedMediaId) return act(e, () => setSourceRange(s.selectedMediaId!, { out: currentTime() }));
+      return;
+    case 'Comma':
+    case 'Period':
+      if (s.selectedMediaId && short) {
+        // , inserts (pushes later clips), . overwrites, at the timeline playhead.
+        const insert = e.code === 'Comma';
+        return act(e, () => {
+          const prev = useEditor.getState().insertMode;
+          useEditor.setState({ insertMode: insert });
+          addSourceToShort(s.selectedMediaId!, shortTime(short.id));
+          useEditor.setState({ insertMode: prev });
+        });
+      }
+      return;
+    case 'Digit1':
+      if (e.shiftKey) return act(e, () => setMode('source'));
+      return;
+    case 'Digit2':
+      if (e.shiftKey) return act(e, () => setMode('timeline'));
+      return;
+    case 'KeyV':
+      return act(e, () => useEditor.setState({ tool: 'select' }));
+    case 'KeyC':
+      return act(e, () => useEditor.setState({ tool: 'razor' }));
+    case 'KeyS':
+      return act(e, () => useEditor.setState((st) => ({ snapping: !st.snapping })));
+    case 'Delete':
+    case 'Backspace':
+      if (inTimeline) return act(e, () => deleteSelection(e.shiftKey));
+      return;
+    case 'Equal':
+    case 'NumpadAdd':
+      return act(e, () => zoomBy(1.5));
+    case 'Minus':
+    case 'NumpadSubtract':
+      return act(e, () => zoomBy(1 / 1.5));
+    case 'Backslash':
+      return act(e, zoomToFit);
+    case 'KeyZ':
+      if (e.shiftKey) return act(e, zoomToFit);
+      return;
+    case 'Escape':
+      if (inTimeline) return act(e, () => select([]));
+      return;
+  }
+}
+
+function act(e: KeyboardEvent, fn: () => void): void {
+  e.preventDefault();
+  fn();
+}
+
+function stepSeconds(n: number): void {
+  pause();
+  seek(currentTime() + n * 1e6);
+}
+
+/** Moves the playhead to the previous/next clip edge. */
+function jumpToEdit(direction: -1 | 1): void {
+  const short = activeShort();
+  if (!short) return;
+  const now = currentTime();
+  const edges = [...new Set(snapTargets(short).map((t) => t.time))].sort((a, b) => a - b);
+  const target = direction > 0 ? edges.find((t) => t > now + 1) : [...edges].reverse().find((t) => t < now - 1);
+  if (target !== undefined) {
+    pause();
+    seek(target);
+  }
+}

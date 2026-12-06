@@ -1,54 +1,31 @@
 import { ingestFile, parseFfprobeJson, probeArgs, runProcess, type IngestResult } from '@clipper/media';
-import { app, dialog, ipcMain, nativeTheme, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { app, dialog, nativeTheme, shell, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
-import { IPC, type AppInfo, type BenchConfig, type GpuSummary, type IngestEvent, type IngestSummary, type SavedFile } from '../shared/ipc';
+import {
+  IPC,
+  type AppInfo,
+  type BenchConfig,
+  type CacheInfo,
+  type GpuSummary,
+  type IngestEvent,
+  type IngestSummary,
+  type SavedFile,
+} from '../shared/ipc';
 import type { BenchArgs } from './bench';
+import { DerivedJobs } from './derived-jobs';
+import { captureRequest } from './dev-capture';
+import { devDialogs } from './dev-dialogs';
+import { handle } from './ipc-handle';
 import { log } from './logging';
+import { isMediaPath, MEDIA_EXTENSIONS } from './media-extensions';
 import type { MediaRegistry } from './media-registry';
 import { cacheDir, ffmpegAvailable, ffmpegPath, ffprobePath, logsDir } from './paths';
+import { folderSize } from './projects';
 import { checkForUpdates, getUpdaterStatus, installUpdate } from './updater';
-import { isTrustedSender, syncTitleBar } from './window';
-
-const MEDIA_EXTENSIONS = [
-  'mp4',
-  'mov',
-  'mkv',
-  'webm',
-  'avi',
-  'wmv',
-  'flv',
-  'm4v',
-  'mpg',
-  'mpeg',
-  'ts',
-  'mts',
-  'm2ts',
-  '3gp',
-  'ogv',
-  'mxf',
-  'mp3',
-  'wav',
-  'aac',
-  'm4a',
-  'flac',
-  'ogg',
-  'opus',
-  'wma',
-  'aiff',
-  'aif',
-  'ac3',
-  'png',
-  'jpg',
-  'jpeg',
-  'webp',
-  'gif',
-  'bmp',
-  'tif',
-  'tiff',
-];
+import { syncTitleBar } from './window';
 
 interface IpcDeps {
   getWindow: () => BrowserWindow | null;
@@ -56,18 +33,19 @@ interface IpcDeps {
   bench: BenchArgs | null;
 }
 
-/** Wraps a handler: rejects messages that don't come from our renderer. */
-function handle<A extends unknown[], R>(channel: string, fn: (event: IpcMainInvokeEvent, ...args: A) => R | Promise<R>): void {
-  ipcMain.handle(channel, (event, ...args) => {
-    if (!isTrustedSender(event.senderFrame?.url)) {
-      log.warn(`blocked IPC ${channel} from ${event.senderFrame?.url}`);
-      throw new Error('Untrusted sender');
-    }
-    return fn(event, ...(args as A));
-  });
-}
+const tools = (): { ffmpeg: string; ffprobe: string } => ({ ffmpeg: ffmpegPath(), ffprobe: ffprobePath() });
 
-export function registerIpc({ getWindow, registry, bench }: IpcDeps): void {
+export function registerIpc({ getWindow, registry, bench }: IpcDeps): { derived: DerivedJobs } {
+  const derived = new DerivedJobs({
+    tools,
+    cacheRoot: cacheDir,
+    registry,
+    emit: (event) => {
+      const win = getWindow();
+      if (win && !win.isDestroyed()) win.webContents.send(IPC.derivedEvent, event);
+    },
+  });
+
   // ---------------------------------------------------------------- app
   handle(IPC.appInfo, async (): Promise<AppInfo> => ({
     name: app.getName(),
@@ -82,6 +60,7 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): void {
     cacheDir: cacheDir(),
     logsDir: logsDir(),
     ffmpegFound: ffmpegAvailable(),
+    devCapture: captureRequest() !== null,
     gpu: await gpuSummary(),
   }));
 
@@ -105,6 +84,12 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): void {
 
   // ---------------------------------------------------------------- media
   handle(IPC.pickMedia, async () => {
+    if (devDialogs.nextPick) {
+      const picked = devDialogs.nextPick;
+      devDialogs.nextPick = null;
+      for (const p of picked) registry.allow(p);
+      return picked;
+    }
     const win = getWindow();
     const options: Electron.OpenDialogOptions = {
       title: 'Import media',
@@ -120,6 +105,19 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): void {
     return result.filePaths;
   });
 
+  // Files dropped from Explorer. Only media files, and only ones that exist.
+  handle(IPC.allowDropped, async (_event, paths: unknown) => {
+    const list = z.array(z.string().min(1)).max(200).parse(paths).filter(isMediaPath);
+    const allowed: string[] = [];
+    for (const p of list) {
+      const info = await stat(p).catch(() => null);
+      if (!info?.isFile()) continue;
+      registry.allow(p);
+      allowed.push(p);
+    }
+    return allowed;
+  });
+
   handle(IPC.ingest, (event, paths: unknown) => {
     const list = z.array(z.string().min(1)).max(200).parse(paths);
     const blocked = list.filter((p) => !registry.isAllowed(p));
@@ -133,10 +131,11 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): void {
       for (const [index, path] of list.entries()) {
         const name = basename(path);
         try {
-          const result = await ingestFile(path, { ffmpeg: ffmpegPath(), ffprobe: ffprobePath() }, cacheDir(), {
+          const result = await ingestFile(path, tools(), cacheDir(), {
             onProgress: (p) => send({ jobId, index, name, type: 'progress', stage: p.stage, fraction: p.fraction }),
           });
-          send({ jobId, index, name, type: 'done', result: summarize(result, registry) });
+          const seekPending = derived.enqueue(result);
+          send({ jobId, index, name, type: 'done', result: summarize(result, registry, seekPending) });
           log.info(`ingest ${name}: ${result.plan.action}${result.fromCache ? ' (cached)' : ''}`);
         } catch (err) {
           log.warn(`ingest failed for ${name}`, err);
@@ -147,28 +146,78 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): void {
     return jobId;
   });
 
-  handle(IPC.saveExport, async (_e, request: unknown): Promise<SavedFile | null> => {
-    const { suggestedName, data } = z.object({ suggestedName: z.string().min(1).max(200), data: z.instanceof(ArrayBuffer) }).parse(request);
+  /** Export destinations the user chose in a dialog this session. */
+  const exportTargets = new Set<string>();
+
+  const askExportPath = async (suggestedName: string): Promise<string | null> => {
     const safeName = suggestedName.replace(/[<>:"/\\|?*]/g, '_');
-    let target: string;
     if (bench) {
       await mkdir(bench.outDir, { recursive: true });
-      target = join(bench.outDir, safeName);
-    } else {
-      const win = getWindow();
-      const options: Electron.SaveDialogOptions = {
-        title: 'Save export',
-        defaultPath: join(app.getPath('videos'), safeName),
-        filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
-      };
-      const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
-      if (result.canceled || !result.filePath) return null;
-      target = result.filePath;
+      return join(bench.outDir, safeName);
     }
-    await writeFile(target, Buffer.from(data));
+    if (devDialogs.exportDir) {
+      const target = join(devDialogs.exportDir, safeName);
+      exportTargets.add(target.toLowerCase());
+      return target;
+    }
+    const win = getWindow();
+    const options: Electron.SaveDialogOptions = {
+      title: 'Export short',
+      defaultPath: join(app.getPath('videos'), safeName),
+      filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
+    };
+    const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) return null;
+    const target = result.filePath.toLowerCase().endsWith('.mp4') ? result.filePath : `${result.filePath}.mp4`;
+    exportTargets.add(target.toLowerCase());
+    return target;
+  };
+
+  handle(IPC.pickExportPath, (_e, name: unknown) => askExportPath(z.string().min(1).max(200).parse(name)));
+
+  handle(IPC.saveExport, async (_e, request: unknown): Promise<SavedFile | null> => {
+    const req = z
+      .object({
+        suggestedName: z.string().min(1).max(200),
+        data: z.instanceof(ArrayBuffer),
+        targetPath: z.string().min(1).optional(),
+        audioWav: z.instanceof(ArrayBuffer).optional(),
+      })
+      .parse(request);
+    let target: string | null;
+    if (req.targetPath) {
+      if (!exportTargets.has(req.targetPath.toLowerCase())) throw new Error('Export path was not chosen in a dialog');
+      target = req.targetPath;
+    } else {
+      target = await askExportPath(req.suggestedName);
+    }
+    if (!target) return null;
+    if (req.audioWav) {
+      await muxWithAudio(Buffer.from(req.data), Buffer.from(req.audioWav), target);
+    } else {
+      await writeFile(target, Buffer.from(req.data));
+    }
     registry.allow(target);
     registry.register(target);
     return { path: target, sizeBytes: (await stat(target)).size, verify: await verifyVideo(target) };
+  });
+
+  handle(IPC.cacheInfo, async (): Promise<CacheInfo> => ({ path: cacheDir(), sizeBytes: await folderSize(cacheDir()) }));
+
+  handle(IPC.clearCache, async (_e, keep: unknown): Promise<CacheInfo> => {
+    const keepSet = new Set(z.array(z.string().min(1)).max(10_000).parse(keep));
+    let entries: string[] = [];
+    try {
+      entries = await readdir(cacheDir());
+    } catch {
+      // No cache yet.
+    }
+    const doomed = entries.filter((e) => !keepSet.has(e));
+    // Seek copies for removed media would only be thrown away.
+    derived.cancel(new Set(doomed));
+    await Promise.all(doomed.map((e) => rm(join(cacheDir(), e), { recursive: true, force: true }).catch(() => undefined)));
+    log.info(`cache cleared: ${doomed.length} entries removed, ${keepSet.size} kept`);
+    return { path: cacheDir(), sizeBytes: await folderSize(cacheDir()) };
   });
 
   // ---------------------------------------------------------------- updater
@@ -206,15 +255,18 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): void {
     log.info(`bench report written to ${file}`);
     setTimeout(() => app.quit(), 200);
   });
+
+  return { derived };
 }
 
-function summarize(r: IngestResult, registry: MediaRegistry): IngestSummary {
+function summarize(r: IngestResult, registry: MediaRegistry, seekPending: boolean): IngestSummary {
   const v = r.probe.video;
+  const name = basename(r.source);
   // Report the size as displayed (phones store portrait video sideways plus a rotation flag).
   const sideways = v?.rotation === 90 || v?.rotation === 270;
   return {
     source: registry.register(r.source),
-    playable: registry.register(r.playablePath, basename(r.source)),
+    playable: registry.register(r.playablePath, name),
     kind: r.plan.kind,
     action: r.plan.action,
     audio: r.plan.audio,
@@ -228,7 +280,69 @@ function summarize(r: IngestResult, registry: MediaRegistry): IngestSummary {
     audioCodec: r.probe.audio?.codec ?? null,
     fromCache: r.fromCache,
     timingsMs: r.timingsMs as Record<string, number>,
+    fingerprint: r.fingerprint,
+    fps: r.plan.conformFps ?? v?.avgFps ?? null,
+    rotation: v?.rotation ?? 0,
+    hasVideo: !!v,
+    hasAudio: !!r.probe.audio,
+    peaks: r.peaksPath ? registry.register(r.peaksPath, `${name} peaks`) : null,
+    peaksPerSecond: r.peaksPerSecond,
+    filmstrip: r.filmstrip
+      ? {
+          image: registry.register(r.filmstrip.path, `${name} filmstrip`),
+          intervalSec: r.filmstrip.intervalSec,
+          count: r.filmstrip.count,
+          cols: r.filmstrip.cols,
+          rows: r.filmstrip.rows,
+          thumbWidth: r.filmstrip.thumbWidth,
+          thumbHeight: r.filmstrip.thumbHeight,
+        }
+      : null,
+    keyframeIntervalSec: r.keyframes?.maxSec ?? null,
+    seek: r.seekPath ? registry.register(r.seekPath, name) : null,
+    seekPending,
   };
+}
+
+/**
+ * Fallback for PCs without an AAC encoder: muxes the video-only MP4 with the mixed WAV, encoding
+ * the audio to AAC with FFmpeg. Video is copied untouched.
+ */
+async function muxWithAudio(videoMp4: Buffer, wav: Buffer, target: string): Promise<void> {
+  const dir = join(cacheDir(), 'export-tmp', randomUUID());
+  await mkdir(dir, { recursive: true });
+  const video = join(dir, 'video.mp4');
+  const audio = join(dir, 'audio.wav');
+  try {
+    await writeFile(video, videoMp4);
+    await writeFile(audio, wav);
+    await runProcess(ffmpegPath(), [
+      '-hide_banner',
+      '-v',
+      'error',
+      '-y',
+      '-i',
+      video,
+      '-i',
+      audio,
+      '-map',
+      '0:v:0',
+      '-map',
+      '1:a:0',
+      '-c:v',
+      'copy',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      '-shortest',
+      '-movflags',
+      '+faststart',
+      target,
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 async function verifyVideo(path: string): Promise<SavedFile['verify']> {

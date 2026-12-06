@@ -3,16 +3,22 @@ import { Copy, FileText, FolderOpen, Gauge, Play, Plus, Timer, Upload } from 'lu
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AppInfo, MediaHandle } from '../../../shared/ipc';
 import { runExportBench, runPlaybackBench, runSeekBench, webglRendererName } from '../engine/benches';
-import { useApp } from '../store';
+import { importFiles, newProject, useEditor } from '../state/editor';
 
 /**
  * The Lab: Stage 0 measurements you can run on any PC. Playback smoothness with several layers,
  * seek latency on a long file and export speed through the same compositor as the preview.
  */
 export function LabView() {
-  const media = useApp((s) => s.media);
-  const importMedia = useApp((s) => s.importMedia);
-  const videos = media.filter((m) => m.status === 'ready' && m.summary?.kind === 'video');
+  const assets = useEditor((s) => s.doc?.project.media);
+  const runtime = useEditor((s) => s.media);
+  const videos = (assets ?? [])
+    .map((m) => ({ key: m.id, name: m.name, summary: runtime[m.id]?.summary ?? null, status: runtime[m.id]?.status }))
+    .filter((m) => m.status === 'ready' && m.summary?.kind === 'video');
+  const importMedia = async (): Promise<void> => {
+    if (!useEditor.getState().doc) newProject();
+    await importFiles();
+  };
   const [picked, setPicked] = useState<string[]>([]);
   const [running, setRunning] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, unknown>>({});

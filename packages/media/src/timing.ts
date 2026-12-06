@@ -40,14 +40,28 @@ export function analyzeFrameTiming(ptsSeconds: number[]): FrameTimingStats {
   };
 }
 
-/** Parses the CSV output of `ffprobe -select_streams v:0 -show_entries packet=pts_time -of csv=p=0`. */
+/**
+ * Time of one packet line from `ffprobe -show_entries packet=pts_time,dts_time,flags -of csv=p=0`.
+ * Uses pts, falling back to dts for containers without presentation times (AVI).
+ */
+function packetLineTime(fields: string[]): number | null {
+  for (const field of fields.slice(0, 2)) {
+    const t = field.trim();
+    if (t === '' || t === 'N/A') continue;
+    const n = Number(t);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+/** Packet timestamps from the packet timing CSV (see packetTimingArgs). */
 export function parsePacketTimes(csv: string): number[] {
-  return csv
-    .split(/\r?\n/)
-    .map((line) => (line.split(',')[0] ?? '').trim())
-    .filter((field) => field !== '' && field !== 'N/A')
-    .map(Number)
-    .filter((n) => Number.isFinite(n));
+  const out: number[] = [];
+  for (const line of csv.split(/\r?\n/)) {
+    const t = packetLineTime(line.split(','));
+    if (t !== null) out.push(t);
+  }
+  return out;
 }
 
 /** Picks a standard constant frame rate to conform a VFR file to. */
@@ -63,4 +77,35 @@ export function pickConformFps(estimatedFps: number): { num: number; den: number
     }
   }
   return { num: best, den: 1 };
+}
+
+/** Timestamps of keyframe packets (the last CSV field holds the flags; key packets have a K). */
+export function parseKeyframeTimes(csv: string): number[] {
+  const out: number[] = [];
+  for (const line of csv.split(/\r?\n/)) {
+    const fields = line.split(',');
+    if (fields.length < 2 || !fields[fields.length - 1]!.includes('K')) continue;
+    const t = packetLineTime(fields);
+    if (t !== null) out.push(t);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+export interface KeyframeStats {
+  /** Longest gap between keyframes in the sampled packets, seconds. A lower bound when only one keyframe was seen. */
+  maxSec: number;
+  medianSec: number;
+  /** True when fewer than two keyframes were seen (the GOP is at least maxSec). */
+  lowerBound: boolean;
+}
+
+/** Keyframe spacing. Seek cost depends on it (docs/adr/0002). */
+export function keyframeStats(keyTimes: number[], allTimes: number[]): KeyframeStats | null {
+  if (!allTimes.length) return null;
+  const sortedAll = [...allTimes].sort((a, b) => a - b);
+  const span = sortedAll[sortedAll.length - 1]! - sortedAll[0]!;
+  if (keyTimes.length < 2) return { maxSec: span, medianSec: span, lowerBound: true };
+  const gaps = keyTimes.slice(1).map((t, i) => t - keyTimes[i]!);
+  const sorted = [...gaps].sort((a, b) => a - b);
+  return { maxSec: sorted[sorted.length - 1]!, medianSec: sorted[Math.floor(sorted.length / 2)]!, lowerBound: false };
 }

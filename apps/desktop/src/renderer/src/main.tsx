@@ -2,10 +2,14 @@ import { TooltipProvider } from '@clipper/ui';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { exposeTestHooks } from './dev/test-hooks';
 import { initStore } from './store';
 import './styles.css';
 
 initStore();
+void window.clipper.app.getInfo().then((info) => {
+  if (info.devCapture) exposeTestHooks();
+});
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

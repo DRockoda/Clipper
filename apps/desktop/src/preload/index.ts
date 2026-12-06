@@ -1,5 +1,5 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import { IPC, type ClipperApi, type IngestEvent, type UpdaterStatus } from '../shared/ipc';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
+import { IPC, type ClipperApi, type DerivedEvent, type IngestEvent, type UpdaterStatus } from '../shared/ipc';
 
 /**
  * The only bridge between the sandboxed renderer and the main process. Exposes a small, typed
@@ -20,9 +20,31 @@ const api: ClipperApi = {
   },
   media: {
     pick: () => ipcRenderer.invoke(IPC.pickMedia),
+    droppedPaths: (files) => {
+      // Only real dropped files have a path; files made in script come back empty.
+      const paths = files.map((f) => webUtils.getPathForFile(f)).filter(Boolean);
+      return paths.length ? ipcRenderer.invoke(IPC.allowDropped, paths) : Promise.resolve([]);
+    },
     ingest: (paths) => ipcRenderer.invoke(IPC.ingest, paths),
     onIngestEvent: (listener) => subscribe<IngestEvent>(IPC.ingestEvent, listener),
+    onDerivedEvent: (listener) => subscribe<DerivedEvent>(IPC.derivedEvent, listener),
     saveExport: (request) => ipcRenderer.invoke(IPC.saveExport, request),
+    pickExportPath: (name) => ipcRenderer.invoke(IPC.pickExportPath, name),
+    cacheInfo: () => ipcRenderer.invoke(IPC.cacheInfo),
+    clearCache: (keep) => ipcRenderer.invoke(IPC.clearCache, keep),
+  },
+  project: {
+    open: (path) => ipcRenderer.invoke(IPC.projectOpen, path),
+    save: (request) => ipcRenderer.invoke(IPC.projectSave, request),
+    recent: () => ipcRenderer.invoke(IPC.projectRecent),
+    removeRecent: (path) => ipcRenderer.invoke(IPC.projectRemoveRecent, path),
+    autosave: (project, path) => ipcRenderer.invoke(IPC.projectAutosave, project, path),
+    discard: (projectId) => ipcRenderer.invoke(IPC.projectDiscard, projectId),
+    recoverable: () => ipcRenderer.invoke(IPC.projectRecoverable),
+    recover: (projectId) => ipcRenderer.invoke(IPC.projectRecover, projectId),
+    setState: (state) => ipcRenderer.invoke(IPC.projectSetState, state),
+    onCloseRequest: (listener) => subscribe<void>(IPC.closeRequest, listener),
+    confirmClose: () => ipcRenderer.invoke(IPC.confirmClose),
   },
   updater: {
     getStatus: () => ipcRenderer.invoke(IPC.updaterGet),

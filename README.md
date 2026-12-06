@@ -23,16 +23,27 @@ npm run dev            # starts the app with hot reload
 | ----------------------- | -------------------------------------------------------------------------------- |
 | `npm run dev`           | Run the app in development mode                                                  |
 | `npm run check`         | Typecheck, lint and unit tests (what CI runs first)                              |
-| `npm run fixtures`      | Generate test media in `fixtures/` (add `-- --skip-long` to skip the 10-min file) |
+| `npm run fixtures`      | Generate test media in `fixtures/` (add `-- --skip-long` to skip the long files) |
 | `npm run spike:ingest`  | Import every fixture through real FFmpeg and check the result                    |
 | `npm run bench`         | Playback, seek and export benchmarks on the default and low-power GPU            |
+| `npm run e2e`           | Drive the editor end to end; golden-frame and 1-hour A/V sync checks             |
 | `npm run dist`          | Build the Windows installer into `apps/desktop/release/<version>/`               |
 | `npm run test:update`   | Install, auto-update and uninstall the app end to end using a local update feed  |
 | `npm run icon`          | Re-render `apps/desktop/build/icon.png` from `icon.svg`                          |
 
-### UI screenshots without clicking
+### End-to-end check and screenshots
 
-A development build can import media, take screenshots of the main screens in both themes and quit:
+`npm run e2e` builds the app and walks the main flow through the real UI: new project, import,
+In/Out in Source mode, create a short, play, export. It then checks the results:
+
+- **Golden frame:** the paused preview and the exported frame at the same time must match.
+- **Exports:** each has H.264 video, AAC audio and the expected duration.
+- **1-hour A/V sync:** `fixtures/podcast_1h_sync.mp4` has a flash and a beep every 5 s. Three
+  30–60 s shorts are cut from its start, middle and end. The flashes and beeps must line up in
+  every export, and the preview must keep up with the audio clock while it plays.
+
+Screenshots (both themes) and `capture-report.json` go to `bench-results/e2e/`. Add
+`-- --skip-sync` to leave out the 1-hour file. The same run can be started by hand:
 
 ```powershell
 $env:CLIPPER_CAPTURE = "$PWD\bench-results\screens"; $env:CLIPPER_CAPTURE_MEDIA = "$PWD\fixtures\bench_a.mp4"; npx electron apps/desktop

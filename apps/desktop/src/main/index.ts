@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { parseBenchArgs } from './bench';
 import { captureRequest, runCapture } from './dev-capture';
 import { registerIpc } from './ipc';
+import { attachCloseGuard, registerProjectIpc } from './ipc-projects';
 import { log, setupLogging } from './logging';
 import { registerMediaProtocol, registerMediaScheme } from './media-protocol';
 import { MediaRegistry } from './media-registry';
@@ -36,8 +37,12 @@ if (!bench && !process.env['CLIPPER_CAPTURE'] && !app.requestSingleInstanceLock(
   app.whenReady().then(() => {
     log.info(`The Clipper ${app.getVersion()} starting (packaged: ${app.isPackaged}, ffmpeg: ${ffmpegAvailable()})`);
     registerMediaProtocol(registry);
-    registerIpc({ getWindow: () => mainWindow, registry, bench });
+    const { derived } = registerIpc({ getWindow: () => mainWindow, registry, bench });
+    registerProjectIpc({ getWindow: () => mainWindow, registry });
+    app.on('before-quit', () => derived.cancelAll());
     mainWindow = createMainWindow({ bench: !!bench });
+    // Capture runs quit with unsaved changes on purpose.
+    if (!bench && !captureRequest()) attachCloseGuard(mainWindow);
     mainWindow.on('closed', () => {
       mainWindow = null;
     });

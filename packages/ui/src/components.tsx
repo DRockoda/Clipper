@@ -1,3 +1,4 @@
+import * as RadixMenu from '@radix-ui/react-dropdown-menu';
 import * as RadixSlider from '@radix-ui/react-slider';
 import * as RadixTabs from '@radix-ui/react-tabs';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
@@ -239,18 +240,24 @@ export function Kbd({ className, ...props }: HTMLAttributes<HTMLElement>) {
   );
 }
 
+/** `value` 0..1, or negative for "working, no measurable progress". */
 export function ProgressBar({ value, className, label }: { value: number; className?: string; label?: string }) {
+  const indeterminate = value < 0;
   const pct = Math.round(Math.min(1, Math.max(0, value)) * 100);
   return (
     <div
       role="progressbar"
       aria-label={label}
-      aria-valuenow={pct}
+      aria-valuenow={indeterminate ? undefined : pct}
       aria-valuemin={0}
       aria-valuemax={100}
       className={cn('h-1 w-full overflow-hidden rounded-full bg-surface-3', className)}
     >
-      <div className="h-full rounded-full bg-accent transition-[width] duration-200" style={{ width: `${pct}%` }} />
+      {indeterminate ? (
+        <div className="h-full w-full animate-pulse rounded-full bg-accent/60" />
+      ) : (
+        <div className="h-full rounded-full bg-accent transition-[width] duration-200" style={{ width: `${pct}%` }} />
+      )}
     </div>
   );
 }
@@ -263,4 +270,48 @@ export function EmptyState({ icon, title, children }: { icon?: ReactNode; title:
       {children && <div className="max-w-64 text-xs text-muted">{children}</div>}
     </div>
   );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Menu (dropdown)
+// ---------------------------------------------------------------------------------------------
+
+export const Menu = RadixMenu.Root;
+export const MenuTrigger = RadixMenu.Trigger;
+
+export function MenuContent({ className, align = 'start', sideOffset = 4, ...props }: RadixMenu.DropdownMenuContentProps) {
+  return (
+    <RadixMenu.Portal>
+      <RadixMenu.Content
+        align={align}
+        sideOffset={sideOffset}
+        className={cn('z-50 min-w-48 rounded-md border border-border bg-surface-2 p-1 text-xs text-text shadow-panel', className)}
+        {...props}
+      />
+    </RadixMenu.Portal>
+  );
+}
+
+export function MenuItem({ className, shortcut, children, ...props }: RadixMenu.DropdownMenuItemProps & { shortcut?: string }) {
+  return (
+    <RadixMenu.Item
+      className={cn(
+        'flex h-7 cursor-default items-center gap-2 rounded px-2 outline-none select-none',
+        'data-[disabled]:opacity-40 data-[highlighted]:bg-surface-3',
+        className,
+      )}
+      {...props}
+    >
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {shortcut && <span className="text-[11px] text-subtle">{shortcut}</span>}
+    </RadixMenu.Item>
+  );
+}
+
+export function MenuSeparator({ className, ...props }: RadixMenu.DropdownMenuSeparatorProps) {
+  return <RadixMenu.Separator className={cn('my-1 h-px bg-border', className)} {...props} />;
+}
+
+export function MenuLabel({ className, ...props }: RadixMenu.DropdownMenuLabelProps) {
+  return <RadixMenu.Label className={cn('px-2 pt-1.5 pb-1 text-[11px] text-subtle', className)} {...props} />;
 }

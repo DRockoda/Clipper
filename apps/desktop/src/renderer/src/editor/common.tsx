@@ -1,0 +1,195 @@
+import { cn } from '@clipper/ui';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+
+/** Tracks an element's content size. */
+export function useElementSize<T extends HTMLElement>(ref: RefObject<T | null>): { width: number; height: number } {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      setSize((s) => (s.width === width && s.height === height ? s : { width, height }));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return size;
+}
+
+export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="mb-2 flex items-center justify-between">
+      <h3 className="text-[11px] font-semibold tracking-wide text-subtle uppercase">{children}</h3>
+      {action}
+    </div>
+  );
+}
+
+interface NumberFieldProps {
+  label: string;
+  value: number;
+  onChange: (value: number, final: boolean) => void;
+  /** Called once when a drag-scrub starts (to group it into one undo step). */
+  onScrubStart?: () => void;
+  step?: number;
+  min?: number;
+  max?: number;
+  suffix?: string;
+  digits?: number;
+  className?: string;
+}
+
+/**
+ * Numeric input. Drag the label left/right to scrub (Shift = 10×, Alt = 0.1×), type to set,
+ * Arrow keys to nudge.
+ */
+export function NumberField({ label, value, onChange, onScrubStart, step = 1, min, max, suffix, digits = 1, className }: NumberFieldProps) {
+  const [text, setText] = useState<string | null>(null);
+  const clamp = (v: number): number => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
+  const shown = text ?? format(value, digits);
+  const drag = useRef<{ x: number; start: number; moved: boolean } | null>(null);
+
+  const commitText = (): void => {
+    if (text === null) return;
+    const v = Number.parseFloat(text);
+    setText(null);
+    if (Number.isFinite(v) && v !== value) onChange(clamp(v), true);
+  };
+
+  return (
+    <label className={cn('flex h-7 items-center gap-1.5 rounded-md border border-border bg-surface-2 pr-2 text-xs', className)}>
+      <span
+        className="flex h-full cursor-ew-resize items-center pl-2 text-subtle select-none"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          (e.target as HTMLElement).setPointerCapture(e.pointerId);
+          drag.current = { x: e.clientX, start: value, moved: false };
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d) return;
+          const dx = e.clientX - d.x;
+          if (!d.moved && Math.abs(dx) < 2) return;
+          if (!d.moved) onScrubStart?.();
+          d.moved = true;
+          const mult = e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
+          onChange(clamp(d.start + Math.round(dx / 2) * step * mult), false);
+        }}
+        onPointerUp={() => {
+          const d = drag.current;
+          drag.current = null;
+          if (d?.moved) onChange(value, true);
+        }}
+      >
+        {label}
+      </span>
+      <input
+        className="tabular w-full min-w-0 bg-transparent text-right text-text outline-none"
+        value={shown}
+        inputMode="decimal"
+        onChange={(e) => setText(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onBlur={commitText}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          else if (e.key === 'Escape') {
+            setText(null);
+            (e.target as HTMLInputElement).blur();
+          } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            const mult = e.shiftKey ? 10 : 1;
+            onChange(clamp(value + (e.key === 'ArrowUp' ? step : -step) * mult), true);
+            setText(null);
+          }
+        }}
+      />
+      {suffix && <span className="text-subtle">{suffix}</span>}
+    </label>
+  );
+}
+
+function format(v: number, digits: number): string {
+  const s = v.toFixed(digits);
+  return s.includes('.') ? s.replace(/\.?0+$/, '') : s;
+}
+
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  className,
+}: {
+  value: T;
+  options: Array<{ value: T; label: ReactNode; title?: string }>;
+  onChange: (value: T) => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn('flex rounded-md bg-surface-2 p-0.5', className)} role="radiogroup">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          title={o.title}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            'flex h-6 flex-1 items-center justify-center gap-1 rounded px-2 text-[11px] font-medium whitespace-nowrap transition-colors',
+            value === o.value ? 'bg-surface-3 text-text shadow-sm' : 'text-muted hover:text-text',
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Modal({
+  title,
+  children,
+  footer,
+  onClose,
+}: {
+  title: string;
+  children: ReactNode;
+  footer: ReactNode;
+  onClose?: () => void;
+}) {
+  useEffect(() => {
+    if (!onClose) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="w-full max-w-md rounded-lg border border-border bg-surface shadow-panel">
+        <h2 className="px-4 pt-4 text-sm font-semibold">{title}</h2>
+        <div className="px-4 py-3 text-[13px] text-muted">{children}</div>
+        <div className="flex justify-end gap-2 border-t border-border px-4 py-3">{footer}</div>
+      </div>
+    </div>
+  );
+}
+
+/** m:ss or h:mm:ss for durations. */
+export function formatDuration(micros: number): string {
+  const total = Math.max(0, Math.round(micros / 1e6));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const ss = String(s).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+/** True when keyboard focus is in a text field (shortcuts should not fire). */
+export function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return !!el?.closest('input, textarea, select, [contenteditable="true"]');
+}
