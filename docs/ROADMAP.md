@@ -1,0 +1,183 @@
+# The Clipper: Staged Roadmap
+
+> Companion to [SPEC.md](SPEC.md). Status: **draft for approval**, 2026-12-05.
+
+Each stage ends with a release that is **usable on its own** and goes to friends through the app's own auto-update. Nobody reinstalls between stages. The installer and auto-update are built first, in Stage 0, so every later feature ships the same way.
+
+```
+Stage 0 ─► Stage 1 ──────────────► Stage 2 ──────────────────────► Stage 3 ────────────────────► v1.0
+Foundations  Core editor             Layouts, masks,                AI, voice & music
+& spikes     v0.1 · v0.2 · v0.3      templates, profiles            v0.7 · v0.8 · v0.9
+(v0.0.x)                             v0.4 · v0.5 · v0.6
+```
+
+No calendar dates on purpose. Each milestone has **exit criteria** instead. It's done when those pass, not when time runs out.
+
+---
+
+## Stage 0: Foundations & technical spikes (v0.0.x, internal)
+
+**Goal:** prove the risky parts work on a basic laptop before building on them, and get the update pipeline running.
+
+**Build**
+- Monorepo (npm workspaces) with the package layout from SPEC §8.4. TypeScript strict mode, lint/format, Vitest.
+- Electron skeleton with security defaults (context isolation, sandbox, typed preload IPC, CSP).
+- Design tokens and **dark + light themes**, base components (buttons, panels, inputs, sliders, tabs, menus).
+- **Installer + auto-update end to end:** GitHub Actions builds `Setup.exe` → publishes to GitHub Releases → install v0.0.1 → publish v0.0.2 → the installed app updates itself.
+- Local logs and crash dumps; "Open logs folder".
+
+**Spikes (measured, written up as decision records in `docs/adr/`)**
+1. **Ingest:** ffprobe → classify → remux / optimize / VFR conform on 10 real files of different formats.
+2. **Playback:** Mediabunny (vs mp4box.js) + WebCodecs + WebGL2 compositor playing 3 layered 1080p streams with text.
+3. **Export through the compositor:** 60 s 1080×1920 30 fps short with GPU encode, compared with the FFmpeg-encode fallback.
+4. **Frame-accurate seek** and audio/video sync over a 1-hour source.
+5. **Openverse:** confirm anonymous rate limits and audio download behaviour.
+
+**Exit criteria** (results: [ADR 0002](adr/0002-stage0-spike-results.md))
+- [x] A v0.0.2 update installs itself on a machine that has v0.0.1. *(local feed via `npm run test:update`; repeat on GitHub Releases once the repo exists)*
+- [x] Preview holds **30 fps** with 3 layers + text on an integrated-GPU laptop. *(29.9 fps, 0 dropped, Radeon 780M)*
+- [x] Export runs at **≥ 1× real time** for 1080×1920 30 fps (or a documented fallback that does). *(4.1× integrated, 9× RTX)*
+- [~] Seek to any frame < 150 ms; no audio drift over 1 hour. *(seek passes with ≤ 2 s keyframe spacing; long-GOP sources get a seek copy; drift test moved to Stage 1 with the audio engine)*
+- [~] All 10 test files import and play. *(22 synthetic files across 20 formats pass; your real footage still to test)*
+
+---
+
+## Stage 1: Core editor (v0.1 → v0.3)
+
+### v0.1 "Cut": make and export a basic short
+- Projects: new / open / save / recent, **autosave + crash recovery**, `.clipper` file with schema version.
+- **Local import** with the ingest pipeline (status badges, background optimizing, thumbnails, waveforms, cache management).
+- Media library; **Shorts list** (multiple shorts per project; any short uses any source).
+- **Source mode:** scrub, In/Out, *Create short from selection*, *Add to current short* (req #9).
+- **Timeline:** video/audio tracks, move/trim/split (`Ctrl+K`), razor, delete/ripple delete, **link/unlink** (`Ctrl+L`), snapping (`S`), zoom, multi-select, copy/paste, undo/redo (req #3).
+- **Preview:** canvas presets (9:16 / 1:1 / 4:5 / 16:9), transform/crop handles, smart guides, **safe-zone overlays**, playback quality (req #4).
+- **Inspector:** Transform, Fit (fill / fit / blur-fill), Audio volume (req #5).
+- **Export:** MP4 H.264, 1080p, quality slider (req #13, basic).
+
+**Exit:** from a 1-hour local podcast, make three 30–60 s shorts and export them; exports match the preview (golden-frame tests pass).
+
+### v0.2 "Style": text, effects, transitions
+- **Text:** presets library, placement presets, full styling, highlighted words, animations, save-as-preset, bundled fonts (req #14).
+- **Keyframes** for every property in the Inspector; keyframe markers on clips.
+- **Effects:** Gaussian/motion blur, fades, dip to colour, zoom punch-in, Ken Burns, shake, colour adjust, LUT filter presets, vignette, sharpen, grain, glitch/RGB split, flash, speed + freeze frame; effect stacks and presets (req #10).
+- **Transitions:** cross dissolve (default, `Ctrl+D`), dip, slide/push, wipe, zoom, whip pan, spin, blur dissolve, glitch, flash.
+- **Audio:** volume keyframes, fades, cross-fade, pan, manual-threshold ducking, noise reduction (cleaned audio copy), loudness normalization on export.
+- Timeline: markers, ripple edit (B) and rolling edit (N) tools.
+- Effect and transition **registries** in place (SPEC §9.2). The Inspector builds its controls from parameter schemas.
+
+**Exit:** recreate a typical "hook text + zoom punch-ins + cross dissolves + music" short entirely in the app; golden-frame tests cover every effect and transition.
+
+### v0.3 "Ship": links, full export, polish
+- **Link import:** YouTube, Twitch, Kick. Section download, quality choice, YouTube heatmap/chapters saved, download queue, rights notice (req #2).
+- **Tools manager:** yt-dlp + Deno downloaded on first use, checksum-verified, weekly auto-update, "Update now".
+- **Full export:** MP4 (H.264/H.265), MOV, WebM (VP9/AV1), GIF, audio-only; platform presets; resolution/fps; **target file size**; GPU encoder auto-detect with software fallback; cover image; **batch export queue** with filename patterns (req #13).
+- **Content-pack loader** (SPEC §9.4): safe-zone overlays, text/effect presets and LUTs now update without an app release.
+- Settings screen (general, performance, cache, tools, updates, diagnostics).
+- UX polish pass on both themes; keyboard shortcut reference sheet.
+
+**Exit:** a friend installs from `Setup.exe`, imports a YouTube section, makes a short and batch-exports it. All without help.
+
+---
+
+## Stage 2: Layouts, masks, templates, profiles (v0.4 → v0.6)
+
+### v0.4 "Layouts": speaker modes (req #7)
+- **Layout clips:** 1 speaker, 2 speakers (stacked / side by side, split ratio, divider), picture-in-picture (corners, size, rounded, border, shadow), 3/4 grid, custom.
+- Draw **source rectangles** on the source frame; arrange **destination regions** on the canvas.
+- Background fill (blur / colour / gradient / image). Keyframeable regions.
+- **Layout switching** by splitting a layout clip and changing its mode.
+- Chroma key effect (for green-screen layouts).
+
+**Exit:** a two-person podcast short that switches between 2-speaker and 1-speaker layouts at chosen moments.
+
+### v0.5 "Masks" (req #6)
+- Pen (Bézier), rectangle, rounded rectangle, ellipse, polygon, lasso.
+- Feather, expansion, opacity, invert, multi-mask modes (add/subtract/intersect/difference).
+- **Keyframed** mask path and transform.
+- Effects **inside or outside** a mask (spotlight blur, censor blur).
+- **Copy masked area to new layer** (pop-out with default style) and **copy/paste mask shapes** (with or without keyframes).
+
+**Exit:** a gameplay short with an animated pop-out zoom on a detail, plus a blurred-out face that follows the person with keyframes.
+
+### v0.6 "Templates & Profiles" (req #8, #12)
+- **Template engine:** slots (video, image, text, audio, layout regions, post-card data), "fill slots" flow, save any short as a template.
+- **Gallery** with animated thumbnails, categories, search, favourites.
+- **All v1 templates** (SPEC §6.10): post cards (tweet/X, Reddit story, comment reply, chat story), gameplay & streamer, talking & podcast, text-driven (text story, facts, quote, top-N, tier list, would-you-rather, quiz with timer, POV, meme, lyric captions).
+  - Templates that use voiceover or auto captions work with typed text in this stage. Stage 3 adds the AI voice and automatic captions to them.
+- **Template packs** delivered through content updates.
+- **Profiles:** everything listed in SPEC §6.11, profile switcher, **Replace media** keeping all settings, `.clipprofile` export/import.
+- Customizable keyboard shortcuts.
+
+**Exit:** set up a profile once, then produce three new shorts from three new videos by only swapping media; send the profile file to a friend and get an identical result on their PC.
+
+---
+
+## Stage 3: AI, voice & music (v0.7 → v1.0)
+
+### v0.7 "Captions"
+- **AI model manager:** download on first use, checksum, sizes, delete; GPU (Vulkan/DirectML) with CPU fallback.
+- **Transcription** (whisper.cpp, Fast / Balanced / Accurate), cached per source, ~100 languages.
+- **Transcript view** in Source mode: click to seek, select text to set In/Out.
+- **Auto captions:** caption track, style gallery, word-by-word animation, keyword highlight, optional emoji, caption editor, SRT/VTT export.
+- Story/audiogram/lyric templates switch to automatic captions.
+
+**Exit:** captions on a 60 s short in under a minute of user effort; ≥ 95% words correct on clear English speech; editing a word keeps timing.
+
+### v0.8 "Smart edit"
+- **Silence removal** (voice detection) and **filler-word removal** with review-before-apply.
+- Auto-ducking driven by voice detection.
+- **Face detection & tracking** → pre-filled speaker regions, **auto-follow (auto-reframe)** for 16:9 → 9:16.
+- **Active-speaker estimate** → *Suggest layout switches* (ghost segments to accept/reject).
+
+**Exit:** a raw 2-person podcast clip becomes a reframed, layout-switching, tightened short with no manual rectangles; filler detection catches most "um/uh" on test footage (measured).
+
+### v0.9 "Find, voice & music"
+- **Best-moments finder:** candidate clips scored on speech energy, excitement, laughter/applause, hook phrases, scene changes, faces and YouTube "most replayed" data; ranked list with reasons; one-click create. Scorer is a plug-in so a cloud AI can be added later.
+- **Offline AI voices** (Kokoro default; Piper optional): voice picker, speed/pitch, word timings feed captions; wired into Reddit story, text story, facts and chat story templates.
+- **Music & SFX browser (Openverse):** search, music/SFX categories, licence filter (commercial-safe by default), mood collections via content packs, preview, cache, **automatic credits** (req #11).
+
+> Music is small and doesn't depend on the AI work. It can move earlier, e.g. into v0.3, if you want it sooner.
+
+**Exit:** from a 1-hour video, the finder's top 10 suggestions include moments you'd actually clip; a Reddit-story short is made end to end with AI voice and auto captions; credits are copied for the description.
+
+### v1.0 "Release"
+- Performance pass against SPEC §10 targets on a basic laptop.
+- Beta channel bug bash with friends; fix everything marked blocker.
+- Onboarding: first-run tour, sample project, help tooltips.
+- README / download page with install instructions (including the SmartScreen "Run anyway" step).
+- Open-source licences screen and notices.
+
+**Exit:** all SPEC §10 targets met; no known crash or data-loss bugs; friends complete the main workflow unaided.
+
+---
+
+## After v1.0: backlog (rough priority)
+
+1. Automatic mask / subject tracking
+2. AI background removal (no green screen needed)
+3. Cloud AI plug-in (better best-moments, translation) once an API key is available
+4. Code signing (removes the SmartScreen warning)
+5. Direct upload to YouTube, then TikTok / Instagram
+6. Speed ramps, reverse, stabilization
+7. More link sites (TikTok, Instagram, X, Vimeo, Facebook)
+8. Opt-in crash reporting service
+9. Project packaging (collect all media into one folder/zip)
+10. UI translations
+11. Licensing/payments, if it ever goes public or paid
+12. macOS build
+
+---
+
+## How each release is done
+
+- **Definition of done:** feature works in both themes; unit tests and golden-frame tests added; any schema change has a migration with a test; spec updated if behaviour changed; changelog entry written.
+- **Release flow:** merge → CI builds and tests → beta release → you (and friends on beta) try it → promote to stable.
+- **Feedback:** each release adds a "What's new" dialog and a "Send feedback" link (opens a prefilled GitHub issue or email draft; nothing is sent automatically).
+
+## Needed from you before Stage 0
+
+1. **GitHub account** and a repository for the code and releases (public is simplest for auto-update).
+2. **Test footage:** a two-person podcast clip, gameplay with a facecam, a phone recording, and anything in an unusual format you have.
+3. **The PC you'll test on:** if it's different from the "basic laptop" target, its CPU/GPU/RAM.
+4. Node.js LTS and Git on this PC (npm comes with Node).
+5. The app name can wait, but before v0.3 (the first friends release) is ideal.

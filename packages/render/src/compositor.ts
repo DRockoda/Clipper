@@ -1,0 +1,438 @@
+import { FULL_UV, rotatedSize, type Rect } from './geometry';
+
+/**
+ * WebGL2 compositor. The same instance type renders the live preview and every exported frame,
+ * so what you see is what you export (docs/SPEC.md §8.2).
+ *
+ * Coordinates: canvas pixels, origin top-left. Crops are normalized (0..1) in the source's
+ * display orientation (after rotation metadata is applied).
+ */
+
+export type Rotation = 0 | 90 | 180 | 270;
+export type RGBA = [number, number, number, number];
+
+export interface LayerTexture {
+  readonly id: number;
+  /** Display size after rotation. */
+  width: number;
+  height: number;
+  rotation: Rotation;
+  /** True for framebuffer textures (stored bottom-up). */
+  readonly flipY: boolean;
+}
+
+export interface DrawOptions {
+  dst: Rect;
+  crop?: Rect;
+  opacity?: number;
+  cornerRadius?: number;
+  borderWidth?: number;
+  borderColor?: RGBA;
+  /** Multiplies the sampled colour (premultiplied). Used for solid fills with the white texture. */
+  tint?: RGBA;
+}
+
+export interface CompositorOptions {
+  /** Needed when the canvas is read after the frame task ends (e.g. some capture paths). */
+  preserveDrawingBuffer?: boolean;
+}
+
+interface Framebuffer {
+  fbo: WebGLFramebuffer;
+  tex: WebGLTexture;
+  layer: LayerTexture;
+  width: number;
+  height: number;
+}
+
+const VERT = `#version 300 es
+in vec2 a_pos;
+uniform vec2 u_resolution;
+uniform vec4 u_dst;
+uniform vec4 u_crop;
+uniform int u_rot;
+uniform bool u_flipY;
+out vec2 v_uv;
+out vec2 v_local;
+void main() {
+  vec2 px = u_dst.xy + a_pos * u_dst.zw;
+  gl_Position = vec4(px.x / u_resolution.x * 2.0 - 1.0, 1.0 - px.y / u_resolution.y * 2.0, 0.0, 1.0);
+  vec2 d = u_crop.xy + a_pos * u_crop.zw;
+  vec2 t = d;
+  if (u_rot == 1) t = vec2(d.y, 1.0 - d.x);
+  else if (u_rot == 2) t = vec2(1.0 - d.x, 1.0 - d.y);
+  else if (u_rot == 3) t = vec2(1.0 - d.y, d.x);
+  if (u_flipY) t.y = 1.0 - t.y;
+  v_uv = t;
+  v_local = a_pos;
+}`;
+
+const FRAG = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+in vec2 v_local;
+uniform sampler2D u_tex;
+uniform float u_opacity;
+uniform vec2 u_size;
+uniform float u_radius;
+uniform float u_border;
+uniform vec4 u_borderColor;
+uniform vec4 u_tint;
+out vec4 outColor;
+float roundedBox(vec2 p, vec2 halfSize, float r) {
+  vec2 q = abs(p) - halfSize + r;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+void main() {
+  vec4 c = texture(u_tex, v_uv) * u_tint;
+  float alpha = 1.0;
+  if (u_radius > 0.0 || u_border > 0.0) {
+    vec2 p = (v_local - 0.5) * u_size;
+    float d = roundedBox(p, u_size * 0.5, u_radius);
+    alpha = 1.0 - smoothstep(-1.0, 0.0, d);
+    if (u_border > 0.0) {
+      float ring = smoothstep(-u_border - 1.0, -u_border, d);
+      c = mix(c, vec4(u_borderColor.rgb * u_borderColor.a, u_borderColor.a), ring);
+    }
+  }
+  outColor = c * (alpha * u_opacity);
+}`;
+
+/** Separable 9-tap Gaussian using linear-sampling offsets (5 fetches per pass). */
+const BLUR_FRAG = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D u_tex;
+uniform vec2 u_dir;
+out vec4 outColor;
+void main() {
+  vec4 c = texture(u_tex, v_uv) * 0.2270270270;
+  c += texture(u_tex, v_uv + u_dir * 1.3846153846) * 0.3162162162;
+  c += texture(u_tex, v_uv - u_dir * 1.3846153846) * 0.3162162162;
+  c += texture(u_tex, v_uv + u_dir * 3.2307692308) * 0.0702702703;
+  c += texture(u_tex, v_uv - u_dir * 3.2307692308) * 0.0702702703;
+  outColor = c;
+}`;
+
+type Uniforms = Record<string, WebGLUniformLocation | null>;
+
+export class Compositor {
+  readonly gl: WebGL2RenderingContext;
+  private readonly quadProgram: WebGLProgram;
+  private readonly blurProgram: WebGLProgram;
+  private readonly quadU: Uniforms;
+  private readonly blurU: Uniforms;
+  private readonly vao: WebGLVertexArrayObject;
+  private readonly quadBuffer: WebGLBuffer;
+  private readonly textures = new Map<number, WebGLTexture>();
+  private readonly framebuffers = new Map<string, Framebuffer[]>();
+  private nextId = 1;
+  private target: { width: number; height: number };
+  readonly white: LayerTexture;
+  contextLost = false;
+
+  constructor(
+    readonly canvas: HTMLCanvasElement | OffscreenCanvas,
+    options: CompositorOptions = {},
+  ) {
+    const gl = canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: options.preserveDrawingBuffer ?? false,
+      powerPreference: 'high-performance',
+      desynchronized: false,
+    }) as WebGL2RenderingContext | null;
+    if (!gl) throw new Error('WebGL2 is not available on this device.');
+    this.gl = gl;
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+    });
+
+    this.quadProgram = link(gl, VERT, FRAG);
+    this.blurProgram = link(gl, VERT, BLUR_FRAG);
+    this.quadU = uniforms(gl, this.quadProgram, [
+      'u_resolution',
+      'u_dst',
+      'u_crop',
+      'u_rot',
+      'u_flipY',
+      'u_tex',
+      'u_opacity',
+      'u_size',
+      'u_radius',
+      'u_border',
+      'u_borderColor',
+      'u_tint',
+    ]);
+    this.blurU = uniforms(gl, this.blurProgram, ['u_resolution', 'u_dst', 'u_crop', 'u_rot', 'u_flipY', 'u_tex', 'u_dir']);
+
+    const vao = gl.createVertexArray();
+    const buf = gl.createBuffer();
+    if (!vao || !buf) throw new Error('Failed to allocate WebGL buffers.');
+    this.vao = vao;
+    this.quadBuffer = buf;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    for (const program of [this.quadProgram, this.blurProgram]) {
+      const loc = gl.getAttribLocation(program, 'a_pos');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    }
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    this.target = { width: canvas.width, height: canvas.height };
+    this.white = this.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.textures.get(this.white.id)!);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    this.white.width = 1;
+    this.white.height = 1;
+  }
+
+  get width(): number {
+    return this.canvas.width;
+  }
+  get height(): number {
+    return this.canvas.height;
+  }
+
+  resize(width: number, height: number): void {
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
+  }
+
+  createTexture(): LayerTexture {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    if (!tex) throw new Error('Failed to create texture.');
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const id = this.nextId++;
+    this.textures.set(id, tex);
+    return { id, width: 0, height: 0, rotation: 0, flipY: false };
+  }
+
+  /**
+   * Uploads an image/video frame. `codedWidth/Height` are the source's size before rotation;
+   * `rotation` is the clockwise display rotation from the file's metadata. Pass
+   * `hasAlpha: true` for canvases with transparency (text), so edges blend correctly.
+   */
+  upload(
+    texture: LayerTexture,
+    source: TexImageSource,
+    codedWidth: number,
+    codedHeight: number,
+    rotation: Rotation = 0,
+    hasAlpha = false,
+  ): void {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.textures.get(texture.id)!);
+    // Opaque video frames skip premultiplication (keeps the fast GPU copy path).
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, hasAlpha);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    const size = rotatedSize(codedWidth, codedHeight, rotation);
+    texture.width = size.width;
+    texture.height = size.height;
+    texture.rotation = rotation;
+  }
+
+  deleteTexture(texture: LayerTexture): void {
+    const tex = this.textures.get(texture.id);
+    if (tex) this.gl.deleteTexture(tex);
+    this.textures.delete(texture.id);
+  }
+
+  /** Starts a frame on the canvas. */
+  begin(clear: RGBA = [0, 0, 0, 1]): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.target = { width: this.canvas.width, height: this.canvas.height };
+    gl.viewport(0, 0, this.target.width, this.target.height);
+    gl.clearColor(clear[0] * clear[3], clear[1] * clear[3], clear[2] * clear[3], clear[3]);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  draw(texture: LayerTexture, options: DrawOptions): void {
+    const gl = this.gl;
+    const u = this.quadU;
+    const crop = options.crop ?? FULL_UV;
+    gl.useProgram(this.quadProgram);
+    gl.bindVertexArray(this.vao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.textures.get(texture.id)!);
+    gl.uniform1i(u.u_tex!, 0);
+    gl.uniform2f(u.u_resolution!, this.target.width, this.target.height);
+    gl.uniform4f(u.u_dst!, options.dst.x, options.dst.y, options.dst.width, options.dst.height);
+    gl.uniform4f(u.u_crop!, crop.x, crop.y, crop.width, crop.height);
+    gl.uniform1i(u.u_rot!, texture.rotation / 90);
+    gl.uniform1i(u.u_flipY!, texture.flipY ? 1 : 0);
+    gl.uniform1f(u.u_opacity!, options.opacity ?? 1);
+    gl.uniform2f(u.u_size!, options.dst.width, options.dst.height);
+    gl.uniform1f(u.u_radius!, options.cornerRadius ?? 0);
+    gl.uniform1f(u.u_border!, options.borderWidth ?? 0);
+    const bc = options.borderColor ?? [1, 1, 1, 1];
+    gl.uniform4f(u.u_borderColor!, bc[0], bc[1], bc[2], bc[3]);
+    const tint = options.tint ?? [1, 1, 1, 1];
+    gl.uniform4f(u.u_tint!, tint[0] * tint[3], tint[1] * tint[3], tint[2] * tint[3], tint[3]);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  /** Solid rectangle (premultiplied colour). */
+  fillRect(dst: Rect, color: RGBA, cornerRadius = 0): void {
+    this.draw(this.white, { dst, tint: color, cornerRadius });
+  }
+
+  /**
+   * Draws a heavily blurred copy of `texture` into `dst`, e.g. the blurred background behind a
+   * horizontal video in a vertical frame. Blurs at quarter resolution for speed.
+   */
+  drawBlurred(texture: LayerTexture, dst: Rect, crop: Rect = FULL_UV, passes = 3, opacity = 1): void {
+    const gl = this.gl;
+    const w = Math.max(1, Math.round(dst.width / 4));
+    const h = Math.max(1, Math.round(dst.height / 4));
+    const [a, b] = this.framebufferPair(w, h);
+    const screen = this.target;
+
+    // 1. Source → A (downscale)
+    this.bindTarget(a);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.disable(gl.BLEND);
+    this.draw(texture, { dst: { x: 0, y: 0, width: w, height: h }, crop });
+
+    // 2. Ping-pong blur
+    gl.useProgram(this.blurProgram);
+    const u = this.blurU;
+    gl.uniform1i(u.u_tex!, 0);
+    gl.uniform4f(u.u_crop!, 0, 0, 1, 1);
+    gl.uniform1i(u.u_rot!, 0);
+    gl.uniform1i(u.u_flipY!, 1);
+    for (let i = 0; i < passes; i++) {
+      const spread = 1 + i * 0.75;
+      this.blurPass(a, b, spread / w, 0);
+      this.blurPass(b, a, 0, spread / h);
+    }
+    gl.enable(gl.BLEND);
+
+    // 3. A → screen
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.target = screen;
+    gl.viewport(0, 0, screen.width, screen.height);
+    this.draw(a.layer, { dst, opacity });
+  }
+
+  /**
+   * Frees GPU resources. Chromium allows ~16 live WebGL contexts and silently kills the oldest
+   * one (often the preview), so short-lived compositors (export) pass `releaseContext`.
+   */
+  dispose(releaseContext = false): void {
+    const gl = this.gl;
+    for (const tex of this.textures.values()) gl.deleteTexture(tex);
+    this.textures.clear();
+    for (const list of this.framebuffers.values()) {
+      for (const fb of list) {
+        gl.deleteFramebuffer(fb.fbo);
+        gl.deleteTexture(fb.tex);
+      }
+    }
+    this.framebuffers.clear();
+    gl.deleteProgram(this.quadProgram);
+    gl.deleteProgram(this.blurProgram);
+    gl.deleteVertexArray(this.vao);
+    gl.deleteBuffer(this.quadBuffer);
+    if (releaseContext) gl.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+
+  // -------------------------------------------------------------------------------------------
+
+  private blurPass(src: Framebuffer, dst: Framebuffer, dx: number, dy: number): void {
+    const gl = this.gl;
+    this.bindTarget(dst);
+    gl.useProgram(this.blurProgram);
+    gl.bindVertexArray(this.vao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, src.tex);
+    gl.uniform2f(this.blurU.u_resolution!, dst.width, dst.height);
+    gl.uniform4f(this.blurU.u_dst!, 0, 0, dst.width, dst.height);
+    gl.uniform2f(this.blurU.u_dir!, dx, dy);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  private bindTarget(fb: Framebuffer): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb.fbo);
+    gl.viewport(0, 0, fb.width, fb.height);
+    this.target = { width: fb.width, height: fb.height };
+  }
+
+  private framebufferPair(width: number, height: number): [Framebuffer, Framebuffer] {
+    const key = `${width}x${height}`;
+    let pair = this.framebuffers.get(key);
+    if (!pair) {
+      pair = [this.createFramebuffer(width, height), this.createFramebuffer(width, height)];
+      this.framebuffers.set(key, pair);
+    }
+    return pair as [Framebuffer, Framebuffer];
+  }
+
+  private createFramebuffer(width: number, height: number): Framebuffer {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    const fbo = gl.createFramebuffer();
+    if (!tex || !fbo) throw new Error('Failed to create framebuffer.');
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const id = this.nextId++;
+    this.textures.set(id, tex);
+    return { fbo, tex, width, height, layer: { id, width, height, rotation: 0, flipY: true } };
+  }
+}
+
+function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
+  const shader = gl.createShader(type);
+  if (!shader) throw new Error('Failed to create shader.');
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(shader);
+    gl.deleteShader(shader);
+    throw new Error(`Shader compile failed: ${log}`);
+  }
+  return shader;
+}
+
+function link(gl: WebGL2RenderingContext, vert: string, frag: string): WebGLProgram {
+  const program = gl.createProgram();
+  if (!program) throw new Error('Failed to create program.');
+  const vs = compile(gl, gl.VERTEX_SHADER, vert);
+  const fs = compile(gl, gl.FRAGMENT_SHADER, frag);
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.bindAttribLocation(program, 0, 'a_pos');
+  gl.linkProgram(program);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(`Program link failed: ${gl.getProgramInfoLog(program)}`);
+  }
+  return program;
+}
+
+function uniforms(gl: WebGL2RenderingContext, program: WebGLProgram, names: string[]): Uniforms {
+  const out: Uniforms = {};
+  for (const name of names) out[name] = gl.getUniformLocation(program, name);
+  return out;
+}

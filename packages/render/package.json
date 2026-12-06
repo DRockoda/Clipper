@@ -1,0 +1,13 @@
+{
+  "name": "@clipper/render",
+  "version": "0.0.0",
+  "private": true,
+  "description": "WebGL2 compositor shared by preview and export. Browser only.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

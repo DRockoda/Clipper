@@ -1,0 +1,16 @@
+{
+  "name": "@clipper/media",
+  "version": "0.0.0",
+  "private": true,
+  "description": "FFmpeg/ffprobe wrappers, ingest classification and the background job runner. Node only.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@clipper/core": "*"
+  }
+}

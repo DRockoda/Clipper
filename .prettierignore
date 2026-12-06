@@ -1,0 +1,11 @@
+node_modules
+out
+dist
+release
+resources/bin
+fixtures
+bench-results
+.cache
+package-lock.json
+*.md
+.claude

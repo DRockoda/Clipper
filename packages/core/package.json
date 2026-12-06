@@ -1,0 +1,16 @@
+{
+  "name": "@clipper/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Project model, schemas, time math and migrations. Pure TypeScript, no Electron.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

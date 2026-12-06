@@ -1,0 +1,48 @@
+name: Release
+
+# Push a tag that matches apps/desktop/package.json's version (e.g. v0.1.0) to build the
+# Windows installer and publish it as a GitHub Release. Installed apps pick it up automatically.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish installer
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Check the tag matches the app version
+        shell: bash
+        run: |
+          version="v$(node -p "require('./apps/desktop/package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match app version $version"; exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Checks
+        run: npm run check
+
+      - name: Fetch FFmpeg
+        run: npm run fetch:ffmpeg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish
+        # electron-builder.config.cjs reads the repository from GITHUB_REPOSITORY.
+        run: npm run release -w @clipper/desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

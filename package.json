@@ -1,0 +1,49 @@
+{
+  "name": "the-clipper",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Desktop app for turning long videos into vertical shorts.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DRockoda/Clipper.git"
+  },
+  "homepage": "https://github.com/DRockoda/Clipper",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "npm run dev -w @clipper/desktop",
+    "build": "npm run build -w @clipper/desktop",
+    "dist": "npm run dist -w @clipper/desktop",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "fetch:ffmpeg": "node scripts/fetch-ffmpeg.mjs",
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "spike:ingest": "vitest run --config vitest.integration.config.ts",
+    "bench": "node scripts/run-bench.mjs",
+    "test:update": "node scripts/test-update.mjs",
+    "icon": "electron scripts/make-icon.cjs",
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "postinstall": "install-electron"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.4",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

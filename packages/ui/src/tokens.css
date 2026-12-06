@@ -1,0 +1,126 @@
+/*
+ * Design tokens for The Clipper. Both themes share names; components only use these variables
+ * (through the Tailwind theme below), never raw colours.
+ */
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0d0e10;
+  --surface: #15171a;
+  --surface-2: #1b1e22;
+  --surface-3: #24282d;
+  --border: #262a30;
+  --border-strong: #363b43;
+  --text: #e9ebee;
+  --text-muted: #a0a6ae;
+  --text-subtle: #6f7680;
+  --accent: #6e4fff;
+  --accent-hover: #7d61ff;
+  --accent-text: #a995ff;
+  --accent-fg: #ffffff;
+  --accent-soft: rgb(110 79 255 / 0.16);
+  --danger: #f05252;
+  --success: #31c48d;
+  --warning: #f5a524;
+  --focus: #a995ff;
+  --canvas-bg: #000000;
+  --shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #f8f9fa;
+  --surface-3: #eceef1;
+  --border: #e2e5e9;
+  --border-strong: #cdd2d8;
+  --text: #121417;
+  --text-muted: #565e69;
+  --text-subtle: #868e99;
+  --accent: #6e4fff;
+  --accent-hover: #5c3cf2;
+  --accent-text: #5232e6;
+  --accent-fg: #ffffff;
+  --accent-soft: rgb(110 79 255 / 0.1);
+  --danger: #d92d2d;
+  --success: #12875c;
+  --warning: #b86e00;
+  --focus: #6e4fff;
+  --canvas-bg: #1a1c1f;
+  --shadow: 0 8px 24px rgb(16 24 40 / 0.12);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-subtle: var(--text-subtle);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-text: var(--accent-text);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-focus: var(--focus);
+  --color-canvas: var(--canvas-bg);
+  --shadow-panel: var(--shadow);
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  --radius-panel: 10px;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    overflow: hidden;
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--accent-soft);
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
+}

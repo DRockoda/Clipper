@@ -1,0 +1,16 @@
+{
+  "name": "@clipper/playback",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Demux/decode (Mediabunny + WebCodecs), frame streams and playback clock. Browser only.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "mediabunny": "^1.66.5"
+  }
+}

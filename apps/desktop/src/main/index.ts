@@ -1,0 +1,53 @@
+import { app, type BrowserWindow, nativeTheme } from 'electron';
+import { join } from 'node:path';
+import { parseBenchArgs } from './bench';
+import { captureRequest, runCapture } from './dev-capture';
+import { registerIpc } from './ipc';
+import { log, setupLogging } from './logging';
+import { registerMediaProtocol, registerMediaScheme } from './media-protocol';
+import { MediaRegistry } from './media-registry';
+import { ffmpegAvailable, localDataDir } from './paths';
+import { initUpdater } from './updater';
+import { createMainWindow, syncTitleBar } from './window';
+
+setupLogging();
+registerMediaScheme();
+
+const bench = parseBenchArgs(process.argv);
+if (bench?.gpu === 'low') app.commandLine.appendSwitch('force_low_power_gpu');
+if (bench?.gpu === 'high') app.commandLine.appendSwitch('force_high_performance_gpu');
+
+app.setAppUserModelId('com.theclipper.app');
+// Browser cache/session data is machine-local, not roaming.
+app.setPath('sessionData', join(localDataDir(), 'session'));
+
+const registry = new MediaRegistry();
+let mainWindow: BrowserWindow | null = null;
+
+if (!bench && !process.env['CLIPPER_CAPTURE'] && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+
+  app.whenReady().then(() => {
+    log.info(`The Clipper ${app.getVersion()} starting (packaged: ${app.isPackaged}, ffmpeg: ${ffmpegAvailable()})`);
+    registerMediaProtocol(registry);
+    registerIpc({ getWindow: () => mainWindow, registry, bench });
+    mainWindow = createMainWindow({ bench: !!bench });
+    mainWindow.on('closed', () => {
+      mainWindow = null;
+    });
+    nativeTheme.on('updated', () => {
+      if (mainWindow) syncTitleBar(mainWindow);
+    });
+    if (!bench) initUpdater(mainWindow);
+    const capture = captureRequest();
+    if (capture) void runCapture(mainWindow, registry, capture);
+  });
+
+  app.on('window-all-closed', () => app.quit());
+}
