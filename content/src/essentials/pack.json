@@ -1,0 +1,158 @@
+{
+  "format": 1,
+  "id": "essentials",
+  "name": "Essentials",
+  "version": 1,
+  "minAppVersion": "0.3.0",
+  "description": "Safe zones for TikTok, Reels and Shorts, starter effect presets, three colour looks and extra text styles.",
+  "safeZones": [
+    {
+      "id": "tiktok",
+      "name": "TikTok",
+      "aspect": "vertical",
+      "area": { "top": 0.08, "bottom": 0.2, "left": 0.05, "right": 0.15 },
+      "regions": [
+        { "label": "Following / For You", "x": 0, "y": 0, "w": 1, "h": 0.08 },
+        { "label": "Like, comment, save, share", "x": 0.85, "y": 0.42, "w": 0.15, "h": 0.4 },
+        { "label": "Name, caption, sound", "x": 0, "y": 0.8, "w": 0.82, "h": 0.13 },
+        { "label": "", "x": 0, "y": 0.93, "w": 1, "h": 0.07 }
+      ]
+    },
+    {
+      "id": "reels",
+      "name": "Instagram Reels",
+      "aspect": "vertical",
+      "area": { "top": 0.1, "bottom": 0.22, "left": 0.05, "right": 0.14 },
+      "regions": [
+        { "label": "Reels, camera", "x": 0, "y": 0, "w": 1, "h": 0.07 },
+        { "label": "Like, comment, share", "x": 0.86, "y": 0.55, "w": 0.14, "h": 0.33 },
+        { "label": "Name, caption, audio", "x": 0, "y": 0.78, "w": 0.84, "h": 0.14 },
+        { "label": "", "x": 0, "y": 0.92, "w": 1, "h": 0.08 }
+      ]
+    },
+    {
+      "id": "shorts",
+      "name": "YouTube Shorts",
+      "aspect": "vertical",
+      "area": { "top": 0.07, "bottom": 0.22, "left": 0.05, "right": 0.15 },
+      "regions": [
+        { "label": "Search, camera", "x": 0, "y": 0, "w": 1, "h": 0.06 },
+        { "label": "Like, dislike, comment, share, remix", "x": 0.85, "y": 0.45, "w": 0.15, "h": 0.42 },
+        { "label": "Title, channel, subscribe", "x": 0, "y": 0.78, "w": 0.83, "h": 0.12 },
+        { "label": "", "x": 0, "y": 0.9, "w": 1, "h": 0.1 }
+      ]
+    }
+  ],
+  "effectPresets": [
+    {
+      "id": "starter-cinematic",
+      "name": "Cinematic",
+      "effects": [
+        { "type": "filter", "enabled": true, "params": { "preset": "cinematic", "intensity": 0.85 } },
+        { "type": "vignette", "enabled": true, "params": { "amount": 0.35, "size": 0.55, "softness": 0.6, "color": "#000000" } },
+        { "type": "grain", "enabled": true, "params": { "amount": 0.12, "size": 1.5 } }
+      ]
+    },
+    {
+      "id": "starter-golden",
+      "name": "Golden hour glow",
+      "effects": [
+        { "type": "filter", "enabled": true, "params": { "preset": "golden-hour", "intensity": 1 } },
+        { "type": "vignette", "enabled": true, "params": { "amount": 0.2, "size": 0.6, "softness": 0.7, "color": "#2a1400" } }
+      ]
+    },
+    {
+      "id": "starter-moody",
+      "name": "Moody",
+      "effects": [
+        { "type": "filter", "enabled": true, "params": { "preset": "moody-blue", "intensity": 0.9 } },
+        { "type": "vignette", "enabled": true, "params": { "amount": 0.45, "size": 0.5, "softness": 0.55, "color": "#000000" } }
+      ]
+    },
+    {
+      "id": "starter-vlog",
+      "name": "Punchy vlog",
+      "effects": [
+        { "type": "color", "enabled": true, "params": { "contrast": 0.15, "saturation": 0.2, "temperature": 0.05 } },
+        { "type": "sharpen", "enabled": true, "params": { "amount": 0.4 } }
+      ]
+    },
+    {
+      "id": "starter-retro",
+      "name": "Retro tape",
+      "effects": [
+        { "type": "filter", "enabled": true, "params": { "preset": "matte-film", "intensity": 1 } },
+        { "type": "grain", "enabled": true, "params": { "amount": 0.3, "size": 2 } },
+        { "type": "glitch", "enabled": true, "params": { "split": 4, "blocks": 0.05, "speed": 4 } }
+      ]
+    },
+    {
+      "id": "starter-drama",
+      "name": "B&W drama",
+      "effects": [
+        { "type": "filter", "enabled": true, "params": { "preset": "bw", "intensity": 1 } },
+        { "type": "color", "enabled": true, "params": { "contrast": 0.25 } },
+        { "type": "vignette", "enabled": true, "params": { "amount": 0.5, "size": 0.5, "softness": 0.5, "color": "#000000" } }
+      ]
+    }
+  ],
+  "looks": [
+    { "id": "golden-hour", "name": "Golden hour", "file": "looks/golden-hour.cube" },
+    { "id": "moody-blue", "name": "Moody blue", "file": "looks/moody-blue.cube" },
+    { "id": "matte-film", "name": "Matte film", "file": "looks/matte-film.cube" }
+  ],
+  "textPresets": [
+    {
+      "id": "hook-neon",
+      "name": "Neon hook",
+      "category": "hook",
+      "content": "YOU WON'T BELIEVE THIS",
+      "style": {
+        "font": "Bebas Neue",
+        "weight": 400,
+        "size": 120,
+        "uppercase": true,
+        "color": "#fff3fd",
+        "letterSpacing": 0.04,
+        "strokes": [{ "color": "#ff2bd6", "width": 4 }],
+        "shadow": { "color": "#ff2bd6", "blur": 28, "x": 0, "y": 0 }
+      },
+      "animation": { "in": { "type": "pop", "duration": 350000 } },
+      "placement": "top",
+      "duration": 3000000
+    },
+    {
+      "id": "subtitle-karaoke",
+      "name": "Karaoke subtitle",
+      "category": "subtitle",
+      "content": "and that is why it matters",
+      "style": {
+        "font": "Poppins",
+        "weight": 800,
+        "size": 64,
+        "strokes": [{ "color": "#000000", "width": 8 }],
+        "highlightWords": [4],
+        "highlight": { "color": "#3cff7a", "box": null }
+      },
+      "placement": "bottom",
+      "duration": 2500000
+    },
+    {
+      "id": "callout-sticker",
+      "name": "Sticker",
+      "category": "callout",
+      "content": "NEW!",
+      "style": {
+        "font": "Bangers",
+        "weight": 400,
+        "size": 88,
+        "color": "#111111",
+        "box": { "color": "#ffd400", "opacity": 1, "padding": 22, "radius": 14 }
+      },
+      "animation": { "in": { "type": "pop", "duration": 300000 } },
+      "placement": "upper-third",
+      "rotation": -8,
+      "duration": 2000000
+    }
+  ]
+}

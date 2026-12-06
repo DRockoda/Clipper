@@ -13,6 +13,8 @@ interface PlaybackState {
   contextKey: string | null;
   quality: PlaybackQuality;
   safeZones: boolean;
+  /** Which platform's safe zones the overlay shows (per frame shape, the first one when this doesn't fit). */
+  safeZoneId: string;
 }
 
 export const usePlayback = create<PlaybackState>(() => ({
@@ -22,6 +24,7 @@ export const usePlayback = create<PlaybackState>(() => ({
   contextKey: null,
   quality: readQuality(),
   safeZones: localStorage.getItem('clipper.safeZones') === '1',
+  safeZoneId: localStorage.getItem('clipper.safeZone') ?? 'all-vertical',
 }));
 
 let player: TimelinePlayer | null = null;
@@ -98,6 +101,11 @@ export function setQuality(quality: PlaybackQuality): void {
 export function setSafeZones(on: boolean): void {
   localStorage.setItem('clipper.safeZones', on ? '1' : '0');
   usePlayback.setState({ safeZones: on });
+}
+
+export function setSafeZoneId(id: string): void {
+  localStorage.setItem('clipper.safeZone', id);
+  usePlayback.setState({ safeZoneId: id });
 }
 
 function readQuality(): PlaybackQuality {

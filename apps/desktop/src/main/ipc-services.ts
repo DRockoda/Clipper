@@ -1,0 +1,266 @@
+import { EXPORT_FORMAT_IDS, PLATFORM_PRESETS, ShortSchema } from '@clipper/core';
+import { trimCache, type ContentStore, type ToolManager } from '@clipper/media';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { homedir, release } from 'node:os';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { IPC, type ExportJob, type ExportRequest, type ExportWorkResult, type LinkJob, type ToolsStatus } from '../shared/ipc';
+import type { Settings } from '../shared/settings';
+import { contentCacheDir, createContentStore } from './content';
+import { diagnosticsText } from './diagnostics';
+import { gpuSummary } from './ipc';
+import { log } from './logging';
+import { cacheDir, ffmpegAvailable, repoRoot } from './paths';
+import { folderSize } from './projects';
+import { toolsDir } from './tools-manager';
+import { devDialogs } from './dev-dialogs';
+import { ExportQueue } from './export-queue';
+import { handle } from './ipc-handle';
+import { LinkImporter } from './link-import';
+import type { MediaRegistry } from './media-registry';
+import { SettingsStore } from './settings';
+import { createToolsManager } from './tools-manager';
+import { setUpdateChannel } from './updater';
+import { isTrustedSender } from './window';
+
+interface ServiceDeps {
+  getWindow: () => BrowserWindow | null;
+  registry: MediaRegistry;
+}
+
+export interface Services {
+  settings: SettingsStore;
+  tools: ToolManager;
+  links: LinkImporter;
+  exports: ExportQueue;
+  content: ContentStore;
+}
+
+/** Where link downloads go unless the user picked a folder. */
+export function defaultDownloadsFolder(): string {
+  return join(app.getPath('videos'), 'The Clipper');
+}
+
+/** Where exports go unless the user picked a folder. */
+export function defaultExportFolder(): string {
+  return join(app.getPath('videos'), 'The Clipper', 'Exports');
+}
+
+const mediaUrl = z.string().max(500).startsWith('clipper-media://');
+const ExportMediaRefSchema = z.object({
+  kind: z.enum(['video', 'audio', 'image']),
+  videoUrl: mediaUrl.nullable(),
+  audioUrl: mediaUrl.nullable(),
+  durationMicros: z.number().nonnegative().nullable(),
+  peaks: z.object({ url: mediaUrl, perSecond: z.number().positive() }).nullable(),
+  denoised: z.object({ light: mediaUrl.optional(), strong: mediaUrl.optional() }),
+});
+const ExportOptionsSchema = z.object({
+  preset: z.enum(PLATFORM_PRESETS.map((p) => p.id) as [string, ...string[]]),
+  format: z.enum(EXPORT_FORMAT_IDS as [string, ...string[]]),
+  resolution: z.enum(['360', '480', '720', '1080', '1440', '2160', 'custom']),
+  customWidth: z.number().int().min(16).max(7680),
+  fps: z.enum(['match', '10', '12', '15', '20', '24', '25', '30', '50', '60']),
+  quality: z.number().int().min(0).max(4),
+  targetSizeMb: z.number().min(1).max(100_000).nullable(),
+  normalizeLoudness: z.boolean(),
+  cover: z.enum(['none', 'start', 'middle', 'playhead']),
+  hardware: z.boolean(),
+});
+const ExportRequestSchema = z.object({
+  short: ShortSchema,
+  media: z.record(z.string().min(1).max(100), ExportMediaRefSchema),
+  projectName: z.string().max(300),
+  index: z.number().int().min(1).max(9999),
+  options: ExportOptionsSchema,
+  coverMicros: z.number().nonnegative().nullable(),
+});
+
+/** Settings, the yt-dlp/Deno tools manager, link import and the export queue. */
+export function registerServices({ getWindow, registry }: ServiceDeps): Services {
+  const send = (channel: string, payload: unknown): void => {
+    const win = getWindow();
+    if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+  };
+
+  const settings = new SettingsStore();
+  // Nothing uses the cache yet: trim it to the limit, oldest media first, and drop leftover scratch files.
+  void trimCache(cacheDir(), settings.get().cacheLimitGb * 1024 ** 3, { keep: ['link-jobs'], scratch: ['export-tmp', 'link-probe'] })
+    .then((r) => {
+      if (r.removed.length) log.info(`cache: trimmed ${r.removed.length} entries, ${(r.freedBytes / 1024 ** 2).toFixed(0)} MB freed`);
+    })
+    .catch((err: unknown) => log.warn('cache: trim failed', err));
+  settings.onChange((s, changed) => {
+    send(IPC.settingsEvent, s);
+    if (changed.includes('updateChannel')) setUpdateChannel(s.updateChannel);
+  });
+  setUpdateChannel(settings.get().updateChannel);
+
+  const tools = createToolsManager(
+    (status: ToolsStatus) => send(IPC.toolsEvent, status),
+    () => settings.get().toolsAutoUpdate,
+  );
+  tools.startSchedule();
+
+  // Content packs go to every window: the editor and the hidden export window draw the same looks.
+  const content = createContentStore(
+    (snapshot) => {
+      for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(IPC.contentEvent, snapshot);
+    },
+    () => settings.get().contentAutoUpdate,
+  );
+  content.startSchedule();
+
+  const downloadsFolder = (): string => settings.get().downloadsFolder ?? defaultDownloadsFolder();
+  const links = new LinkImporter({
+    registry,
+    tools: () => tools.paths(),
+    downloadsFolder,
+    emit: (jobs: LinkJob[]) => send(IPC.linksEvent, jobs),
+  });
+
+  const exportFolder = (): string => settings.get().exportFolder ?? defaultExportFolder();
+  const exports = new ExportQueue({
+    registry,
+    folder: exportFolder,
+    pattern: () => settings.get().exportPattern,
+    emit: (jobs: ExportJob[]) => send(IPC.exportsEvent, jobs),
+  });
+
+  // ---------------------------------------------------------------- settings
+  handle(IPC.settingsGet, () => settings.get());
+  handle(IPC.settingsUpdate, (_e, patch: unknown) => {
+    // Folders are only set through the folder dialog.
+    const p = z.record(z.string(), z.unknown()).parse(patch);
+    if ('downloadsFolder' in p && p['downloadsFolder'] !== null) throw new Error('Pick folders with the folder dialog');
+    if ('exportFolder' in p && p['exportFolder'] !== null) throw new Error('Pick folders with the folder dialog');
+    return settings.update(p);
+  });
+  handle(IPC.pickFolder, async (_e, kind: unknown): Promise<string | null> => {
+    const which = z.enum(['downloads', 'export']).parse(kind);
+    const current = which === 'downloads' ? downloadsFolder() : exportFolder();
+    const picked = await pickFolder(getWindow(), which === 'downloads' ? 'Folder for downloaded videos' : 'Folder for exports', current);
+    if (!picked) return null;
+    await mkdir(picked, { recursive: true });
+    const patch: Partial<Settings> = which === 'downloads' ? { downloadsFolder: picked } : { exportFolder: picked };
+    await settings.update(patch);
+    return picked;
+  });
+
+  // ---------------------------------------------------------------- settings screen
+  handle(IPC.appOpenFolder, async (_e, which: unknown) => {
+    const folder = z.enum(['cache', 'tools', 'content', 'licences', 'downloads', 'exports']).parse(which);
+    const path = {
+      cache: cacheDir,
+      tools: toolsDir,
+      content: contentCacheDir,
+      // Font licences ship in resources/licenses; FFmpeg's sits next to ffmpeg.exe.
+      licences: () => (app.isPackaged ? join(process.resourcesPath, 'licenses') : join(repoRoot(), 'resources', 'fonts')),
+      downloads: downloadsFolder,
+      exports: exportFolder,
+    }[folder]();
+    await mkdir(path, { recursive: true }).catch(() => undefined);
+    const error = await shell.openPath(path);
+    if (error) throw new Error(error);
+  });
+  handle(IPC.appDiagnostics, async () =>
+    diagnosticsText({
+      app: {
+        version: app.getVersion(),
+        packaged: app.isPackaged,
+        electron: process.versions.electron,
+        chrome: process.versions.chrome,
+        os: `Windows ${release()}`,
+        arch: process.arch,
+      },
+      gpu: await gpuSummary(),
+      ffmpegFound: ffmpegAvailable(),
+      encoders: await exports.testedEncoders(),
+      settings: settings.get(),
+      tools: await tools.getStatus(),
+      content: await content.getSnapshot(),
+      cacheBytes: await folderSize(cacheDir()),
+      exports: exports.list(),
+      home: homedir(),
+    }),
+  );
+
+  // ---------------------------------------------------------------- content packs
+  handle(IPC.contentGet, () => content.getSnapshot());
+  handle(IPC.contentCheck, async () => {
+    await content.check();
+    return content.getSnapshot();
+  });
+
+  // ---------------------------------------------------------------- tools
+  handle(IPC.toolsStatus, () => tools.getStatus());
+  handle(IPC.toolsEnsure, async () => {
+    await tools.ensure();
+    return tools.getStatus();
+  });
+  handle(IPC.toolsUpdate, async () => {
+    await tools.update();
+    return tools.getStatus();
+  });
+
+  // ---------------------------------------------------------------- links
+  handle(IPC.linksProbe, (_e, url: unknown) => links.probe(z.string().min(8).max(2000).parse(url)));
+  handle(IPC.linksEnqueue, (_e, url: unknown, quality: unknown, section: unknown) =>
+    links.enqueue(
+      z.string().min(8).max(2000).parse(url),
+      z.enum(['best', '1080', '720', 'audio']).parse(quality),
+      z.object({ start: z.number().nonnegative().finite(), end: z.number().positive().finite() }).nullable().parse(section),
+    ),
+  );
+  handle(IPC.linksList, () => links.list());
+  handle(IPC.linksControl, (_e, id: unknown, action: unknown) =>
+    links.control(z.string().min(1).max(100).parse(id), z.enum(['pause', 'resume', 'cancel', 'retry', 'remove']).parse(action)),
+  );
+
+  // ---------------------------------------------------------------- exports
+  handle(IPC.exportsEnqueue, (_e, requests: unknown) =>
+    exports.enqueue(z.array(ExportRequestSchema).min(1).max(100).parse(requests) as ExportRequest[]),
+  );
+  handle(IPC.exportsList, () => exports.list());
+  handle(IPC.exportsControl, (_e, id: unknown, action: unknown) =>
+    exports.control(z.string().min(1).max(100).parse(id), z.enum(['cancel', 'remove']).parse(action)),
+  );
+
+  // Messages from the hidden export window only.
+  const fromWorker = <A extends unknown[]>(channel: string, fn: (...args: A) => void): void => {
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!isTrustedSender(event.senderFrame?.url) || !exports.isWorker(event.sender)) throw new Error('Untrusted sender');
+      fn(...(args as A));
+    });
+  };
+  const jobId = z.string().min(1).max(100);
+  const buffer = z.instanceof(ArrayBuffer).nullable();
+  fromWorker(IPC.exportWorkerReady, () => exports.workerReadyNow());
+  fromWorker(IPC.exportWorkerProgress, (id: unknown, p: unknown) =>
+    exports.workerProgress(
+      jobId.parse(id),
+      z.object({ phase: z.enum(['audio', 'video', 'finishing']), fraction: z.number().min(0).max(1) }).parse(p),
+    ),
+  );
+  fromWorker(IPC.exportWorkerDone, (id: unknown, result: unknown) =>
+    exports.workerDone(
+      jobId.parse(id),
+      z
+        .object({ video: buffer, audioWav: buffer, cover: buffer, hardwareEncoder: z.boolean(), timing: z.string().max(500).nullable() })
+        .parse(result) as ExportWorkResult,
+    ),
+  );
+  fromWorker(IPC.exportWorkerFail, (id: unknown, message: unknown) =>
+    exports.workerFail(jobId.parse(id), z.string().max(4000).parse(message)),
+  );
+
+  return { settings, tools, links, exports, content };
+}
+
+async function pickFolder(win: BrowserWindow | null, title: string, defaultPath: string): Promise<string | null> {
+  if (devDialogs.folder) return devDialogs.folder;
+  const options: Electron.OpenDialogOptions = { title, defaultPath, properties: ['openDirectory', 'createDirectory'] };
+  const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+  return r.canceled ? null : (r.filePaths[0] ?? null);
+}

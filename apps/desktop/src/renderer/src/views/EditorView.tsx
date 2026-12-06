@@ -1,12 +1,11 @@
-import { Panel } from '@clipper/ui';
 import { Upload } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Notices, UnsavedPrompt } from '../editor/Dialogs';
 import { ExportDialog } from '../editor/ExportDialog';
-import { Inspector } from '../editor/Inspector';
-import { LibraryPanel } from '../editor/LibraryPanel';
+import { ExportQueue } from '../editor/ExportQueue';
+import { LinkImportDialog } from '../editor/LinkImportDialog';
 import { PreviewPanel } from '../editor/PreviewPanel';
-import { ShortsPanel } from '../editor/ShortsPanel';
+import { SidePanel } from '../editor/SidePanel';
 import { handleShortcut, registerExportShortcut } from '../editor/shortcuts';
 import { Timeline } from '../editor/timeline/Timeline';
 import { importFiles, newProject, notify, useEditor } from '../state/editor';
@@ -16,8 +15,10 @@ import { WelcomeView } from './WelcomeView';
 const TIMELINE_KEY = 'clipper.timelineHeight';
 const MIN_TIMELINE = 160;
 const MIN_TOP = 260;
+/** The right-hand tabbed panel (media, shorts, text, effects, transitions, inspector). */
+const SIDE_WIDTH = 400;
 
-/** The editor: welcome screen without a project, else library | preview | inspector over the timeline. */
+/** The editor: welcome screen without a project, else the preview over the timeline on the left and one tabbed panel on the right. */
 export function EditorView() {
   const hasDoc = useEditor((s) => s.doc !== null);
   const dialog = useApp((s) => s.dialog);
@@ -40,7 +41,9 @@ export function EditorView() {
     <>
       {hasDoc ? <Workspace /> : <WelcomeView />}
       {dialog === 'export' && hasDoc && <ExportDialog onClose={() => openDialog(null)} />}
+      {dialog === 'link' && hasDoc && <LinkImportDialog onClose={() => openDialog(null)} />}
       <UnsavedPrompt />
+      <ExportQueue />
       <Notices />
       {dropping && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/40">
@@ -55,7 +58,7 @@ export function EditorView() {
 
 function Workspace() {
   const container = useRef<HTMLDivElement>(null);
-  const [timelineHeight, setTimelineHeight] = useState(() => Number(localStorage.getItem(TIMELINE_KEY)) || 300);
+  const [timelineHeight, setTimelineHeight] = useState(() => Number(localStorage.getItem(TIMELINE_KEY)) || 340);
 
   const startResize = (e: ReactPointerEvent<HTMLDivElement>): void => {
     const box = container.current?.getBoundingClientRect();
@@ -82,25 +85,25 @@ function Workspace() {
     <div ref={container} className="relative h-full">
       <div
         className="grid h-full gap-px bg-border"
-        style={{ gridTemplateColumns: '272px minmax(0,1fr) 300px', gridTemplateRows: `minmax(0,1fr) ${timelineHeight}px` }}
+        style={{ gridTemplateColumns: `minmax(0,1fr) ${SIDE_WIDTH}px`, gridTemplateRows: `minmax(0,1fr) ${timelineHeight}px` }}
       >
-        <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_minmax(0,232px)] gap-px">
-          <LibraryPanel />
-          <Panel title="Shorts">
-            <ShortsPanel />
-          </Panel>
+        <div className="col-start-1 row-start-1 grid min-h-0 min-w-0">
+          <PreviewPanel />
         </div>
-        <PreviewPanel />
-        <Inspector />
-        <Timeline />
+        <div className="col-start-1 row-start-2 grid min-h-0 min-w-0">
+          <Timeline />
+        </div>
+        <div className="col-start-2 row-span-2 row-start-1 grid min-h-0 min-w-0">
+          <SidePanel />
+        </div>
       </div>
       <div
         role="separator"
         aria-orientation="horizontal"
         aria-label="Resize timeline"
         onPointerDown={startResize}
-        className="absolute inset-x-0 z-10 h-1.5 cursor-row-resize hover:bg-accent/40"
-        style={{ bottom: timelineHeight - 3 }}
+        className="absolute left-0 z-10 h-1.5 cursor-row-resize hover:bg-accent/40"
+        style={{ bottom: timelineHeight - 3, right: SIDE_WIDTH }}
       />
     </div>
   );

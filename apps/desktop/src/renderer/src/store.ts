@@ -1,9 +1,12 @@
 import { create } from 'zustand';
 import type { ThemeSource, UpdaterStatus } from '../../shared/ipc';
 import { initEditor } from './state/editor';
+import { initContent } from './state/content';
+import { initExports } from './state/exports';
+import { initServices } from './state/services';
 
 export type View = 'editor' | 'lab';
-export type AppDialog = 'export' | null;
+export type AppDialog = 'export' | 'link' | 'settings' | 'shortcuts' | null;
 
 interface AppState {
   theme: ThemeSource;
@@ -67,5 +70,8 @@ export function initStore(): void {
   });
   window.clipper.updater.onStatus((updater) => useApp.setState({ updater }));
   void window.clipper.updater.getStatus().then((updater) => useApp.setState({ updater }));
+  initServices();
+  void initContent();
+  initExports();
   initEditor();
 }

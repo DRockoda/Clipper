@@ -14,3 +14,5 @@ export * from './audio';
 export * from './text-animate';
 export * from './registry';
 export * from './text-presets';
+export * from './export';
+export * from './content';

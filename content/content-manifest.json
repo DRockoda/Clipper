@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "packs": [
+    {
+      "id": "essentials",
+      "name": "Essentials",
+      "version": 1,
+      "minAppVersion": "0.3.0",
+      "size": 328798,
+      "sha256": "59935ae7c4a26b7b9ace0e338d57cfc2ce0c4c1343f1a3636937825fa9104522",
+      "url": "packs/essentials.json"
+    }
+  ]
+}

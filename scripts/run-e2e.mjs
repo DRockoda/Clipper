@@ -11,10 +11,16 @@
  * - golden frames: every effect, transition and text style matches its reference in tests/golden
  *   (missing references are created; check them by eye in bench-results/e2e/golden-review).
  *
- * Usage: node scripts/run-e2e.mjs [--skip-build] [--skip-sync] [--golden-only] [--update-golden]
+ * - link import (opt-in, uses the network): --link[=<url>] pastes a YouTube link (default: Big Buck
+ *   Bunny, CC BY), downloads a 20-second section at 720p and checks it lands in the project;
+ *   --link-only runs just that.
+ *
+ * Usage: node scripts/run-e2e.mjs [--skip-build] [--skip-sync] [--golden-only] [--update-golden] [--link[=<url>]] [--link-only]
  * Screenshots and the report go to bench-results/e2e/.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -26,7 +32,10 @@ const electronPath = require('electron');
 const outDir = join(root, 'bench-results', 'e2e');
 const fixtures = join(root, 'fixtures');
 const goldenOnly = process.argv.includes('--golden-only');
-const skipSync = goldenOnly || process.argv.includes('--skip-sync');
+const linkOnly = process.argv.includes('--link-only');
+const linkArg = process.argv.find((a) => a === '--link' || a.startsWith('--link='));
+const link = linkArg || linkOnly ? linkArg?.split('=').slice(1).join('=') || 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' : null;
+const skipSync = goldenOnly || linkOnly || process.argv.includes('--skip-sync');
 
 /** Thresholds. */
 const MAX_GOLDEN_DIFF = 6; // mean absolute difference, 0..255, at 64 px wide
@@ -37,7 +46,7 @@ const MAX_CUT_GAP_MS = 4; // the 3 ms edge fades meet at a cut: a brief dip, nev
 
 const media = ['bench_a.mp4', 'rotated_phone.mp4', 'tone.mp3'].map((f) => join(fixtures, f));
 const sync = join(fixtures, 'podcast_1h_sync.mp4');
-const missing = goldenOnly ? [] : [...media, ...(skipSync ? [] : [sync])].filter((f) => !existsSync(f));
+const missing = goldenOnly || linkOnly ? [] : [...media, ...(skipSync ? [] : [sync])].filter((f) => !existsSync(f));
 if (missing.length) {
   console.error(`Missing fixtures: ${missing.map((f) => f.split(/[\\/]/).pop()).join(', ')}. Run \`npm run fixtures\` first.`);
   process.exit(1);
@@ -57,8 +66,66 @@ const env = {
 };
 if (process.argv.includes('--update-golden')) env.CLIPPER_GOLDEN_UPDATE = '1';
 if (goldenOnly) env.CLIPPER_CAPTURE_ONLY = 'golden';
+if (linkOnly) env.CLIPPER_CAPTURE_ONLY = 'link';
+if (link) env.CLIPPER_CAPTURE_LINK = link;
+else delete env.CLIPPER_CAPTURE_LINK;
 if (!skipSync) env.CLIPPER_CAPTURE_SYNC = sync;
 else delete env.CLIPPER_CAPTURE_SYNC;
+
+/**
+ * A stand-in for the hosted content manifest: one good pack, one whose checksum doesn't match and
+ * one on another server. The app should install only the first.
+ */
+function startContentServer() {
+  const cube = ['LUT_3D_SIZE 2', '1 1 1', '0 1 1', '1 0 1', '0 0 1', '1 1 0', '0 1 0', '1 0 0', '0 0 0'].join('\n');
+  const pack = (id, extra) => JSON.stringify({ format: 1, id, name: id, version: 2, minAppVersion: '0.0.1', ...extra });
+  const good = pack('e2e-pack', {
+    looks: [{ id: 'e2e-look', name: 'E2E invert', cube }],
+    textPresets: [
+      { id: 'e2e-title', name: 'E2E title', category: 'hook', content: 'E2E', style: {}, placement: 'center', duration: 1_000_000 },
+    ],
+  });
+  const bad = pack('e2e-bad', {});
+  const entry = (id, body, url, sha = createHash('sha256').update(body).digest('hex')) => ({
+    id,
+    name: id,
+    version: 2,
+    minAppVersion: '0.0.1',
+    size: Buffer.byteLength(body),
+    sha256: sha,
+    url,
+  });
+  const files = new Map([
+    ['/packs/e2e-pack.json', good],
+    ['/packs/e2e-bad.json', bad],
+  ]);
+  files.set(
+    '/content-manifest.json',
+    JSON.stringify({
+      format: 1,
+      packs: [
+        entry('e2e-pack', good, 'packs/e2e-pack.json'),
+        entry('e2e-bad', bad, 'packs/e2e-bad.json', '0'.repeat(64)),
+        entry('e2e-offsite', good, 'http://localhost:9/packs/e2e-pack.json'),
+      ],
+    }),
+  );
+  const requests = [];
+  const server = createServer((req, res) => {
+    requests.push({ url: req.url, ua: req.headers['user-agent'] ?? '' });
+    const body = files.get(req.url ?? '');
+    res.writeHead(body ? 200 : 404, { 'Content-Type': 'application/json' });
+    res.end(body ?? '');
+  });
+  return new Promise((resolve) =>
+    server.listen(0, '127.0.0.1', () =>
+      resolve({ server, requests, url: `http://127.0.0.1:${server.address().port}/content-manifest.json` }),
+    ),
+  );
+}
+const content = goldenOnly || linkOnly ? null : await startContentServer();
+if (content) env.CLIPPER_CONTENT_MANIFEST = content.url;
+else delete env.CLIPPER_CONTENT_MANIFEST;
 
 const code = await new Promise((resolve) => {
   const child = spawn(electronPath, [join(root, 'apps/desktop')], { cwd: root, env, stdio: ['ignore', 'inherit', 'inherit'] });
@@ -69,6 +136,7 @@ const code = await new Promise((resolve) => {
   });
 });
 
+content?.server.close();
 const reportPath = join(outDir, 'capture-report.json');
 if (!existsSync(reportPath)) {
   console.error(`No report (electron exited with ${code}).`);
@@ -83,6 +151,39 @@ const check = (ok, text) => {
 };
 
 check(report.ok, `capture run finished${report.error ? `: ${report.error}` : ''}`);
+
+if (link) {
+  const l = report.link;
+  if (l) {
+    const sectionLen = l.section ? l.section.end - l.section.start : null;
+    check(
+      l.site === 'youtube' || l.site === 'twitch' || l.site === 'kick',
+      `link import: "${l.name}" from ${l.site}, looked up in ${(l.lookupMs / 1000).toFixed(1)} s`,
+    );
+    check(
+      sectionLen === 20 && l.downloadLabel.includes('0:20'),
+      `link import: section ${JSON.stringify(l.section)} (button "${l.downloadLabel}")`,
+    );
+    check(
+      Math.abs(l.durationSec - 20) <= 3,
+      `link import: downloaded ${l.durationSec.toFixed(2)} s in ${(l.downloadMs / 1000).toFixed(1)} s (want 20 ± 3)`,
+    );
+    check(l.height > 0 && l.height <= 720, `link import: ${l.width}×${l.height} (720p or less)`);
+    check(l.leftInList === 0, `link import: finished download left the downloads list (${l.leftInList} left)`);
+    lines.push(`INFO  link import: ${l.chapters} chapter(s), ${l.heatmap} heatmap point(s) kept; saved to ${l.path}`);
+    const batch = l.batch ?? [];
+    check(
+      l.fromLink >= 2 &&
+        batch.length >= 2 &&
+        batch.every((f) => f.streams.some((x) => x.startsWith('video')) && f.streams.some((x) => x.startsWith('audio'))),
+      `link import: ${l.fromLink} shorts cut from the section and batch-exported (${batch.map((f) => `${f.short} ${f.durationSec?.toFixed(2)} s`).join(', ')})`,
+    );
+  } else check(false, 'link import: not run');
+}
+if (linkOnly) {
+  console.log(`\n${lines.join('\n')}\n\nScreenshots and report: ${outDir}`);
+  process.exit(failures.length ? 1 : 0);
+}
 const g = report.goldenFrames;
 if (g) {
   const failedNames = g.failed.map((f) => `${f.name} (${f.diff})`).join(', ');
@@ -175,6 +276,113 @@ for (const e of report.exports ?? []) {
     );
   }
 }
+
+// Batch export through the dialog: every short, H.264 + AAC each.
+if (report.batch) {
+  const b = report.batch;
+  const ok = b.files.every((f) => f.streams.some((s) => s.startsWith('video:h264')) && f.streams.some((s) => s.startsWith('audio:aac')));
+  check(
+    b.count >= 2 && b.files.length === b.count && ok,
+    `batch export: ${b.count} shorts in one go (${b.files.map((f) => f.file.split(/[\\/]/).pop()).join(', ')})`,
+  );
+} else check(false, 'batch export: not run');
+
+// Every format from the 6-second first short.
+const FORMAT_WANT = {
+  'mp4-h265': { video: 'hevc', audio: 'aac' },
+  'mov-h264': { video: 'h264', audio: 'aac' },
+  'webm-vp9': { video: 'vp9', audio: 'opus' },
+  'webm-av1': { video: 'av1', audio: 'opus', width: 720 },
+  gif: { video: 'gif', audio: null },
+  mp3: { video: null, audio: 'mp3' },
+  wav: { video: null, audio: 'pcm_s16le' },
+  m4a: { video: null, audio: 'aac' },
+  'mp4-h264': { video: 'h264', audio: 'aac', maxBytes: 1024 * 1024 },
+};
+if (report.formats) {
+  for (const r of report.formats.results) {
+    const want = FORMAT_WANT[r.format];
+    const video = r.streams.find((s) => s.startsWith('video:'));
+    const audio = r.streams.find((s) => s.startsWith('audio:'));
+    const codecOk =
+      (want.video ? video?.startsWith(`video:${want.video}`) : !video) && (want.audio ? audio?.startsWith(`audio:${want.audio}`) : !audio);
+    const widthOk = !want.width || video?.includes(` ${want.width}x`);
+    const durOk = Math.abs((r.durationSec ?? 0) - 6) <= 0.15;
+    const sizeOk = !want.maxBytes || r.sizeBytes <= want.maxBytes;
+    const coverOk = r.format !== 'mp4-h265' || (r.cover && r.cover.width === 1080 && r.cover.height === 1920);
+    const mb = (r.sizeBytes / 1024 / 1024).toFixed(2);
+    check(
+      codecOk && widthOk && durOk && sizeOk && coverOk,
+      `format ${r.format}${want.maxBytes ? ' (under 1 MB)' : ''}: ${r.streams.join(', ')} · ${r.durationSec?.toFixed(2)} s · ${mb} MB · ${r.encoder} · ${(r.elapsedMs / 1000).toFixed(1)} s${r.cover ? ` · cover ${r.cover.width}x${r.cover.height}` : ''}${r.note ? ` · ${r.note}` : ''}`,
+    );
+  }
+  check(
+    report.formats.results.length === Object.keys(FORMAT_WANT).length,
+    `formats: ${report.formats.results.length} exported in ${(report.formats.totalMs / 1000).toFixed(1)} s`,
+  );
+} else check(false, 'formats: not run');
+
+if (content) {
+  const c = report.content;
+  if (c) {
+    const maxDiff = (a, b) => (a && b ? Math.max(...a.map((v, i) => Math.abs(v - b[i]))) : Infinity);
+    check(
+      c.packs.includes('essentials@1:built-in') && c.problems.length === 0,
+      `content: built-in packs ${c.packs.join(', ')}${c.problems.length ? `; problems: ${c.problems.join('; ')}` : ''}`,
+    );
+    check(
+      ['golden-hour', 'moody-blue', 'matte-film'].every((l) => c.looks.includes(l) && c.filterOptions.includes(l)) &&
+        c.starters.length >= 6 &&
+        c.textPresets.includes('hook-neon') &&
+        ['all-vertical', 'tiktok', 'reels', 'shorts'].every((z) => c.zones.includes(z)),
+      `content: ${c.looks.length} looks in the Filter effect, ${c.starters.length} starter presets, ${c.textPresets.length} text presets, zones ${c.zones.join(', ')}`,
+    );
+    check(c.zoneShown === 'tiktok', `content: preview shows the ${c.zoneShown} safe zones`);
+    check(
+      maxDiff(c.still, c.plain) >= 6 && maxDiff(c.cover, c.still) <= 4,
+      `content: Golden hour look changes the frame by ${maxDiff(c.still, c.plain).toFixed(1)}/255; export window matches the preview within ${maxDiff(c.cover, c.still).toFixed(1)}/255 (preview ${c.still}, export cover ${c.cover})`,
+    );
+    const d = c.download;
+    check(
+      !!d && d.packs.includes('e2e-pack@2:downloaded') && d.look && d.text && d.filter,
+      `content: test pack downloaded and in use (${d ? d.packs.join(', ') : 'no result'})`,
+    );
+    check(
+      !!d &&
+        d.state === 'error' &&
+        /e2e-bad/.test(d.message ?? '') &&
+        /e2e-offsite/.test(d.message ?? '') &&
+        !d.packs.some((p) => /bad|offsite/.test(p)),
+      `content: tampered and off-site packs refused ("${d?.message}")`,
+    );
+    check(
+      content.requests.length > 0 &&
+        content.requests.every((r) => /^TheClipper\/\d/.test(r.ua)) &&
+        !content.requests.some((r) => r.url.includes('localhost')),
+      `content: ${content.requests.length} request(s) to the test server, User-Agent "${content.requests[0]?.ua}"`,
+    );
+  } else check(false, 'content: not run');
+}
+
+if (!goldenOnly) {
+  const s = report.settings;
+  if (s) {
+    check(
+      s.sections?.join(',') === 'General,Performance,Link tools,Updates,Shortcuts,About' && !!s.cacheText && s.tools >= 2,
+      `settings: opened with Ctrl+, (${s.sections?.join(', ')}); cache "${s.cacheText}"; ${s.tools} tool rows`,
+    );
+    check(
+      linkOnly || /Essentials v\d/.test(s.updatesText ?? ''),
+      `settings: content packs listed under Updates${linkOnly ? ' (not checked in a link-only run)' : ''}`,
+    );
+    check(
+      s.diagnostics?.lines >= 8 && /^The Clipper \d/.test(s.diagnostics.first) && !s.diagnostics.leaksHome,
+      `settings: diagnostics ${s.diagnostics?.lines} lines, no home folder or user name ("${s.diagnostics?.first}")`,
+    );
+    check(s.shortcutGroups >= 6 && s.closed, `shortcut sheet: opened with ?, ${s.shortcutGroups} groups, closed with Esc`);
+  } else check(false, 'settings: not run');
+}
+
 if (!skipSync) {
   check((report.exports ?? []).filter((e) => e.sync).length === 3, 'three shorts cut from the 1-hour file and exported');
   for (const [which, s] of Object.entries(report.previewSync ?? {})) {

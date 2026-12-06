@@ -32,7 +32,7 @@ export function createMainWindow(options: { bench?: boolean } = {}): BrowserWind
       webSecurity: true,
       spellcheck: false,
       // Benchmarks must not be throttled if the window loses focus.
-      backgroundThrottling: !options.bench,
+      backgroundThrottling: !options.bench && !process.env['CLIPPER_CAPTURE'],
     },
   });
 

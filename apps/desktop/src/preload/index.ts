@@ -1,5 +1,17 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
-import { IPC, type ClipperApi, type DerivedEvent, type IngestEvent, type UpdaterStatus } from '../shared/ipc';
+import {
+  IPC,
+  type ClipperApi,
+  type ContentState,
+  type DerivedEvent,
+  type ExportJob,
+  type ExportWork,
+  type IngestEvent,
+  type LinkJob,
+  type ToolsStatus,
+  type UpdaterStatus,
+} from '../shared/ipc';
+import type { Settings } from '../shared/settings';
 
 /**
  * The only bridge between the sandboxed renderer and the main process. Exposes a small, typed
@@ -15,6 +27,8 @@ const api: ClipperApi = {
   app: {
     getInfo: () => ipcRenderer.invoke(IPC.appInfo),
     openLogs: () => ipcRenderer.invoke(IPC.openLogs),
+    openFolder: (folder) => ipcRenderer.invoke(IPC.appOpenFolder, folder),
+    diagnostics: () => ipcRenderer.invoke(IPC.appDiagnostics),
     setTheme: (source) => ipcRenderer.invoke(IPC.setTheme, source),
     revealPath: (path) => ipcRenderer.invoke(IPC.revealPath, path),
   },
@@ -57,6 +71,44 @@ const api: ClipperApi = {
     check: () => ipcRenderer.invoke(IPC.updaterCheck),
     install: () => ipcRenderer.invoke(IPC.updaterInstall),
     onStatus: (listener) => subscribe<UpdaterStatus>(IPC.updaterStatus, listener),
+  },
+  settings: {
+    get: () => ipcRenderer.invoke(IPC.settingsGet),
+    update: (patch) => ipcRenderer.invoke(IPC.settingsUpdate, patch),
+    onChange: (listener) => subscribe<Settings>(IPC.settingsEvent, listener),
+    pickFolder: (kind) => ipcRenderer.invoke(IPC.pickFolder, kind),
+  },
+  tools: {
+    status: () => ipcRenderer.invoke(IPC.toolsStatus),
+    ensure: () => ipcRenderer.invoke(IPC.toolsEnsure),
+    update: () => ipcRenderer.invoke(IPC.toolsUpdate),
+    onStatus: (listener) => subscribe<ToolsStatus>(IPC.toolsEvent, listener),
+  },
+  links: {
+    probe: (url) => ipcRenderer.invoke(IPC.linksProbe, url),
+    enqueue: (url, quality, section) => ipcRenderer.invoke(IPC.linksEnqueue, url, quality, section),
+    list: () => ipcRenderer.invoke(IPC.linksList),
+    control: (id, action) => ipcRenderer.invoke(IPC.linksControl, id, action),
+    onJobs: (listener) => subscribe<LinkJob[]>(IPC.linksEvent, listener),
+  },
+  exports: {
+    enqueue: (requests) => ipcRenderer.invoke(IPC.exportsEnqueue, requests),
+    list: () => ipcRenderer.invoke(IPC.exportsList),
+    control: (id, action) => ipcRenderer.invoke(IPC.exportsControl, id, action),
+    onJobs: (listener) => subscribe<ExportJob[]>(IPC.exportsEvent, listener),
+  },
+  content: {
+    get: () => ipcRenderer.invoke(IPC.contentGet),
+    check: () => ipcRenderer.invoke(IPC.contentCheck),
+    onChange: (listener) => subscribe<ContentState>(IPC.contentEvent, listener),
+  },
+  exportWorker: {
+    ready: () => ipcRenderer.invoke(IPC.exportWorkerReady),
+    onJob: (listener) => subscribe<ExportWork>(IPC.exportWorkerJob, listener),
+    onCancel: (listener) => subscribe<string>(IPC.exportWorkerCancel, listener),
+    progress: (id, progress) => ipcRenderer.invoke(IPC.exportWorkerProgress, id, progress),
+    done: (id, result) => ipcRenderer.invoke(IPC.exportWorkerDone, id, result),
+    fail: (id, message) => ipcRenderer.invoke(IPC.exportWorkerFail, id, message),
   },
   bench: {
     getConfig: () => ipcRenderer.invoke(IPC.benchConfig),

@@ -80,7 +80,8 @@ export function normalizeTransitions(short: Short): Short {
         changed = true;
         continue;
       }
-      const duration = Math.min(t.duration, max);
+      // Whole microseconds, like every time in a project (a drag snapped to a 30 fps frame isn't).
+      const duration = Math.round(Math.min(t.duration, max));
       if (from.id !== t.fromId || duration !== t.duration) {
         changed = true;
         transitions.push({ ...t, fromId: from.id, duration });
@@ -129,7 +130,7 @@ export function addTransition(
     type,
     fromId: cut.from.id,
     toId: cut.to.id,
-    duration: Math.min(duration, max),
+    duration: Math.round(Math.min(duration, max)),
     alignment,
     params: options.params ?? {},
   };

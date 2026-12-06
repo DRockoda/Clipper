@@ -1,4 +1,4 @@
-import { migrateProject, ProjectSchema, type Project } from '@clipper/core';
+import { mediaFilePath, migrateProject, ProjectSchema, type Project } from '@clipper/core';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
@@ -34,8 +34,8 @@ export async function readProjectFile(path: string): Promise<LoadedProject> {
 export function resolveMediaPaths(project: Project, projectDir: string | null): LoadedProject {
   const missingMediaIds: string[] = [];
   const media = project.media.map((m) => {
-    if (m.origin.type !== 'file') return m;
-    if (existsSync(m.origin.path)) return m;
+    const path = mediaFilePath(m.origin);
+    if (path && existsSync(path)) return m;
     if (projectDir && m.origin.relPath) {
       const moved = resolve(projectDir, m.origin.relPath);
       if (existsSync(moved)) return { ...m, origin: { ...m.origin, path: moved } };
@@ -52,8 +52,9 @@ export async function writeProjectFile(path: string, project: Project): Promise<
   const withRel: Project = {
     ...project,
     media: project.media.map((m) => {
-      if (m.origin.type !== 'file') return m;
-      const rel = relative(dir, m.origin.path);
+      const path = mediaFilePath(m.origin);
+      if (!path) return m;
+      const rel = relative(dir, path);
       // Different drive: no relative path.
       const relPath = rel && !isAbsolute(rel) ? rel.split('\\').join('/') : undefined;
       return { ...m, origin: { ...m.origin, relPath } };

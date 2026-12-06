@@ -14,6 +14,7 @@ import {
 import { cn, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Toggle } from '@clipper/ui';
 import { ArrowDown, ArrowUp, BookmarkPlus, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { useContent } from '../../state/content';
 import { applyEffectPresetTo } from '../../state/editor';
 import { saveEffectPreset, usePresets } from '../../state/presets';
 import { SectionTitle } from '../common';
@@ -27,6 +28,8 @@ import { NamePrompt } from './NamePrompt';
 export function EffectsSection({ item }: { item: VisualItem }) {
   const edit = useItemEdit<VisualItem>(item.id);
   const presets = usePresets((s) => s.effects);
+  const starters = useContent((s) => s.library.effectPresets);
+  useContent((s) => s.revision);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [naming, setNaming] = useState(false);
   const available = listEffects().filter((d) => d.appliesTo.includes(item.type));
@@ -52,6 +55,17 @@ export function EffectsSection({ item }: { item: VisualItem }) {
                   <>
                     <MenuLabel>My presets</MenuLabel>
                     {presets.map((p) => (
+                      <MenuItem key={p.id} onSelect={() => applyEffectPresetTo(p, item.id)}>
+                        {p.name}
+                      </MenuItem>
+                    ))}
+                    <MenuSeparator />
+                  </>
+                )}
+                {starters.length > 0 && (
+                  <>
+                    <MenuLabel>Starter presets</MenuLabel>
+                    {starters.map((p) => (
                       <MenuItem key={p.id} onSelect={() => applyEffectPresetTo(p, item.id)}>
                         {p.name}
                       </MenuItem>

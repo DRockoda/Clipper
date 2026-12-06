@@ -27,6 +27,7 @@ import {
 } from '../state/editor';
 import { currentTime, pause, seek, shortTime, stepFrames, togglePlay } from '../state/playback';
 import { sourceShort } from '../engine/source-short';
+import { useApp } from '../store';
 import { isTyping } from './common';
 import { zoomBy, zoomToFit } from './timeline/Timeline';
 
@@ -71,6 +72,8 @@ export function handleShortcut(e: KeyboardEvent): void {
         return act(e, newProject);
       case 'KeyI':
         return act(e, () => void importFiles());
+      case 'KeyU':
+        return act(e, () => useApp.getState().openDialog('link'));
       case 'KeyE':
         return act(e, () => openExport?.());
       case 'KeyK':

@@ -1,10 +1,13 @@
 import { Badge, Button, cn, EmptyState, IconButton, Panel, ProgressBar, Tooltip } from '@clipper/ui';
-import { AlertTriangle, FolderOpen, HardDrive, ImageIcon, Link2, Music, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, FolderOpen, Globe, HardDrive, ImageIcon, Link, Link2, Music, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { CacheInfo } from '../../../shared/ipc';
 import { dismissPending, importFiles, relinkMedia, removeMedia, selectMedia, useEditor, type MediaRuntime } from '../state/editor';
 import type { MediaAsset } from '@clipper/core';
+import { useApp } from '../store';
 import { formatDuration } from './common';
+import { DownloadRow, useVisibleDownloads } from './Downloads';
+import { SITE_NAME } from './LinkImportDialog';
 
 export const MEDIA_DRAG_TYPE = 'application/x-clipper-media';
 
@@ -24,51 +27,70 @@ export function MediaPanel({ title = 'Media' }: { title?: ReactNode }) {
   const pending = useEditor((s) => s.pending);
   const runtime = useEditor((s) => s.media);
   const selected = useEditor((s) => s.selectedMediaId);
+  const downloads = useVisibleDownloads();
+  const openLink = (): void => useApp.getState().openDialog('link');
 
   return (
     <Panel
       title={title}
-      actions={
-        <IconButton label="Import media (Ctrl+I)" size="sm" onClick={() => void importFiles()}>
-          <Plus size={16} />
-        </IconButton>
-      }
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) e.preventDefault();
       }}
     >
-      {media.length === 0 && pending.length === 0 ? (
+      {media.length === 0 && pending.length === 0 && downloads.length === 0 ? (
         <EmptyState icon={<FolderOpen size={28} />} title="No media yet">
           <p className="mb-3">Import a long video (a podcast, a stream) and cut shorts from it. Most formats work.</p>
-          <Button variant="primary" size="sm" icon={<Plus size={14} />} onClick={() => void importFiles()}>
-            Import media
-          </Button>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button variant="primary" size="sm" icon={<Plus size={14} />} onClick={() => void importFiles()}>
+              Import media
+            </Button>
+            <Button size="sm" icon={<Link size={14} />} onClick={openLink}>
+              Paste a link
+            </Button>
+          </div>
         </EmptyState>
       ) : (
-        <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto p-1.5">
-          {pending.map((p) => (
-            <li key={p.key} className="rounded-md border border-border bg-surface-2 p-2">
-              <div className="flex items-center gap-2 text-xs">
-                <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
+        <>
+          <div className="flex gap-1 border-b border-border p-1">
+            <Tooltip content="Import files (Ctrl+I)">
+              <Button size="sm" variant="ghost" className="flex-1" icon={<Plus size={14} />} onClick={() => void importFiles()}>
+                Import media
+              </Button>
+            </Tooltip>
+            <Tooltip content="Download from YouTube, Twitch or Kick (Ctrl+U)">
+              <Button size="sm" variant="ghost" className="flex-1" icon={<Link size={14} />} onClick={openLink}>
+                Paste a link
+              </Button>
+            </Tooltip>
+          </div>
+          <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto p-1.5">
+            {downloads.map((job) => (
+              <DownloadRow key={job.id} job={job} />
+            ))}
+            {pending.map((p) => (
+              <li key={p.key} className="rounded-md border border-border bg-surface-2 p-2">
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
+                  {p.error ? (
+                    <IconButton label="Dismiss" size="sm" onClick={() => dismissPending(p.key)}>
+                      <X size={13} />
+                    </IconButton>
+                  ) : (
+                    <span className="text-[11px] text-subtle">{STAGE_LABEL[p.stage] ?? p.stage}</span>
+                  )}
+                </div>
                 {p.error ? (
-                  <IconButton label="Dismiss" size="sm" onClick={() => dismissPending(p.key)}>
-                    <X size={13} />
-                  </IconButton>
+                  <p className="mt-1 text-[11px] text-danger">{p.error}</p>
                 ) : (
-                  <span className="text-[11px] text-subtle">{STAGE_LABEL[p.stage] ?? p.stage}</span>
+                  <ProgressBar className="mt-1.5" value={p.stage === 'process' ? p.fraction : -1} label={`Importing ${p.name}`} />
                 )}
-              </div>
-              {p.error ? (
-                <p className="mt-1 text-[11px] text-danger">{p.error}</p>
-              ) : (
-                <ProgressBar className="mt-1.5" value={p.stage === 'process' ? p.fraction : -1} label={`Importing ${p.name}`} />
-              )}
-            </li>
-          ))}
-          {media.map((m) => (
-            <MediaRow key={m.id} media={m} runtime={runtime[m.id]} selected={m.id === selected} />
-          ))}
-        </ul>
+              </li>
+            ))}
+            {media.map((m) => (
+              <MediaRow key={m.id} media={m} runtime={runtime[m.id]} selected={m.id === selected} />
+            ))}
+          </ul>
+        </>
       )}
       <CacheBar />
     </Panel>
@@ -189,6 +211,13 @@ function StatusBadge({ media, runtime }: { media: MediaAsset; runtime: MediaRunt
       {s.seek && (
         <Tooltip content="Scrubs from a seek-friendly copy; export uses the original.">
           <Badge tone="success">Fast scrub</Badge>
+        </Tooltip>
+      )}
+      {media.origin.type === 'url' && (
+        <Tooltip content={media.origin.url}>
+          <Badge className="gap-1">
+            <Globe size={10} /> {SITE_NAME[media.origin.site]}
+          </Badge>
         </Tooltip>
       )}
       {size && <span className="text-[10px] text-subtle">{size}</span>}

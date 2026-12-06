@@ -122,7 +122,7 @@ export function Segmented<T extends string>({
   className,
 }: {
   value: T;
-  options: Array<{ value: T; label: ReactNode; title?: string }>;
+  options: Array<{ value: T; label: ReactNode; title?: string; disabled?: boolean }>;
   onChange: (value: T) => void;
   className?: string;
 }) {
@@ -135,9 +135,10 @@ export function Segmented<T extends string>({
           role="radio"
           aria-checked={value === o.value}
           title={o.title}
+          disabled={o.disabled}
           onClick={() => onChange(o.value)}
           className={cn(
-            'flex h-6 flex-1 items-center justify-center gap-1 rounded px-2 text-[11px] font-medium whitespace-nowrap transition-colors',
+            'flex h-6 flex-1 items-center justify-center gap-1 rounded px-2 text-[11px] font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-40',
             value === o.value ? 'bg-surface-3 text-text shadow-sm' : 'text-muted hover:text-text',
           )}
         >
@@ -148,16 +149,20 @@ export function Segmented<T extends string>({
   );
 }
 
+const MODAL_WIDTH = { md: 'max-w-md', lg: 'max-w-xl', xl: 'max-w-3xl' } as const;
+
 export function Modal({
   title,
   children,
   footer,
   onClose,
+  size = 'md',
 }: {
   title: string;
   children: ReactNode;
   footer: ReactNode;
   onClose?: () => void;
+  size?: keyof typeof MODAL_WIDTH;
 }) {
   useEffect(() => {
     if (!onClose) return;
@@ -169,9 +174,9 @@ export function Modal({
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="w-full max-w-md rounded-lg border border-border bg-surface shadow-panel">
+      <div className={`flex max-h-full w-full ${MODAL_WIDTH[size]} flex-col rounded-lg border border-border bg-surface shadow-panel`}>
         <h2 className="px-4 pt-4 text-sm font-semibold">{title}</h2>
-        <div className="px-4 py-3 text-[13px] text-muted">{children}</div>
+        <div className="min-h-0 overflow-y-auto px-4 py-3 text-[13px] text-muted">{children}</div>
         <div className="flex justify-end gap-2 border-t border-border px-4 py-3">{footer}</div>
       </div>
     </div>

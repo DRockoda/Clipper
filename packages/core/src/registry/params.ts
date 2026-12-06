@@ -34,6 +34,11 @@ export interface SelectParam extends ParamBase {
   type: 'select';
   options: ReadonlyArray<{ value: string; label: string }>;
   default: string;
+  /**
+   * Values outside `options` are kept rather than reset to the default (choices that come from
+   * content packs: a project made with a pack this PC doesn't have keeps its choice).
+   */
+  open?: boolean;
 }
 
 export interface BooleanParam extends ParamBase {
@@ -59,7 +64,7 @@ export function resolveStatic(defs: readonly ParamDef[], stored: Params): Record
 
 export function clampParam(def: ParamDef, v: ParamValue): ParamValue {
   if (def.type === 'number' && typeof v === 'number') return Math.min(def.max, Math.max(def.min, v));
-  if (def.type === 'select' && !def.options.some((o) => o.value === v)) return def.default;
+  if (def.type === 'select' && !def.open && !def.options.some((o) => o.value === v)) return def.default;
   return v;
 }
 

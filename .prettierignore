@@ -9,3 +9,5 @@ bench-results
 package-lock.json
 *.md
 .claude
+content/packs
+content/content-manifest.json

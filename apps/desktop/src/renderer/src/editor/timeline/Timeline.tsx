@@ -1,3 +1,4 @@
+import { TransportBar } from '../TransportBar';
 import {
   addTransition,
   defaultParams,
@@ -73,6 +74,7 @@ import {
 import { setPosition, shortTime, usePlayback } from '../../state/playback';
 import { MarkerEditor } from './MarkerEditor';
 import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, TRANSITION_DRAG_TYPE } from '../drag-types';
+import { useContent } from '../../state/content';
 import { usePresets } from '../../state/presets';
 import { MEDIA_DRAG_TYPE } from '../MediaPanel';
 import { rulerLabel, rulerTicks } from './ruler';
@@ -141,19 +143,30 @@ export function zoomBy(factor: number): void {
 }
 
 /** Rounds a time offset to whole frames, so clips that sit on the frame grid stay on it. */
+/** Snaps to whole frames, in whole microseconds (a 30 fps frame is 33333.3 µs; times are integers). */
 function snapFrameDelta(delta: number, frame: number): number {
-  return Math.round(delta / frame) * frame;
+  return Math.round(Math.round(delta / frame) * frame);
 }
 
 function clampZoom(px: number): number {
   return Math.min(MAX_PX_PER_SEC, Math.max(MIN_PX_PER_SEC, px));
 }
 
+/** The transport row (undo, playback, source marks) above the timeline itself. */
 export function Timeline() {
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <TransportBar />
+      <TimelinePanel />
+    </div>
+  );
+}
+
+function TimelinePanel() {
   const short = useEditor((s) => activeShort(s));
   if (!short) {
     return (
-      <Panel title="Timeline" className="col-span-3">
+      <Panel title="Timeline" className="flex-1">
         <div className="flex flex-1 items-center justify-center text-xs text-muted">No short selected.</div>
       </Panel>
     );
@@ -286,7 +299,7 @@ function TimelineBody({ short }: { short: Short }) {
   const laneAt = (y: number): Lane | undefined =>
     lanes.find((l) => y >= l.top && y < l.top + l.height) ?? (y < 0 ? lanes[0] : lanes[lanes.length - 1]);
   const snapThreshold = (SNAP_PX / pxPerSec) * 1e6;
-  const snapFrame = (t: number): number => Math.round(t / frame) * frame;
+  const snapFrame = (t: number): number => Math.round(Math.round(t / frame) * frame);
 
   const hitItem = (target: EventTarget, x: number): { id: string; edge: 'start' | 'end' | null } | null => {
     const el = (target as HTMLElement).closest<HTMLElement>('[data-item-id]');
@@ -468,7 +481,7 @@ function TimelineBody({ short }: { short: Short }) {
       // Length from the dragged edge to the cut; a centred transition grows on both sides.
       const edge = snapFrame(timeAt(p.x));
       const reach = d.side === 'start' ? d.cut - edge : edge - d.cut;
-      const duration = Math.max(frame, d.alignment === 'center' ? 2 * reach : reach);
+      const duration = Math.round(Math.max(frame, d.alignment === 'center' ? 2 * reach : reach));
       previewShortGesture((base) => updateTransition(base, d.id, (t) => ({ ...t, duration })));
     } else if (d.kind === 'box') {
       d.x1 = p.x;
@@ -574,7 +587,9 @@ function TimelineBody({ short }: { short: Short }) {
       setMode('timeline');
       if (fx) addEffectTo(fx, id);
       else {
-        const preset = usePresets.getState().effects.find((p) => p.id === fxPreset);
+        const preset =
+          usePresets.getState().effects.find((p) => p.id === fxPreset) ??
+          useContent.getState().library.effectPresets.find((p) => p.id === fxPreset);
         if (preset) applyEffectPresetTo(preset, id);
       }
       select([id]);
@@ -650,7 +665,7 @@ function TimelineBody({ short }: { short: Short }) {
   const viewRight = view.left + view.width - HEADER_W;
 
   return (
-    <Panel title={<TimelineToolbar short={short} />} className="col-span-3">
+    <Panel title={<TimelineToolbar short={short} />} className="flex-1">
       <div
         ref={scrollerRef}
         className="relative min-h-0 flex-1 overflow-auto"
@@ -843,7 +858,14 @@ function TrackHeader({ short, lane }: { short: Short; lane: Lane }) {
       className="sticky left-0 z-10 flex shrink-0 items-center gap-0.5 border-r border-b border-border bg-surface px-2"
       style={{ width: HEADER_W }}
     >
-      <span className={cn('w-7 text-[11px] font-semibold', t.kind === 'video' ? 'text-accent-text' : 'text-success')}>{t.name}</span>
+      <span
+        className={cn(
+          'mr-0.5 inline-flex h-5 min-w-7 items-center justify-center rounded px-1 text-[10px] font-bold',
+          t.kind === 'video' ? 'bg-accent-soft text-accent-text' : 'bg-success/15 text-success',
+        )}
+      >
+        {t.name}
+      </span>
       <div className="flex-1" />
       <IconButton
         label={t.locked ? 'Unlock track' : 'Lock track'}

@@ -1,38 +1,25 @@
-import { formatTimecode, SAFE_AREA_VERTICAL, shortDuration, type Rational, type Short } from '@clipper/core';
-import { Button, IconButton, Panel, Tooltip } from '@clipper/ui';
-import { ChevronFirst, ChevronLast, Clapperboard, Grid2x2, Pause, Play, Plus, SkipBack, SkipForward } from 'lucide-react';
+import { frameShape, shortDuration, type SafeZone, type Short } from '@clipper/core';
+import { IconButton, Panel, Tooltip } from '@clipper/ui';
+import { Grid2x2 } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { sourceShort, stableResolver } from '../engine/source-short';
 import { TimelinePlayer } from '../engine/timeline-player';
 import { loadBundledFonts } from '../fonts';
-import {
-  activeShort,
-  addSourceToShort,
-  createShortFromSource,
-  mediaAsset,
-  notify,
-  setMode,
-  setSourceRange,
-  useEditor,
-  type EditorMode,
-} from '../state/editor';
+import { useContent } from '../state/content';
+import { activeShort, mediaAsset, notify, setMode, useEditor, type EditorMode } from '../state/editor';
 import {
   attachPlayer,
   reportTime,
   seek,
   setQuality,
+  setSafeZoneId,
   setSafeZones,
-  shortTime,
-  stepFrames,
   switchContext,
-  togglePlay,
   usePlayback,
   type PlaybackQuality,
 } from '../state/playback';
 import { Segmented, useElementSize } from './common';
 import { TransformOverlay } from './TransformOverlay';
-
-const DEFAULT_FPS: Rational = { num: 30, den: 1 };
 
 /** The short (or source clip) the preview shows, and the key its playhead is remembered under. */
 export function usePreviewTarget(): { short: Short | null; key: string | null; mode: EditorMode } {
@@ -49,6 +36,8 @@ export function PreviewPanel() {
   const resolver = stableResolver(runtime);
   const quality = usePlayback((s) => s.quality);
   const safeZones = usePlayback((s) => s.safeZones);
+  const safeZoneId = usePlayback((s) => s.safeZoneId);
+  const allZones = useContent((s) => s.library.safeZones);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -101,7 +90,8 @@ export function PreviewPanel() {
     player.setOutputSize(w, (w * short.canvas.height) / short.canvas.width);
   }, [display.width, display.height, quality, short]);
 
-  const vertical = short ? short.canvas.width / short.canvas.height < 0.7 : false;
+  const shapeZones = short ? allZones.filter((z) => z.aspect === frameShape(short.canvas)) : [];
+  const zone = shapeZones.find((z) => z.id === safeZoneId) ?? shapeZones[0] ?? null;
 
   return (
     <Panel
@@ -131,6 +121,20 @@ export function PreviewPanel() {
               <option value={0.25}>1/4</option>
             </select>
           </Tooltip>
+          {safeZones && shapeZones.length > 1 && zone && (
+            <select
+              className="h-7 max-w-36 rounded-md border border-border bg-surface-2 px-1.5 text-[11px] text-muted outline-none"
+              value={zone.id}
+              onChange={(e) => setSafeZoneId(e.target.value)}
+              aria-label="Safe zones for"
+            >
+              {shapeZones.map((z) => (
+                <option key={z.id} value={z.id}>
+                  {z.name}
+                </option>
+              ))}
+            </select>
+          )}
           <IconButton label="Safe zones (app buttons and captions)" size="sm" active={safeZones} onClick={() => setSafeZones(!safeZones)}>
             <Grid2x2 size={15} />
           </IconButton>
@@ -150,77 +154,12 @@ export function PreviewPanel() {
               Empty short. Open a clip in Source, mark In and Out, then add it here.
             </div>
           )}
-          {short && mode === 'timeline' && safeZones && vertical && <SafeZones />}
+          {short && mode === 'timeline' && safeZones && zone && <SafeZones zone={zone} width={display.width} height={display.height} />}
           {short && mode === 'timeline' && <TransformOverlay short={short} width={display.width} height={display.height} />}
         </div>
       </div>
       {mode === 'source' && short && <SourceScrubber short={short} />}
-      <Transport short={short} mode={mode} />
     </Panel>
-  );
-}
-
-function Transport({ short, mode }: { short: Short | null; mode: EditorMode }) {
-  const time = usePlayback((s) => s.time);
-  const playing = usePlayback((s) => s.playing);
-  const mediaId = useEditor((s) => s.selectedMediaId);
-  const range = useEditor((s) => (s.selectedMediaId ? s.sourceRanges[s.selectedMediaId] : undefined));
-  const targetShort = useEditor((s) => activeShort(s));
-  const fps = short?.canvas.fps ?? DEFAULT_FPS;
-  const duration = short ? shortDuration(short) : 0;
-  const disabled = !short || duration === 0;
-
-  return (
-    <div className="flex h-12 shrink-0 items-center gap-1 border-t border-border px-2">
-      <IconButton label="Go to start (Home)" size="sm" disabled={disabled} onClick={() => seek(0)}>
-        <SkipBack size={15} />
-      </IconButton>
-      <IconButton label="Previous frame (←)" size="sm" disabled={disabled} onClick={() => stepFrames(-1, fps)}>
-        <ChevronFirst size={16} />
-      </IconButton>
-      <IconButton label={playing ? 'Pause (Space)' : 'Play (Space)'} disabled={disabled} onClick={togglePlay}>
-        {playing ? <Pause size={18} /> : <Play size={18} />}
-      </IconButton>
-      <IconButton label="Next frame (→)" size="sm" disabled={disabled} onClick={() => stepFrames(1, fps)}>
-        <ChevronLast size={16} />
-      </IconButton>
-      <IconButton label="Go to end (End)" size="sm" disabled={disabled} onClick={() => seek(Math.max(0, duration - 1))}>
-        <SkipForward size={15} />
-      </IconButton>
-      <span className="tabular ml-1 shrink-0 font-mono text-xs whitespace-nowrap text-muted">
-        <span className="text-text">{formatTimecode(time, fps)}</span> / {formatTimecode(duration, fps)}
-      </span>
-      <div className="flex-1" />
-      {mode === 'source' && mediaId && (
-        <>
-          <Tooltip content="Mark In at the playhead (I)">
-            <Button size="sm" variant={range?.in != null ? 'secondary' : 'ghost'} onClick={() => setSourceRange(mediaId, { in: time })}>
-              In
-            </Button>
-          </Tooltip>
-          <Tooltip content="Mark Out at the playhead (O)">
-            <Button size="sm" variant={range?.out != null ? 'secondary' : 'ghost'} onClick={() => setSourceRange(mediaId, { out: time })}>
-              Out
-            </Button>
-          </Tooltip>
-          <Tooltip content="New short from the marked range (Ctrl+Shift+N)">
-            <Button size="sm" icon={<Clapperboard size={13} />} onClick={() => createShortFromSource(mediaId)}>
-              Create short
-            </Button>
-          </Tooltip>
-          <Tooltip content={`Add the marked range to ${targetShort?.name ?? 'the current short'} at its playhead (,)`}>
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<Plus size={13} />}
-              onClick={() => addSourceToShort(mediaId, targetShort ? shortTime(targetShort.id) : 0)}
-            >
-              Add to short
-            </Button>
-          </Tooltip>
-        </>
-      )}
-    </div>
   );
 }
 
@@ -263,15 +202,26 @@ function SourceScrubber({ short }: { short: Short }) {
   );
 }
 
-/** Approximate areas covered by app buttons and captions on TikTok/Reels/Shorts (the same ones text placements avoid). */
-function SafeZones() {
-  const { top, bottom, left, right } = SAFE_AREA_VERTICAL;
+/**
+ * What the platform draws over the video (shaded, labelled where there's room) and the area to
+ * keep important things in (dashed). Zones come from content packs, so they can follow app redesigns.
+ */
+function SafeZones({ zone, width, height }: { zone: SafeZone; width: number; height: number }) {
+  const { top, bottom, left, right } = zone.area;
   const pc = (v: number): string => `${v * 100}%`;
   return (
-    <div className="pointer-events-none absolute inset-0">
-      <div className="absolute inset-x-0 top-0 bg-black/40" style={{ height: pc(top) }} />
-      <div className="absolute inset-x-0 bottom-0 bg-black/40" style={{ height: pc(bottom) }} />
-      <div className="absolute right-0 bg-black/40" style={{ top: pc(top), bottom: pc(bottom), width: pc(right) }} />
+    <div className="pointer-events-none absolute inset-0" data-safe-zone={zone.id}>
+      {zone.regions.map((r, i) => (
+        <div
+          key={i}
+          className="absolute overflow-hidden bg-black/40"
+          style={{ left: pc(r.x), top: pc(r.y), width: pc(r.w), height: pc(r.h) }}
+        >
+          {r.label && r.h * height >= 16 && r.w * width >= 36 && (
+            <span className="block truncate px-1 pt-0.5 text-[9px] leading-tight text-white/70">{r.label}</span>
+          )}
+        </div>
+      ))}
       <div
         className="absolute rounded border border-dashed border-white/40"
         style={{ top: pc(top), bottom: pc(bottom), left: pc(left), right: pc(right) }}

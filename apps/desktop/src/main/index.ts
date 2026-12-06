@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { parseBenchArgs } from './bench';
 import { captureRequest, runCapture } from './dev-capture';
 import { registerIpc } from './ipc';
+import { registerServices } from './ipc-services';
 import { attachCloseGuard, registerProjectIpc } from './ipc-projects';
 import { log, setupLogging } from './logging';
 import { registerMediaProtocol, registerMediaScheme } from './media-protocol';
@@ -21,6 +22,15 @@ if (bench?.gpu === 'high') app.commandLine.appendSwitch('force_high_performance_
 app.setAppUserModelId('com.theclipper.app');
 // Browser cache/session data is machine-local, not roaming.
 app.setPath('sessionData', join(localDataDir(), 'session'));
+// Capture runs keep their own settings, recents and autosaves: they start fresh and leave the user's alone.
+const captureDir = captureRequest()?.dir;
+if (captureDir) {
+  app.setPath('userData', join(captureDir, 'user-data'));
+  // Keep painting while other windows cover this one, so screenshots show the current state.
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+}
 
 const registry = new MediaRegistry();
 let mainWindow: BrowserWindow | null = null;
@@ -39,7 +49,14 @@ if (!bench && !process.env['CLIPPER_CAPTURE'] && !app.requestSingleInstanceLock(
     registerMediaProtocol(registry);
     const { derived } = registerIpc({ getWindow: () => mainWindow, registry, bench });
     registerProjectIpc({ getWindow: () => mainWindow, registry });
-    app.on('before-quit', () => derived.cancelAll());
+    const services = registerServices({ getWindow: () => mainWindow, registry });
+    app.on('before-quit', () => {
+      derived.cancelAll();
+      services.links.stopAll();
+      services.tools.stop();
+      services.content.stop();
+      services.exports.stopAll();
+    });
     mainWindow = createMainWindow({ bench: !!bench });
     // Capture runs quit with unsaved changes on purpose.
     if (!bench && !captureRequest()) attachCloseGuard(mainWindow);

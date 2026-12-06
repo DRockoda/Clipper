@@ -4,3 +4,6 @@
 *.jpg binary
 *.mp4 binary
 *.exe binary
+# Built content packs: one long line each, hashed as committed.
+content/packs/*.json -diff linguist-generated
+content/content-manifest.json linguist-generated

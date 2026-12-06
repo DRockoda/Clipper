@@ -182,7 +182,10 @@ export const BUILTIN_EFFECTS: EffectDef[] = [
     kind: 'pixel',
     description: 'A colour look: cinematic, warm, cool, B&W, vintage, vivid…',
     appliesTo: ['video'],
-    params: [select('preset', 'Look', FILTER_PRESETS, 'cinematic'), n('intensity', 'Intensity', 0, 1, 1, { step: 0.01, unit: 'percent' })],
+    params: [
+      { ...select('preset', 'Look', FILTER_PRESETS, 'cinematic'), open: true },
+      n('intensity', 'Intensity', 0, 1, 1, { step: 0.01, unit: 'percent' }),
+    ],
   },
   // ---- stylize
   {
@@ -460,3 +463,14 @@ export function registerBuiltins(): void {
 }
 
 registerBuiltins();
+
+/**
+ * Adds the looks from content packs to the Filter effect's choices (after the built-in ones; a
+ * pack look with a built-in id keeps the built-in's place and takes the pack's name).
+ */
+export function setPackLooks(looks: ReadonlyArray<{ id: string; name: string }>): void {
+  const base = BUILTIN_EFFECTS.find((e) => e.type === 'filter')!;
+  const options = FILTER_PRESETS.map(([value, label]) => ({ value, label: looks.find((l) => l.id === value)?.name ?? label }));
+  for (const l of looks) if (!options.some((o) => o.value === l.id)) options.push({ value: l.id, label: l.name });
+  registerEffect({ ...base, params: base.params.map((p) => (p.key === 'preset' && p.type === 'select' ? { ...p, options } : p)) });
+}

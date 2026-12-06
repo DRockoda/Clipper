@@ -35,11 +35,30 @@ export const MediaOriginSchema = z.discriminatedUnion('type', [
     type: z.literal('url'),
     url: z.url(),
     site: z.enum(['youtube', 'twitch', 'kick']),
+    /** Seconds into the original video, when only a section was downloaded. */
     section: z.object({ start: z.number().nonnegative(), end: z.number().positive() }).optional(),
     /** Where the download was saved. */
     path: z.string().optional(),
+    /** Path relative to the project file (as for local files). */
+    relPath: z.string().optional(),
+    title: z.string().optional(),
+    uploader: z.string().optional(),
+    /** Chapters and YouTube's "most replayed" heatmap, re-timed to the downloaded part (seconds). */
+    chapters: z
+      .array(z.object({ start: z.number().nonnegative(), end: z.number().nonnegative(), title: z.string() }))
+      .max(500)
+      .optional(),
+    heatmap: z
+      .array(z.object({ start: z.number().nonnegative(), end: z.number().nonnegative(), value: z.number().min(0).max(1) }))
+      .max(2000)
+      .optional(),
   }),
 ]);
+
+/** The file a media item reads from: a local file, or a downloaded link. Null for a link not downloaded. */
+export function mediaFilePath(origin: z.infer<typeof MediaOriginSchema>): string | null {
+  return origin.type === 'file' ? origin.path : (origin.path ?? null);
+}
 
 export const MediaAssetSchema = z.object({
   id: z.string().min(1),

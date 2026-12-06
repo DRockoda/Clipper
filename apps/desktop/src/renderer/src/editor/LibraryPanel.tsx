@@ -3,66 +3,19 @@ import {
   listEffects,
   listTransitions,
   TEXT_CATEGORIES,
-  TEXT_PRESETS,
   type EffectDef,
   type TextPreset,
   type TextStyle,
   type TransitionDef,
 } from '@clipper/core';
-import { cn, IconButton, Panel, Tooltip } from '@clipper/ui';
+import { IconButton, Tooltip } from '@clipper/ui';
 import { Plus, Trash2 } from 'lucide-react';
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { type CSSProperties, type ReactNode } from 'react';
+import { useContent } from '../state/content';
 import { activeShort, addEffectTo, addTextFromPreset, addTransitionAt, applyEffectPresetTo, useEditor } from '../state/editor';
 import { shortTime } from '../state/playback';
 import { removePreset, usePresets } from '../state/presets';
-import { MediaPanel } from './MediaPanel';
 import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, TRANSITION_DRAG_TYPE } from './drag-types';
-
-type LibraryTab = 'media' | 'text' | 'effects' | 'transitions';
-const TABS: Array<{ id: LibraryTab; label: string }> = [
-  { id: 'media', label: 'Media' },
-  { id: 'text', label: 'Text' },
-  { id: 'effects', label: 'Effects' },
-  { id: 'transitions', label: 'Transitions' },
-];
-
-/** Left panel: imported media plus the text, effect and transition libraries. */
-export function LibraryPanel() {
-  const [tab, setTab] = useState<LibraryTab>(() => (localStorage.getItem('clipper.libraryTab') as LibraryTab | null) ?? 'media');
-  const choose = (t: LibraryTab): void => {
-    setTab(t);
-    localStorage.setItem('clipper.libraryTab', t);
-  };
-  const tabs = (
-    <div role="tablist" aria-label="Library" className="-ml-1 flex gap-0.5 normal-case">
-      {TABS.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          role="tab"
-          aria-selected={tab === t.id}
-          onClick={() => choose(t.id)}
-          className={cn(
-            'h-6 rounded-md px-1.5 text-[11px] font-semibold tracking-normal',
-            tab === t.id ? 'bg-surface-3 text-text' : 'text-subtle hover:text-text',
-          )}
-        >
-          {t.label}
-        </button>
-      ))}
-    </div>
-  );
-  if (tab === 'media') return <MediaPanel title={tabs} />;
-  return (
-    <Panel title={tabs}>
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {tab === 'text' && <TextLibrary />}
-        {tab === 'effects' && <EffectsLibrary />}
-        {tab === 'transitions' && <TransitionsLibrary />}
-      </div>
-    </Panel>
-  );
-}
 
 function playhead(): number {
   const short = activeShort();
@@ -158,8 +111,9 @@ function TextCard({
   );
 }
 
-function TextLibrary() {
+export function TextLibrary() {
   const saved = usePresets((s) => s.text);
+  const presets = useContent((s) => s.library.textPresets);
   const hasShort = useEditor((s) => !!activeShort(s));
   if (!hasShort) return <p className="p-2 text-xs text-muted">Open or create a short to add text.</p>;
   return (
@@ -189,9 +143,11 @@ function TextLibrary() {
       {TEXT_CATEGORIES.map((c) => (
         <Group key={c.id} title={c.label}>
           <div className="grid grid-cols-2 gap-1.5">
-            {TEXT_PRESETS.filter((p) => p.category === c.id).map((p: TextPreset) => (
-              <TextCard key={p.id} name={p.name} content={p.content} style={p.style} onAdd={() => addTextFromPreset(p, playhead())} />
-            ))}
+            {presets
+              .filter((p) => p.category === c.id)
+              .map((p: TextPreset) => (
+                <TextCard key={p.id} name={p.name} content={p.content} style={p.style} onAdd={() => addTextFromPreset(p, playhead())} />
+              ))}
           </div>
         </Group>
       ))}
@@ -238,8 +194,10 @@ function LibraryRow({
   );
 }
 
-function EffectsLibrary() {
+export function EffectsLibrary() {
   const saved = usePresets((s) => s.effects);
+  const starters = useContent((s) => s.library.effectPresets);
+  useContent((s) => s.revision);
   const all = listEffects();
   return (
     <>
@@ -269,6 +227,21 @@ function EffectsLibrary() {
           ))}
         </Group>
       )}
+      {starters.length > 0 && (
+        <Group title="Starter presets">
+          {starters.map((p) => (
+            <LibraryRow
+              key={p.id}
+              name={p.name}
+              description={`${p.effects.length} effect${p.effects.length === 1 ? '' : 's'}`}
+              dragType={EFFECT_PRESET_DRAG_TYPE}
+              dragValue={p.id}
+              addLabel={`Apply ${p.name} to the selected clips`}
+              onAdd={() => applyEffectPresetTo(p)}
+            />
+          ))}
+        </Group>
+      )}
       {EFFECT_CATEGORIES.map((c) => (
         <Group key={c.id} title={c.label}>
           {all
@@ -292,7 +265,7 @@ function EffectsLibrary() {
 
 // ------------------------------------------------------------------ transitions
 
-function TransitionsLibrary() {
+export function TransitionsLibrary() {
   const groups: Array<{ title: string; list: TransitionDef[] }> = [
     { title: 'Video', list: listTransitions('video') },
     { title: 'Audio', list: listTransitions('audio') },

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { classifyMedia, type IngestPlan } from './classify';
 import {
@@ -106,6 +106,9 @@ export async function ingestFile(
   if (!options.force) {
     const cached = await readCachedResult(manifestPath, source);
     if (cached) {
+      // Marks the folder as recently used, so cache trimming removes older media first.
+      const now = new Date();
+      await utimes(manifestPath, now, now).catch(() => undefined);
       report('done', 1);
       return { ...cached, fromCache: true };
     }

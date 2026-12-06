@@ -45,7 +45,13 @@ export default defineConfig({
     root: resolve(__dirname, 'src/renderer'),
     plugins: [react(), tailwindcss(), cspPlugin()],
     build: {
-      rollupOptions: { input: resolve(__dirname, 'src/renderer/index.html') },
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/renderer/index.html'),
+          // The hidden export window (same compositor, no UI).
+          export: resolve(__dirname, 'src/renderer/export.html'),
+        },
+      },
     },
   },
 });

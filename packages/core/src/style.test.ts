@@ -17,10 +17,10 @@ import { animatedLayer, visualsAt } from './evaluate';
 import { adjacentKeyframe, evalKeyframes, keyframeTimes, setKeyframe, setPropertyValue, toggleAnimation, valueAt } from './keyframes';
 import { createShort, newAudioItem, newTextItem, newVideoItem } from './project';
 import { effectValues, listEffects, listTransitions } from './registry';
-import type { Item, Short, VideoItem } from './schema/project';
+import { ShortSchema, type Item, type Short, type VideoItem } from './schema/project';
 import { textAnimationFrame } from './text-animate';
 import { findItem, insertClip, itemEnd, splitAt, trimItem } from './timeline';
-import { addTransition, nearestCut, normalizeTransitions, transitionWindow } from './transitions';
+import { addTransition, nearestCut, normalizeTransitions, transitionWindow, updateTransition } from './transitions';
 
 const S = 1_000_000;
 const noLimit = (): number => Infinity;
@@ -176,6 +176,17 @@ describe('transitions', () => {
       tracks: short.tracks.map((t, i) => (i === 0 ? { ...t, items: t.items.map((it, j) => (j === 1 ? { ...it, start: 3 * S } : it)) } : t)),
     };
     expect(normalizeTransitions(moved).tracks[0]!.transitions).toEqual([]);
+  });
+
+  it('keep whole-microsecond lengths when a drag snaps to a 30 fps frame', () => {
+    let short = twoClips();
+    short = addTransition(short, nearestCut(short, 0, 2 * S)!, 'cross-dissolve', (15 * S) / 30 + 0.4).short;
+    const id = short.tracks[0]!.transitions[0]!.id;
+    expect(short.tracks[0]!.transitions[0]!.duration).toBe(500_000);
+    // 14 frames of 33333.3 µs, as the timeline's edge drag computes it.
+    const dragged = updateTransition(short, id, (t) => ({ ...t, duration: 14 * (S / 30) }));
+    expect(Number.isInteger(dragged.tracks[0]!.transitions[0]!.duration)).toBe(true);
+    expect(ShortSchema.safeParse(dragged).success).toBe(true);
   });
 
   it('Ctrl+D adds cross dissolves on video and cross-fades on audio at the nearest cut', () => {

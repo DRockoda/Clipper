@@ -35,6 +35,18 @@ module.exports = {
       to: 'bin',
       filter: ['**/*'],
     },
+    {
+      // Licences of the bundled fonts (SIL OFL 1.1, Apache 2.0); Settings → About opens this folder.
+      from: '../../resources/fonts',
+      to: 'licenses/fonts',
+      filter: ['*.txt', 'README.md'],
+    },
+    {
+      // Built-in content packs (SPEC §9.4); newer versions download into the local data folder.
+      from: '../../content/packs',
+      to: 'content',
+      filter: ['*.json'],
+    },
   ],
   asar: true,
   npmRebuild: false,

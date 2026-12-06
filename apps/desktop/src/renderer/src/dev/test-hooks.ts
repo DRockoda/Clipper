@@ -1,8 +1,10 @@
 import { MediaPool } from '@clipper/playback';
 import * as core from '@clipper/core';
-import { encodeWav, mixAudio } from '../engine/short-exporter';
+import { encodeWav, mixAudio, renderStill } from '../engine/short-exporter';
 import { exportResolver } from '../engine/source-short';
+import * as content from '../state/content';
 import * as editor from '../state/editor';
+import * as exports from '../state/exports';
 import * as playback from '../state/playback';
 import { renderGoldenFrames } from './golden';
 
@@ -19,7 +21,9 @@ export function exposeTestHooks(): void {
   };
   (window as unknown as { __clipperTest: unknown }).__clipperTest = {
     core,
+    content,
     editor,
+    exports,
     playback,
     state: () => editor.useEditor.getState(),
     /** Peak level (0..1) of the offline mix in 2 ms windows over its first `ms` milliseconds. */
@@ -41,6 +45,24 @@ export function exposeTestHooks(): void {
       } finally {
         pool.dispose();
       }
+    },
+    /** Mean RGB (0..255) of one 180×320 frame rendered the way exports render it; `plain` strips every effect first. */
+    async stillMean(shortId: string, timeMicros: number, plain = false): Promise<number[]> {
+      let short = findShort(shortId);
+      if (plain)
+        short = {
+          ...short,
+          tracks: short.tracks.map((t) => ({ ...t, items: t.items.map((i) => ('effects' in i ? { ...i, effects: [] } : i)) })),
+        };
+      const png = await renderStill(short, exportResolver(editor.useEditor.getState().media), { width: 180, height: 320 }, timeMicros);
+      const bmp = await createImageBitmap(new Blob([png]));
+      const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+      const g = canvas.getContext('2d')!;
+      g.drawImage(bmp, 0, 0);
+      const d = g.getImageData(0, 0, bmp.width, bmp.height).data;
+      const sum = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) sum[c]! += d[i + c]!;
+      return sum.map((v) => Math.round((v / (d.length / 4)) * 10) / 10);
     },
     encodeWav,
     renderGoldenFrames,

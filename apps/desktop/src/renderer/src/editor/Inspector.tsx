@@ -5,6 +5,7 @@ import {
   expandLinked,
   findItem,
   findTransition,
+  formatClock,
   frameDurationMicros,
   insertFreezeFrame,
   listTransitions,
@@ -22,6 +23,7 @@ import {
   type Duck,
   type FitMode,
   type Item,
+  type MediaAsset,
   type Short,
   type TextItem,
   type Transition,
@@ -29,15 +31,17 @@ import {
   type VisualItem,
 } from '@clipper/core';
 import { Button, cn, EmptyState, IconButton, Panel, Toggle } from '@clipper/ui';
+import type { ReactNode } from 'react';
 import { FlipHorizontal2, FlipVertical2, RotateCcw, Snowflake, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { activeShort, commitShort, mediaAsset, select, updateShort, useEditor } from '../state/editor';
-import { shortTime } from '../state/playback';
+import { seek, shortTime } from '../state/playback';
 import { NumberField, SectionTitle, Segmented } from './common';
+import { SITE_NAME } from './LinkImportDialog';
 import { EffectsSection } from './inspector/EffectsSection';
 import { EaseControl, KeyedNumber, KeyedSlider, ParamField, useItemEdit, useLocalTime, useShortEdit } from './inspector/fields';
 import { TextSection } from './inspector/TextSection';
 
-export function Inspector() {
+export function Inspector({ title = 'Inspector' }: { title?: ReactNode }) {
   const short = useEditor((s) => activeShort(s));
   const selection = useEditor((s) => s.selection);
   const mode = useEditor((s) => s.mode);
@@ -48,10 +52,10 @@ export function Inspector() {
   const visual: VisualItem | undefined = text ?? video;
   const transitionId = short && refs.length === 0 ? selection.find((id) => findTransition(short, id)) : undefined;
 
-  if (mode === 'source') return <SourceInfo />;
+  if (mode === 'source') return <SourceInfo title={title} />;
 
   return (
-    <Panel title="Inspector">
+    <Panel title={title}>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
         {refs.length > 0 && (
           <ClipHeader
@@ -628,12 +632,12 @@ function ShortSection({ short }: { short: Short }) {
   );
 }
 
-function SourceInfo() {
+function SourceInfo({ title }: { title: ReactNode }) {
   const media = useEditor((s) => mediaAsset(s.selectedMediaId, s));
   const rt = useEditor((s) => (s.selectedMediaId ? s.media[s.selectedMediaId] : undefined));
   const s = rt?.summary;
   return (
-    <Panel title="Source">
+    <Panel title={title}>
       {!media ? (
         <EmptyState icon={<SlidersHorizontal size={26} />} title="No clip open">
           Select a clip in Media. Mark In (I) and Out (O), then create a short or add it to the current one.
@@ -651,6 +655,7 @@ function SourceInfo() {
             <Row k="Audio" v={s?.audioCodec ?? '—'} />
             <Row k="Keyframes" v={s?.keyframeIntervalSec != null ? `every ${s.keyframeIntervalSec.toFixed(1)} s` : '—'} />
           </dl>
+          {media.origin.type === 'url' && <LinkOrigin origin={media.origin} />}
           {s && s.reasons.length > 0 && (
             <ul className="list-disc space-y-1 pl-4 text-muted">
               {s.reasons.map((r) => (
@@ -666,6 +671,54 @@ function SourceInfo() {
         </div>
       )}
     </Panel>
+  );
+}
+
+type UrlOrigin = Extract<MediaAsset['origin'], { type: 'url' }>;
+
+/** Where a downloaded clip came from: the link, the channel, the part of the video, its chapters. */
+function LinkOrigin({ origin }: { origin: UrlOrigin }) {
+  const chapters = origin.chapters ?? [];
+  return (
+    <section>
+      <SectionTitle
+        action={
+          <Button
+            size="sm"
+            variant="ghost"
+            className="-mr-2 h-6 px-2 text-[11px]"
+            onClick={() => void navigator.clipboard.writeText(origin.url)}
+          >
+            Copy link
+          </Button>
+        }
+      >
+        From {SITE_NAME[origin.site]}
+      </SectionTitle>
+      <dl className="grid grid-cols-[88px_1fr] gap-x-2 gap-y-1.5">
+        {origin.title && <Row k="Title" v={origin.title} />}
+        {origin.uploader && <Row k="Channel" v={origin.uploader} />}
+        <Row k="Part" v={origin.section ? `${formatClock(origin.section.start)} – ${formatClock(origin.section.end)}` : 'Whole video'} />
+        <Row k="Link" v={origin.url} />
+      </dl>
+      {chapters.length > 0 && (
+        <ul className="mt-2 space-y-0.5" aria-label="Chapters">
+          {chapters.map((c, i) => (
+            <li key={i}>
+              <button
+                type="button"
+                className="flex w-full gap-2 rounded px-1 py-0.5 text-left hover:bg-surface-2"
+                onClick={() => seek(c.start * 1e6)}
+                title="Jump here"
+              >
+                <span className="tabular w-10 shrink-0 text-subtle">{formatClock(c.start)}</span>
+                <span className="min-w-0 flex-1 truncate text-text">{c.title || 'Untitled chapter'}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dbToGain, placeBuffer } from './audio-scheduler';
+import { dbToGain, joinBuffers, placeBuffer } from './audio-scheduler';
 
 const clip = { start: 10, end: 20, sourceIn: 100 };
 const anchor = { ctx: 5, timeline: 10 };
@@ -55,5 +55,42 @@ describe('placeBuffer at other speeds', () => {
     const q = placeBuffer(fast, { timestamp: 104, duration: 1 }, { ctx: 1, timeline: 12.25 }, 12.25)!;
     expect(q.offset).toBeCloseTo(0.5);
     expect(q.duration).toBeCloseTo(0.5);
+  });
+});
+
+describe('joinBuffers', () => {
+  class FakeBuffer {
+    readonly data: Float32Array[];
+    constructor(
+      readonly numberOfChannels: number,
+      readonly length: number,
+      readonly sampleRate: number,
+    ) {
+      this.data = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+    }
+    getChannelData(c: number): Float32Array {
+      return this.data[c]!;
+    }
+    copyToChannel(src: Float32Array, c: number, at: number): void {
+      this.data[c]!.set(src, at);
+    }
+  }
+  const ctx = { createBuffer: (ch: number, len: number, rate: number) => new FakeBuffer(ch, len, rate) } as unknown as BaseAudioContext;
+  const part = (timestamp: number, value: number) => {
+    const buffer = new FakeBuffer(2, 4, 4);
+    buffer.data.forEach((d) => d.fill(value));
+    return { buffer: buffer as unknown as AudioBuffer, timestamp, duration: 1 };
+  };
+
+  it('places each part at its timestamp, leaving gaps silent', () => {
+    const joined = joinBuffers(ctx, [part(10, 1), part(11, 2), part(12.5, 3)]);
+    expect(joined.timestamp).toBe(10);
+    expect(joined.duration).toBe(3.5);
+    expect([...joined.buffer.getChannelData(1)]).toEqual([1, 1, 1, 1, 2, 2, 2, 2, 0, 0, 3, 3, 3, 3]);
+  });
+
+  it('returns a single part unchanged', () => {
+    const one = part(0, 1);
+    expect(joinBuffers(ctx, [one])).toBe(one);
   });
 });

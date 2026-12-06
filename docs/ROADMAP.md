@@ -72,14 +72,16 @@ Built; decisions and measurements in [ADR 0004](adr/0004-v0.2-style.md).
 - [x] `npm run e2e` builds that short through the app (hook title from the text library, punch-in, `Ctrl+D` dissolve, fades, music on A2) and exports it; 58 golden frames cover every effect, every video transition and every text animation. *(make one by hand with real footage too)*
 
 ### v0.3 "Ship": links, full export, polish
-- **Link import:** YouTube, Twitch, Kick. Section download, quality choice, YouTube heatmap/chapters saved, download queue, rights notice (req #2).
-- **Tools manager:** yt-dlp + Deno downloaded on first use, checksum-verified, weekly auto-update, "Update now".
-- **Full export:** MP4 (H.264/H.265), MOV, WebM (VP9/AV1), GIF, audio-only; platform presets; resolution/fps; **target file size**; GPU encoder auto-detect with software fallback; cover image; **batch export queue** with filename patterns (req #13).
-- **Content-pack loader** (SPEC §9.4): safe-zone overlays, text/effect presets and LUTs now update without an app release.
-- Settings screen (general, performance, cache, tools, updates, diagnostics).
-- UX polish pass on both themes; keyboard shortcut reference sheet.
+Built; decisions and measurements in [ADR 0005](adr/0005-v0.3-ship.md).
+- [x] **Link import:** YouTube, Twitch, Kick. Section download, quality choice, YouTube heatmap/chapters saved, download queue, rights notice (req #2). *(e2e covers a YouTube section; Twitch and Kick need a hands-on try)*
+- [x] **Tools manager:** yt-dlp + Deno downloaded on first use, checksum-verified, weekly auto-update, "Update now".
+- [x] **Full export:** MP4 (H.264/H.265), MOV, WebM (VP9/AV1), GIF, audio-only; platform presets; resolution/fps; **target file size**; GPU encoder auto-detect with software fallback; cover image; **batch export queue** with filename patterns (req #13).
+- [x] **Content-pack loader** (SPEC §9.4): safe-zone overlays, text/effect presets and LUTs now update without an app release. *(see [content/README.md](../content/README.md) for publishing a pack update)*
+- [x] Settings screen (general, performance, cache, tools, updates, diagnostics).
+- [x] UX polish pass on both themes; keyboard shortcut reference sheet (`?` or `F1`).
 
 **Exit:** a friend installs from `Setup.exe`, imports a YouTube section, makes a short and batch-exports it. All without help.
+- [~] `npm run e2e -- --link` does it through the app: imports a 20 s YouTube section, makes shorts and batch-exports them. *(the friend test needs a published v0.3.0 installer)*
 
 ---
 

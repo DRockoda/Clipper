@@ -1,5 +1,6 @@
 import { measureLoudness, runProcess } from '@clipper/media';
 import { app, nativeImage, type BrowserWindow } from 'electron';
+import type { ExportJob } from '../shared/ipc';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -21,6 +22,9 @@ import { ffmpegPath, ffprobePath } from './paths';
  * - CLIPPER_GOLDEN_DIR=tests/golden: reference images for the golden frames (every effect,
  *   transition and text style). Missing references are created; CLIPPER_GOLDEN_UPDATE=1 rewrites
  *   them all. CLIPPER_CAPTURE_ONLY=golden stops after the golden frames.
+ * - CLIPPER_CAPTURE_LINK=<url>: link import through the UI (network): rights notice and tools
+ *   setup, look-up, a 20-second section at 720p, then the download lands in the project.
+ *   CLIPPER_CAPTURE_ONLY=link runs only that.
  *
  * Never active in the installed app.
  */
@@ -31,6 +35,8 @@ export interface CaptureRequest {
   goldenDir: string | null;
   updateGolden: boolean;
   goldenOnly: boolean;
+  link: string | null;
+  linkOnly: boolean;
 }
 
 export function captureRequest(): CaptureRequest | null {
@@ -42,14 +48,30 @@ export function captureRequest(): CaptureRequest | null {
     .map((p) => resolve(p));
   const sync = process.env['CLIPPER_CAPTURE_SYNC'];
   const golden = process.env['CLIPPER_GOLDEN_DIR'];
+  const only = process.env['CLIPPER_CAPTURE_ONLY'];
+  const linkOnly = only === 'link';
   return {
     dir: resolve(dir),
-    media,
-    sync: sync ? resolve(sync) : null,
+    media: linkOnly ? [] : media,
+    sync: sync && !linkOnly ? resolve(sync) : null,
     goldenDir: golden ? resolve(golden) : null,
     updateGolden: process.env['CLIPPER_GOLDEN_UPDATE'] === '1',
-    goldenOnly: process.env['CLIPPER_CAPTURE_ONLY'] === 'golden',
+    goldenOnly: only === 'golden',
+    link: process.env['CLIPPER_CAPTURE_LINK'] || null,
+    linkOnly,
   };
+}
+
+/** Mean RGB (0..255) of an image file at 180×320, the size the renderer-side check uses. */
+function imageMean(path: string): number[] {
+  const bmp = nativeImage.createFromPath(path).resize({ width: 180, height: 320, quality: 'good' }).toBitmap();
+  const sum = [0, 0, 0];
+  for (let i = 0; i < bmp.length; i += 4) {
+    sum[0]! += bmp[i + 2]!;
+    sum[1]! += bmp[i + 1]!;
+    sum[2]! += bmp[i]!;
+  }
+  return sum.map((v) => Math.round((v / (bmp.length / 4)) * 10) / 10);
 }
 
 /** Same-size frames differing by more than this (mean, 0..255) fail. */
@@ -108,6 +130,10 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
   const report: Record<string, unknown> = { startedAt: new Date().toISOString() };
   const exec = <R = unknown>(code: string): Promise<R> => wc.executeJavaScript(code, true) as Promise<R>;
   const shot = async (name: string): Promise<void> => {
+    // Let React and the compositor finish painting what the last step changed.
+    await exec(
+      `Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 600))])`,
+    );
     const image = await wc.capturePage();
     await writeFile(join(request.dir, `${name}.png`), image.toPNG());
     log.info(`capture: ${name}.png`);
@@ -139,21 +165,322 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await waitFor('media import', mediaReady(expectTotal), 180_000);
   };
 
-  /** Exports the active short through the dialog; returns what the dialog reported. */
+  const jobIds = (): Promise<string[]> => exec<string[]>(`window.clipper.exports.list().then((j) => j.map((x) => x.id))`);
+  /** Waits until `count` jobs queued after `before` have all finished; throws on the first failure. */
+  const waitForExports = async (before: string[], count: number, timeoutMs = 600_000): Promise<ExportJob[]> => {
+    const until = Date.now() + timeoutMs;
+    for (;;) {
+      const fresh = (await exec<ExportJob[]>(`window.clipper.exports.list()`)).filter((j) => !before.includes(j.id));
+      const failed = fresh.find((j) => j.state === 'error' || j.state === 'cancelled');
+      if (failed) throw new Error(`Export of ${failed.shortName} (${failed.format}) ${failed.state}: ${failed.error ?? ''}`);
+      if (fresh.length >= count && fresh.every((j) => j.state === 'done')) return fresh;
+      if (Date.now() > until) throw new Error('Timed out waiting for exports');
+      await sleep(400);
+    }
+  };
+
+  /** Exports the active short through the dialog and the queue. */
   const exportActive = async (label: string): Promise<{ file: string; elapsedText: string }> => {
-    devDialogs.exportDir = request.dir;
+    const before = await jobIds();
     await clickButton('Export', 'header');
-    await waitFor('export dialog', `document.querySelector('[role=dialog]')`, 5000);
+    await waitFor('export dialog', `document.querySelector('[role=dialog][aria-label="Export"]')`, 5000);
+    await sleep(300);
     if (label) await shot(label);
     await clickButton('Export', '[role=dialog] .justify-end');
-    await waitFor('export result', `/Exported in|Export failed/.test(document.querySelector('[role=dialog]')?.textContent ?? '')`, 600_000);
-    const text = await exec<string>(`document.querySelector('[role=dialog]')?.textContent ?? ''`);
-    if (text.includes('Export failed')) throw new Error(`Export failed: ${text}`);
-    const file = await exec<string>(`document.querySelector('[role=dialog] p[title]')?.getAttribute('title') ?? ''`);
-    const elapsedText = /Exported in [\d.]+ s/.exec(text)?.[0] ?? '';
-    return { file, elapsedText };
+    const [job] = await waitForExports(before, 1);
+    return { file: job!.path, elapsedText: `Exported in ${((job!.elapsedMs ?? 0) / 1000).toFixed(1)} s` };
   };
-  const closeDialog = (): Promise<void> => clickButton('Close', '[role=dialog]');
+  const closeDialog = async (): Promise<void> => {
+    if (await exec<boolean>(`!!document.querySelector('[role=dialog]')`)) await clickButton('Close', '[role=dialog]');
+  };
+
+  /** A key press as the user would make it (on the focused element, bubbling to window). */
+  const press = (init: { key: string; code: string; ctrlKey?: boolean; shiftKey?: boolean }): Promise<unknown> =>
+    exec(
+      `(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { ...${JSON.stringify(init)}, bubbles: true, cancelable: true }))`,
+    );
+
+  /** Settings (opened with Ctrl+,), each section, diagnostics, then the ? shortcut sheet. */
+  const settingsScreens = async (): Promise<Record<string, unknown>> => {
+    const out: Record<string, unknown> = {};
+    const settingsOpen = `document.querySelector('[role=dialog][aria-label="Settings"]')`;
+    await press({ key: ',', code: 'Comma', ctrlKey: true });
+    await waitFor('settings dialog', settingsOpen, 5000);
+    await sleep(300);
+    await shot('14a-settings-general-light');
+    out['sections'] = await exec<string[]>(
+      `[...document.querySelectorAll('[aria-label="Settings sections"] button')].map((b) => b.textContent)`,
+    );
+    await clickButton('Performance', '[aria-label="Settings sections"]');
+    await waitFor(
+      'cache size',
+      `!document.querySelector('[data-settings-section=performance]')?.textContent?.includes('Measuring')`,
+      10_000,
+    );
+    await shot('14b-settings-performance-light');
+    out['cacheText'] = await exec<string>(
+      `document.querySelector('[data-settings-section=performance]')?.textContent?.match(/[\\d.]+ (KB|MB|GB) used/)?.[0] ?? null`,
+    );
+    await clickButton('Link tools', '[aria-label="Settings sections"]');
+    await sleep(300);
+    out['tools'] = await exec<number>(`document.querySelectorAll('[data-settings-section=tools] .divide-y > div').length`);
+    await clickButton('Updates', '[aria-label="Settings sections"]');
+    await sleep(300);
+    await shot('14c-settings-updates-light');
+    out['updatesText'] = await exec<string>(`document.querySelector('[data-settings-section=updates]')?.textContent ?? ''`);
+    await clickButton('About', '[aria-label="Settings sections"]');
+    await sleep(500);
+    await shot('14d-settings-about-light');
+    const diagnostics = await exec<string>(`window.clipper.app.diagnostics()`);
+    const home = app.getPath('home');
+    const user = home.split(/[\\/]/).pop() ?? '';
+    out['diagnostics'] = {
+      lines: diagnostics.split('\n').length,
+      first: diagnostics.split('\n')[0],
+      // The user's folder or name must not leak (a short name like "a" would match anything, so skip those).
+      leaksHome:
+        diagnostics.toLowerCase().includes(home.toLowerCase()) ||
+        (user.length > 3 && diagnostics.toLowerCase().includes(user.toLowerCase())),
+    };
+    await clickButton('Done', '[role=dialog]');
+    await sleep(200);
+    await press({ key: '?', code: 'Slash', shiftKey: true });
+    await waitFor('shortcut sheet', `document.querySelector('[role=dialog][aria-label="Keyboard shortcuts"]')`, 5000);
+    await sleep(300);
+    await shot('15-shortcuts-light');
+    out['shortcutGroups'] = await exec<number>(`document.querySelectorAll('[role=dialog][aria-label="Keyboard shortcuts"] h3').length`);
+    await press({ key: 'Escape', code: 'Escape' });
+    await sleep(200);
+    out['closed'] = await exec<boolean>(`!document.querySelector('[role=dialog]')`);
+    return out;
+  };
+
+  /** Batch export through the dialog: every short at once, with the Shorts preset. */
+  const batchExport = async (): Promise<Record<string, unknown>> => {
+    const before = await jobIds();
+    await clickButton('Export', 'header');
+    await waitFor('export dialog', `document.querySelector('[role=dialog][aria-label="Export"]')`, 5000);
+    await clickButton('All', '[role=dialog]');
+    await clickButton('Shorts', '[role=dialog] [aria-label="Platform preset"]');
+    await sleep(400);
+    await shot('09a-batch-export-dialog-dark');
+    const count = await exec<number>(`document.querySelectorAll('[role=dialog] input[type=checkbox]:checked').length`);
+    await clickButton('Export', '[role=dialog] .justify-end');
+    await sleep(1500);
+    await shot('09b-export-queue-dark');
+    const jobs = await waitForExports(before, count);
+    const files = [];
+    for (const j of jobs) files.push({ short: j.shortName, file: j.path, ...(await probeExport(j.path)) });
+    return { count, files };
+  };
+
+  /** Every other format through the queue, from one short: H.265 with a cover, MOV, VP9, AV1, GIF, sound only, and H.264 capped at 1 MB. */
+  const formatMatrix = async (shortId: string): Promise<Record<string, unknown>> => {
+    const cases: Array<Record<string, unknown>> = [
+      { format: 'mp4-h265', cover: 'middle' },
+      { format: 'mov-h264' },
+      { format: 'webm-vp9' },
+      { format: 'webm-av1', resolution: '720' },
+      { format: 'gif' },
+      { format: 'mp3' },
+      { format: 'wav' },
+      { format: 'm4a' },
+      { format: 'mp4-h264', targetSizeMb: 1 },
+    ];
+    const before = await jobIds();
+    const t0 = Date.now();
+    for (const c of cases)
+      await exec(
+        `${T}.exports.exportShorts([${JSON.stringify(shortId)}], { ...${T}.core.DEFAULT_EXPORT_OPTIONS, ...${JSON.stringify(c)} })`,
+      );
+    // Later dialog exports start from the defaults again.
+    await exec(`localStorage.removeItem('clipper.exportOptions')`);
+    const jobs = await waitForExports(before, cases.length, 900_000);
+    const results = [];
+    for (const j of jobs) {
+      results.push({
+        format: j.format,
+        target: j.format === 'mp4-h264' ? 1 : null,
+        file: j.path,
+        sizeBytes: j.sizeBytes,
+        encoder: j.encoder,
+        elapsedMs: j.elapsedMs,
+        note: j.note,
+        cover: j.coverPath ? nativeImage.createFromPath(j.coverPath).getSize() : null,
+        ...(await probeExport(j.path)),
+      });
+    }
+    return { totalMs: Date.now() - t0, results };
+  };
+
+  /**
+   * Content packs: the built-in pack is loaded; a pack look looks the same in the preview window and
+   * in the hidden export window (its cover image); the TikTok safe zones show; and, with a test
+   * manifest, a pack downloads while a tampered and an off-site one are refused.
+   */
+  const contentPacks = async (): Promise<Record<string, unknown>> => {
+    const C = `${T}.content.useContent.getState()`;
+    const shortId = await exec<string>(`${T}.editor.activeShort().id`);
+    const loaded = await exec<Record<string, unknown>>(
+      `(() => { const s = ${C}; return { packs: s.info.map((p) => p.id + '@' + p.version + ':' + p.source), looks: s.library.looks.map((l) => l.id), textPresets: s.library.textPresets.map((p) => p.id), starters: s.library.effectPresets.map((p) => p.id), zones: s.library.safeZones.map((z) => z.id), filterOptions: ${T}.core.effectDef('filter').params[0].options.map((o) => o.value), problems: s.library.problems }; })()`,
+    );
+    const clipId = await exec<string>(`${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items[0].id`);
+    await exec(
+      `${T}.editor.applyEffectPresetTo(${C}.library.effectPresets.find((p) => p.id === 'starter-golden'), ${JSON.stringify(clipId)})`,
+    );
+    await exec(`${T}.playback.setSafeZoneId('tiktok'); ${T}.playback.setSafeZones(true); ${T}.playback.seek(1.2e6)`);
+    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Inspector')?.click()`);
+    await sleep(900);
+    await shot('08f-content-pack-dark');
+    const zoneShown = await exec<string | null>(`document.querySelector('[data-safe-zone]')?.getAttribute('data-safe-zone') ?? null`);
+    await exec(`${T}.playback.setSafeZones(false)`);
+    const still = await exec<number[]>(`${T}.stillMean(${JSON.stringify(shortId)}, 1.2e6)`);
+    const plain = await exec<number[]>(`${T}.stillMean(${JSON.stringify(shortId)}, 1.2e6, true)`);
+    const before = await jobIds();
+    await exec(
+      `${T}.exports.exportShorts([${JSON.stringify(shortId)}], { ...${T}.core.DEFAULT_EXPORT_OPTIONS, resolution: '720', cover: 'playhead', normalizeLoudness: false })`,
+    );
+    await exec(`localStorage.removeItem('clipper.exportOptions')`);
+    const [job] = await waitForExports(before, 1);
+    const cover = job?.coverPath ? imageMean(job.coverPath) : null;
+    await exec(`${T}.editor.undo()`);
+    let download: unknown = null;
+    if (process.env['CLIPPER_CONTENT_MANIFEST'])
+      download = await exec(
+        `${T}.content.checkContentNow().then((s) => { const lib = ${C}.library; return { state: s.state, message: s.message, packs: s.info.map((p) => p.id + '@' + p.version + ':' + p.source), look: lib.looks.some((l) => l.id === 'e2e-look'), text: lib.textPresets.some((p) => p.id === 'e2e-title'), filter: ${T}.core.effectDef('filter').params[0].options.some((o) => o.value === 'e2e-look') }; })`,
+      );
+    return { ...loaded, zoneShown, still, plain, cover, download };
+  };
+
+  /** Types into a React-controlled input (and commits it, for fields that save on blur). */
+  const typeInto = (selector: string, value: string): Promise<unknown> =>
+    exec(`(() => {
+      const i = document.querySelector(${JSON.stringify(selector)});
+      if (!i) throw new Error('No input ' + ${JSON.stringify(selector)});
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(value)});
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+      i.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    })()`);
+
+  /** Paste a link, look it up, pick 720p and 1:00–1:20, download: the file lands in the project with its link data. */
+  const linkImport = async (url: string): Promise<Record<string, unknown>> => {
+    const dialog = '[role=dialog][aria-label="Import from a link"]';
+    await exec(`document.querySelector('[role=tablist][aria-label=Library] [role=tab]')?.click()`); // the Media tab
+    await sleep(300);
+    await clickButton('Paste a link');
+    await waitFor('link dialog', `document.querySelector('${dialog}')`, 5000);
+    const accepted = await exec<boolean>(`window.clipper.settings.get().then((s) => s.linkRightsAccepted)`);
+    const ready = await exec<boolean>(`window.clipper.tools.status().then((s) => s.ready)`);
+    if (!accepted || !ready) {
+      await sleep(400);
+      await shot('20-link-setup-dark');
+      await clickButton(accepted ? 'Set up' : 'Agree and set up', `${dialog} .justify-end`);
+    }
+    await waitFor('link tools', `document.querySelector('${dialog} input[aria-label="Video link"]')`, 600_000);
+    await typeInto(`${dialog} input[aria-label="Video link"]`, url);
+    await sleep(200);
+    const t0 = Date.now();
+    await clickButton('Look up', dialog);
+    await waitFor(
+      'link lookup',
+      `document.querySelector('${dialog} [role=radiogroup]') || document.querySelector('${dialog} .text-danger')`,
+      120_000,
+    );
+    const lookupMs = Date.now() - t0;
+    const lookupError = await exec<string | null>(`document.querySelector('${dialog} .text-danger')?.textContent ?? null`);
+    if (lookupError) throw new Error(`Link lookup failed: ${lookupError}`);
+    await clickButton('720p', `${dialog} [role=radiogroup]`);
+    const sectionOn = await exec<boolean>(`document.querySelector('${dialog} [role=switch]')?.getAttribute('aria-checked') === 'true'`);
+    if (!sectionOn) await clickButton('Only download a part', dialog);
+    await sleep(200);
+    await typeInto(`${dialog} input[aria-label^="Section start"]`, '1:00');
+    await sleep(100);
+    await typeInto(`${dialog} input[aria-label^="Section end"]`, '1:20');
+    await sleep(400);
+    await shot('21-link-lookup-dark');
+    const downloadLabel = await exec<string>(`[...document.querySelectorAll('${dialog} .justify-end button')].pop()?.textContent ?? ''`);
+    await clickButton('Download', `${dialog} .justify-end`);
+    await waitFor('link dialog closed', `!document.querySelector('${dialog}')`, 10_000);
+    await sleep(1500);
+    await shot('22-link-downloading-dark');
+    const t1 = Date.now();
+    const until = Date.now() + 300_000;
+    for (;;) {
+      const jobs = await exec<Array<{ state: string; error: string | null }>>(`window.clipper.links.list()`);
+      const failed = jobs.find((j) => j.state === 'error');
+      if (failed) throw new Error(`Link download failed: ${failed.error}`);
+      const imported = await exec<boolean>(
+        `(() => { const s = ${T}.state(); const m = s.doc.project.media.find((a) => a.origin.type === 'url'); return !!m && s.media[m.id]?.status === 'ready'; })()`,
+      );
+      if (imported && (await exec<boolean>(mediaReady(1)))) break;
+      if (Date.now() > until) throw new Error('Timed out waiting for the link download');
+      await sleep(500);
+    }
+    const downloadMs = Date.now() - t1;
+    const asset = await exec<{
+      id: string;
+      name: string;
+      durationMicros: number;
+      width: number;
+      height: number;
+      origin: Record<string, unknown>;
+    }>(
+      `(() => { const a = ${T}.state().doc.project.media.find((m) => m.origin.type === 'url'); return { id: a.id, name: a.name, durationMicros: a.durationMicros, width: a.width, height: a.height, origin: a.origin }; })()`,
+    );
+    await exec(`${T}.editor.selectMedia(${JSON.stringify(asset.id)})`);
+    await waitFor('source view', `${T}.state().mode === 'source'`, 5000);
+    await sleep(2500);
+    await shot('23-link-imported-dark');
+    // Before exporting: the export queue's rows have the same button.
+    const leftInList = await exec<number>(`document.querySelectorAll('li [aria-label="Remove from list (keeps the file)"]').length`);
+
+    // The v0.3 exit check: two shorts cut from the downloaded section, then exported together.
+    const id = JSON.stringify(asset.id);
+    for (const [from, to] of [
+      [1, 7],
+      [10, 16],
+    ] as const) {
+      await exec(`${T}.editor.selectMedia(${id})`);
+      await waitFor('source view', `${T}.state().mode === 'source'`, 5000);
+      await exec(`${T}.editor.setSourceRange(${id}, { in: ${from * 1e6}, out: ${to * 1e6} })`);
+      // The undo button's label also contains "Create short" once a short exists, so match the text exactly.
+      await exec(`[...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Create short')?.click()`);
+      await sleep(500);
+    }
+    const fromLink = await exec<number>(
+      `${T}.state().doc.project.shorts.filter((s) => s.tracks.some((t) => t.items.some((i) => i.mediaId === ${id}))).length`,
+    );
+    const before = await jobIds();
+    await clickButton('Export', 'header');
+    await waitFor('export dialog', `document.querySelector('[role=dialog][aria-label="Export"]')`, 5000);
+    await clickButton('All', '[role=dialog]');
+    await sleep(300);
+    const count = await exec<number>(`document.querySelectorAll('[role=dialog] input[type=checkbox]:checked').length`);
+    await clickButton('Export', '[role=dialog] .justify-end');
+    const batch = [];
+    for (const j of await waitForExports(before, count)) batch.push({ short: j.shortName, ...(await probeExport(j.path)) });
+    await shot('24-link-batch-exported-dark');
+
+    const o = asset.origin;
+    return {
+      url,
+      lookupMs,
+      downloadMs,
+      downloadLabel,
+      name: asset.name,
+      durationSec: asset.durationMicros / 1e6,
+      width: asset.width,
+      height: asset.height,
+      site: o['site'],
+      section: o['section'] ?? null,
+      chapters: Array.isArray(o['chapters']) ? o['chapters'].length : 0,
+      heatmap: Array.isArray(o['heatmap']) ? o['heatmap'].length : 0,
+      path: o['path'] ?? null,
+      leftInList,
+      fromLink,
+      batch,
+    };
+  };
 
   try {
     await mkdir(request.dir, { recursive: true });
@@ -164,10 +491,15 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     wc.reload();
     await new Promise<void>((r) => wc.once('did-finish-load', () => r()));
     await waitFor('test hooks', `${T}`, 10_000);
+    // Exports go to the capture folder, starting from the default options.
+    devDialogs.folder = request.dir;
+    await exec(`window.clipper.settings.pickFolder('export')`);
+    devDialogs.folder = null;
+    await exec(`localStorage.removeItem('clipper.exportOptions')`);
     await sleep(600);
     await shot('01-welcome-dark');
 
-    report['goldenFrames'] = await goldenFrames(exec, request);
+    if (!request.linkOnly) report['goldenFrames'] = await goldenFrames(exec, request);
     if (request.goldenOnly) {
       report['ok'] = true;
       return;
@@ -287,11 +619,13 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
           );
         await exec(`${T}.editor.addTextFromPreset(${T}.core.textPreset('hook-bold'), 0); ${T}.playback.seek(1.2e6)`);
         await sleep(900);
+        await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Inspector')?.click()`);
+        await sleep(300);
         await shot('08d-text-inspector-dark');
         await exec(
           `${T}.editor.addEffectTo('punch-in', ${JSON.stringify(clipId)}); ${T}.editor.select([${JSON.stringify(clipId)}], { linked: false }); ${T}.playback.seek(4.2e6)`,
         );
-        await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Effects')?.click()`);
+        await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Inspector')?.click()`);
         await sleep(900);
         await shot('08e-effects-inspector-dark');
         report['style'] = await exec(
@@ -300,6 +634,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
         const styled = await exportActive('');
         await closeDialog();
         exports.push({ short: 'styled', ...styled, ...(await probeExport(styled.file)) });
+        report['batch'] = await batchExport();
+        report['formats'] = await formatMatrix(shortId);
+        report['content'] = await contentPacks();
         await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Media')?.click()`);
       }
     }
@@ -357,18 +694,24 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     }
     report['exports'] = exports;
 
+    if (request.link) report['link'] = await linkImport(request.link);
+
     await clickButton('Lab');
     await sleep(800);
     await shot('11-lab-dark');
     // Theme button cycles dark → light.
     await exec(`document.querySelector('[aria-label^="Dark theme"]')?.click()`);
-    await sleep(500);
+    await waitFor('light theme', `document.documentElement.dataset.theme === 'light'`, 5000);
     await clickButton('Editor');
-    await sleep(1200);
+    await waitFor('editor view', `document.querySelector('[role=tablist][aria-label=Library]')`, 5000);
+    await sleep(2000);
     await shot('12-editor-light');
     await exec(`${T}.editor.setMode('source')`);
-    await sleep(800);
+    await waitFor('source mode', `${T}.state().mode === 'source'`, 5000);
+    await sleep(1500);
+    log.info();
     await shot('13-source-light');
+    report['settings'] = await settingsScreens();
     // Leave the theme as it was.
     await exec(`localStorage.setItem('clipper.theme', 'dark')`);
     report['ok'] = true;
@@ -383,6 +726,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await writeFile(join(request.dir, 'capture-report.json'), JSON.stringify(report, null, 2)).catch(() => undefined);
     devDialogs.nextPick = null;
     devDialogs.exportDir = null;
+    devDialogs.folder = null;
     app.quit();
   }
 }

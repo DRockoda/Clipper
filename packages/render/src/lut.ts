@@ -51,8 +51,28 @@ export function lookNames(): string[] {
   return Object.keys(LOOKS);
 }
 
-/** RGBA8 cube data, red fastest, then green, then blue. */
+/** Looks from content packs (.cube files), already resampled to LUT_SIZE³ RGBA8. They win over built-in looks with the same id. */
+const registered = new Map<string, Uint8Array>();
+let revision = 0;
+
+export function setRegisteredLuts(luts: ReadonlyMap<string, Uint8Array>): void {
+  registered.clear();
+  for (const [id, data] of luts) {
+    if (data.length !== LUT_SIZE ** 3 * 4) throw new Error(`LUT ${id} must be ${LUT_SIZE}³ RGBA`);
+    registered.set(id, data);
+  }
+  revision++;
+}
+
+/** Changes whenever the registered looks do (GPU textures are cached per revision). */
+export function lutRevision(): number {
+  return revision;
+}
+
+/** RGBA8 cube data, red fastest, then green, then blue. Unknown looks are the identity (no change). */
 export function buildLut(look: string, size = LUT_SIZE): Uint8Array {
+  const pack = size === LUT_SIZE ? registered.get(look) : undefined;
+  if (pack) return pack;
   const fn = LOOKS[look] ?? ((c: Rgb) => c);
   const data = new Uint8Array(size * size * size * 4);
   let o = 0;

@@ -1,6 +1,6 @@
 import { num, str, type ParamValue } from '@clipper/core';
 import type { Compositor, RenderTarget } from './compositor';
-import { buildLut, LUT_SIZE } from './lut';
+import { buildLut, LUT_SIZE, lutRevision } from './lut';
 import { BLUR_1D, HEADER } from './shaders';
 
 /**
@@ -197,10 +197,12 @@ function lutFor(c: Compositor, look: string): number {
     map = new Map();
     luts.set(c, map);
   }
-  let id = map.get(look);
+  // Pack looks can change while the app runs: textures are keyed by the registry revision.
+  const key = `${look}#${lutRevision()}`;
+  let id = map.get(key);
   if (id === undefined) {
     id = c.createTexture3d(LUT_SIZE, buildLut(look));
-    map.set(look, id);
+    map.set(key, id);
   }
   return id;
 }

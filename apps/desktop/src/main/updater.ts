@@ -9,6 +9,15 @@ const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 let status: UpdaterStatus = { state: 'idle', currentVersion: app.getVersion() };
 let window: BrowserWindow | null = null;
+let channel: 'stable' | 'beta' = 'stable';
+
+/** Beta gets GitHub pre-releases too (Settings → Updates). Takes effect at the next check. */
+export function setUpdateChannel(next: 'stable' | 'beta'): void {
+  channel = next;
+  autoUpdater.allowPrerelease = process.env.CLIPPER_UPDATE_CHANNEL === 'beta' || channel === 'beta';
+  // Moving back to stable may mean "downgrading" from a beta; electron-updater only does that when asked.
+  autoUpdater.allowDowngrade = channel === 'stable' && /-/.test(app.getVersion());
+}
 
 function setStatus(next: Omit<UpdaterStatus, 'currentVersion'>): void {
   status = { ...next, currentVersion: app.getVersion() };
@@ -36,7 +45,7 @@ export function initUpdater(win: BrowserWindow): void {
   autoUpdater.logger = log;
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.allowPrerelease = process.env.CLIPPER_UPDATE_CHANNEL === 'beta';
+  setUpdateChannel(channel);
   const overrideUrl = process.env.CLIPPER_UPDATE_URL;
   if (!overrideUrl && !updatesConfigured()) {
     setStatus({ state: 'disabled', message: 'This build was made without an update source.' });

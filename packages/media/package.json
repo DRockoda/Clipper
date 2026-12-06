@@ -2,7 +2,7 @@
   "name": "@clipper/media",
   "version": "0.0.0",
   "private": true,
-  "description": "FFmpeg/ffprobe wrappers, ingest classification and the background job runner. Node only.",
+  "description": "FFmpeg/ffprobe wrappers, ingest classification, the background job runner and the yt-dlp/Deno tools manager. Node only.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@clipper/core": "*"
+    "@clipper/core": "*",
+    "zod": "^4.6.7"
   }
 }

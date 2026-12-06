@@ -90,3 +90,23 @@ export function formatTimecode(time: Micros, fps?: Rational): string {
 function pad(n: number): string {
   return n.toString().padStart(2, '0');
 }
+
+/** Whole seconds as m:ss or h:mm:ss (link sections, durations). */
+export function formatClock(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
+}
+
+/** "1:02:00", "62:00", "3720", "1h2m" → seconds, or null. */
+export function parseClock(text: string): number | null {
+  const t = text.trim().toLowerCase();
+  if (!t) return null;
+  const hms = /^(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+(?:\.\d+)?)s)?$/.exec(t);
+  if (hms && (hms[1] || hms[2] || hms[3])) return Number(hms[1] ?? 0) * 3600 + Number(hms[2] ?? 0) * 60 + Number(hms[3] ?? 0);
+  const parts = t.split(':');
+  if (parts.length > 3 || parts.some((p) => !/^\d+(?:\.\d+)?$/.test(p))) return null;
+  return parts.reduce((acc, p) => acc * 60 + Number(p), 0);
+}

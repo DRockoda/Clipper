@@ -16,6 +16,7 @@ import {
   findItem,
   findTransition,
   MARKER_COLORS,
+  mediaFilePath,
   normalizeTransitions,
   hasLinks,
   History,
@@ -43,6 +44,7 @@ import {
   type EffectStackPreset,
   type Marker,
   type MediaAsset,
+  type MediaOrigin,
   type Project,
   type Short,
   type TextPreset,
@@ -53,10 +55,12 @@ import type {
   DerivedEvent,
   IngestEvent,
   IngestSummary,
+  LinkJob,
   OpenedProject,
   RecentProject,
   RecoverableProject,
 } from '../../../shared/ipc';
+import { onLinkJobs, settings } from './services';
 
 /**
  * The document being edited, its undo history, selection, and the runtime state of its media
@@ -706,10 +710,11 @@ function setDoc(opened: { project: Project; path: string | null; saved: Project 
     missingMediaIds: missing,
   });
   // Re-import present media (cached results come back in milliseconds).
-  const present = opened.project.media.filter(
-    (m): m is MediaAsset & { origin: { type: 'file'; path: string } } => m.origin.type === 'file' && !missing.includes(m.id),
-  );
-  if (present.length) void startIngest(present.map((m) => ({ type: 'existing', mediaId: m.id, path: m.origin.path })));
+  const present = opened.project.media.flatMap((m) => {
+    const path = mediaFilePath(m.origin);
+    return path && !missing.includes(m.id) ? [{ type: 'existing' as const, mediaId: m.id, path }] : [];
+  });
+  if (present.length) void startIngest(present);
 }
 
 /** Runs `action` now, or after the user saves/discards unsaved changes. */
@@ -843,7 +848,7 @@ export async function discardRecovery(projectId: string): Promise<void> {
 
 // ------------------------------------------------------------------ media import
 
-type JobEntry = { type: 'new'; key: string; path: string } | { type: 'existing'; mediaId: string; path: string };
+type JobEntry = { type: 'new'; key: string; path: string; link?: LinkJob } | { type: 'existing'; mediaId: string; path: string };
 
 const jobs = new Map<string, JobEntry[]>();
 /** Events that arrived before ingest() returned their job id. */
@@ -856,6 +861,20 @@ export async function importFiles(paths?: string[]): Promise<void> {
   await startIngest(picked.map((path) => ({ type: 'new', key: '', path })));
 }
 
+/** Finished link downloads already added to a project this session. */
+const importedDownloads = new Set<string>();
+
+/** Adds a finished link download to the open project, with its link, section, chapters and heatmap. */
+export async function importDownloaded(job: LinkJob): Promise<void> {
+  if (!get().doc || !job.path || job.state !== 'done') return;
+  importedDownloads.add(job.id);
+  await startIngest([{ type: 'new', key: '', path: job.path, link: job }]);
+}
+
+export function isDownloadImported(jobId: string): boolean {
+  return importedDownloads.has(jobId);
+}
+
 export async function relinkMedia(mediaId: string): Promise<void> {
   const media = mediaAsset(mediaId);
   if (!media) return;
@@ -863,7 +882,10 @@ export async function relinkMedia(mediaId: string): Promise<void> {
   if (!path) return;
   commitProject('Relink media', (p) => ({
     ...p,
-    media: p.media.map((m) => (m.id === mediaId ? { ...m, origin: { type: 'file', path } } : m)),
+    // A downloaded link keeps its link details; only the file moves.
+    media: p.media.map((m) =>
+      m.id === mediaId ? { ...m, origin: m.origin.type === 'url' ? { ...m.origin, path, relPath: undefined } : { type: 'file', path } } : m,
+    ),
   }));
   set((s) => ({ missingMediaIds: s.missingMediaIds.filter((id) => id !== mediaId) }));
   updateRuntime(mediaId, { status: 'importing', stage: 'queued', fraction: 0, error: null });
@@ -913,12 +935,30 @@ function onIngestEvent(e: IngestEvent): void {
     set((s) => ({ pending: s.pending.map((p) => (p.key === entry.key ? { ...p, error: e.message } : p)) }));
   } else {
     set((s) => ({ pending: s.pending.filter((p) => p.key !== entry.key) }));
-    addImportedMedia(e.result, entry.path);
+    addImportedMedia(e.result, entry.path, entry.link);
   }
   if (e.type !== 'progress' && e.index === entries.length - 1) jobs.delete(e.jobId);
 }
 
-function addImportedMedia(summary: IngestSummary, path: string): void {
+/** Where an imported file came from: a local file, or a link download with its details. */
+function originFor(path: string, link?: LinkJob): MediaOrigin {
+  if (!link) return { type: 'file', path };
+  return {
+    type: 'url',
+    url: link.url,
+    site: link.site,
+    path,
+    title: link.title,
+    ...(link.section ? { section: link.section } : {}),
+    ...(link.meta.uploader ? { uploader: link.meta.uploader } : {}),
+    ...(link.meta.chapters.length ? { chapters: link.meta.chapters.slice(0, 500) } : {}),
+    ...(link.meta.heatmap.length
+      ? { heatmap: link.meta.heatmap.slice(0, 2000).map((h) => ({ ...h, value: Math.min(1, Math.max(0, h.value)) })) }
+      : {}),
+  };
+}
+
+function addImportedMedia(summary: IngestSummary, path: string, link?: LinkJob): void {
   const doc = get().doc;
   if (!doc) return;
   if (summary.kind === 'unsupported') {
@@ -934,8 +974,8 @@ function addImportedMedia(summary: IngestSummary, path: string): void {
   const asset: MediaAsset = {
     id: createId('media'),
     kind: summary.kind,
-    name: baseName(path),
-    origin: { type: 'file', path },
+    name: link ? link.title : baseName(path),
+    origin: originFor(path, link),
     fingerprint: summary.fingerprint,
     durationMicros: summary.kind === 'image' ? 0 : secondsToMicros(summary.durationSec ?? 0),
     width: summary.width ?? 0,
@@ -1083,14 +1123,25 @@ export function initEditor(): void {
     void window.clipper.project.setState(state);
   });
 
-  // Autosave unsaved work every 30 s.
+  // Autosave unsaved work (every 30 s unless changed in Settings).
   let lastAutosaved: Project | null = null;
-  setInterval(() => {
+  const autosave = (): void => {
     const s = get();
-    if (!s.doc || !isDirty(s) || s.doc.project === lastAutosaved || gestureBase) return;
-    lastAutosaved = s.doc.project;
-    window.clipper.project.autosave(s.doc.project, s.doc.path).catch((err: unknown) => console.warn('autosave failed', err));
-  }, AUTOSAVE_MS);
+    if (s.doc && isDirty(s) && s.doc.project !== lastAutosaved && !gestureBase) {
+      lastAutosaved = s.doc.project;
+      window.clipper.project.autosave(s.doc.project, s.doc.path).catch((err: unknown) => console.warn('autosave failed', err));
+    }
+    setTimeout(autosave, (settings().autosaveSeconds || AUTOSAVE_MS / 1000) * 1000);
+  };
+  setTimeout(autosave, AUTOSAVE_MS);
+
+  // A link download that just finished goes straight into the open project.
+  onLinkJobs((jobs, previous) => {
+    for (const job of jobs) {
+      const before = previous.find((p) => p.id === job.id);
+      if (job.state === 'done' && before && before.state !== 'done' && !importedDownloads.has(job.id)) void importDownloaded(job);
+    }
+  });
 
   void refreshRecents();
   void window.clipper.project.recoverable().then((recoverable) => set({ recoverable }));
@@ -1100,7 +1151,8 @@ function baseName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-function errorText(err: unknown): string {
+/** An error as plain text, without the prefix Electron adds to errors from main. */
+export function errorText(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
   // Electron prefixes errors thrown in main handlers.
   return message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');

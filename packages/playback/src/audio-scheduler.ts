@@ -71,6 +71,27 @@ export function placeBuffer(
   return { when: anchor.ctx + (from - anchor.timeline), offset: (from - bufStart) * rate, duration: (to - from) * rate };
 }
 
+/**
+ * Joins consecutive decoded buffers (same rate and channel count) into one, each at its own
+ * timestamp, so an offline mix needs one source node per few seconds instead of one per packet.
+ */
+export function joinBuffers(ctx: BaseAudioContext, parts: readonly WrappedAudioBuffer[]): WrappedAudioBuffer {
+  if (parts.length === 1) return parts[0]!;
+  const first = parts[0]!;
+  const last = parts[parts.length - 1]!;
+  const rate = first.buffer.sampleRate;
+  const channels = first.buffer.numberOfChannels;
+  const length = Math.round((last.timestamp - first.timestamp) * rate) + last.buffer.length;
+  const out = ctx.createBuffer(channels, length, rate);
+  for (const part of parts) {
+    const at = Math.round((part.timestamp - first.timestamp) * rate);
+    const n = Math.min(part.buffer.length, length - at);
+    if (at < 0 || n <= 0) continue;
+    for (let c = 0; c < channels; c++) out.copyToChannel(part.buffer.getChannelData(c).subarray(0, n), c, at);
+  }
+  return { buffer: out, timestamp: first.timestamp, duration: length / rate };
+}
+
 /** dB → linear gain. -60 dB and below is silence. */
 export function dbToGain(db: number): number {
   return db <= -60 ? 0 : Math.pow(10, db / 20);
@@ -99,10 +120,16 @@ export class AudioScheduler {
   private readonly sinks = new Map<string, Promise<AudioBufferSink | null>>();
   onError?: (clip: AudioClip, error: unknown) => void;
 
+  /**
+   * `coalesceSec`: join decoded packets into buffers about this long before scheduling (offline
+   * export). Every source node costs time in every render block, so thousands of 20 ms nodes made
+   * long mixes slow down with the square of their length.
+   */
   constructor(
     private readonly ctx: BaseAudioContext,
     private readonly destination: AudioNode,
     private readonly openTrack: AudioTrackOpener,
+    private readonly options: { coalesceSec?: number } = {},
   ) {}
 
   /** Starts a new schedule: timeline time `anchor.timeline` plays at context time `anchor.ctx`. */
@@ -224,37 +251,66 @@ export class AudioScheduler {
         const sourceTo = clip.sourceIn + (clip.end - clip.start) * rate;
         stream.iterator = sink.buffers(sourceFrom, sourceTo);
       }
-      while (gen === this.generation && !stream.done && stream.scheduledUntil < horizon) {
-        const result = await stream.iterator.next();
-        if (gen !== this.generation) return;
-        if (result.done) {
-          stream.done = true;
-          return;
+      const coalesce = this.options.coalesceSec ?? 0;
+      const held: WrappedAudioBuffer[] = [];
+      const flush = (): void => {
+        if (held.length) this.scheduleBuffer(stream, joinBuffers(this.ctx, held));
+        held.length = 0;
+      };
+      try {
+        while (gen === this.generation && !stream.done && stream.scheduledUntil < horizon) {
+          const result = await stream.iterator.next();
+          if (gen !== this.generation) return;
+          if (result.done) {
+            stream.done = true;
+            break;
+          }
+          const value = result.value;
+          const rate = clip.rate ?? 1;
+          stream.scheduledUntil = Math.max(stream.scheduledUntil, clip.start + (value.timestamp - clip.sourceIn + value.duration) / rate);
+          if (!coalesce) {
+            this.scheduleBuffer(stream, value);
+            continue;
+          }
+          const head = held[0];
+          if (
+            head &&
+            (head.buffer.sampleRate !== value.buffer.sampleRate || head.buffer.numberOfChannels !== value.buffer.numberOfChannels)
+          )
+            flush();
+          held.push(value);
+          if (value.timestamp + value.duration - held[0]!.timestamp >= coalesce) flush();
         }
-        const placement = placeBuffer(clip, result.value, this.anchor, this.notBefore);
-        const rate = clip.rate ?? 1;
-        const bufEnd = clip.start + (result.value.timestamp - clip.sourceIn + result.value.duration) / rate;
-        stream.scheduledUntil = Math.max(stream.scheduledUntil, bufEnd);
-        if (!placement) continue;
-        const node = this.ctx.createBufferSource();
-        node.buffer = result.value.buffer;
-        if (rate !== 1) node.playbackRate.value = rate;
-        node.connect(stream.gain);
-        // A buffer that should already be playing starts now, skipping what was missed.
-        const late = Math.max(0, this.ctx.currentTime - placement.when);
-        if (late * rate >= placement.duration) continue;
-        node.start(placement.when + late, placement.offset + late * rate, placement.duration - late * rate);
-        stream.nodes.add(node);
-        node.onended = () => {
-          stream.nodes.delete(node);
-          node.disconnect();
-        };
+      } finally {
+        if (gen === this.generation) flush();
       }
     } catch (err) {
       if (gen !== this.generation) return;
       stream.done = true;
       this.onError?.(clip, err);
     }
+  }
+
+  private scheduleBuffer(stream: ClipStream, value: WrappedAudioBuffer): void {
+    const placement = placeBuffer(stream.clip, value, this.anchor, this.notBefore);
+    if (!placement) return;
+    const rate = stream.clip.rate ?? 1;
+    const node = this.ctx.createBufferSource();
+    node.buffer = value.buffer;
+    if (rate !== 1) node.playbackRate.value = rate;
+    node.connect(stream.gain);
+    // A buffer that should already be playing starts now, skipping what was missed.
+    const late = Math.max(0, this.ctx.currentTime - placement.when);
+    if (late * rate >= placement.duration) {
+      node.disconnect();
+      return;
+    }
+    node.start(placement.when + late, placement.offset + late * rate, placement.duration - late * rate);
+    stream.nodes.add(node);
+    node.onended = () => {
+      stream.nodes.delete(node);
+      node.disconnect();
+    };
   }
 
   private sinkFor(url: string): Promise<AudioBufferSink | null> {

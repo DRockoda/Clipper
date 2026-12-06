@@ -1,218 +1,482 @@
-import { shortDuration, type Short } from '@clipper/core';
-import { Button, ProgressBar, Toggle } from '@clipper/ui';
-import { CheckCircle2, FolderOpen } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
-import type { SavedFile } from '../../../shared/ipc';
-import { AUDIO_BITRATE, exportShort, QUALITY_STEPS, videoBitrate, type ExportProgress } from '../engine/short-exporter';
-import { exportResolver } from '../engine/source-short';
-import { activeShort, mediaAsset, pendingDenoise, useEditor } from '../state/editor';
-import { pause } from '../state/playback';
-import { formatDuration, Modal, Segmented, SectionTitle } from './common';
+import {
+  EXPORT_FORMATS,
+  estimateBytes,
+  expandPattern,
+  exportFps,
+  exportSize,
+  GIF_FPS,
+  GIF_RESOLUTIONS,
+  MB,
+  normalizeExportOptions,
+  PATTERN_TOKENS,
+  PLATFORM_PRESETS,
+  platformPreset,
+  presetFitsCanvas,
+  QUALITY_LABELS,
+  shortDuration,
+  targetBitrates,
+  type CoverChoice,
+  type ExportFormat,
+  type ExportOptions,
+  type FpsChoice,
+  type ResolutionChoice,
+  type Short,
+} from '@clipper/core';
+import { Button, cn, Toggle } from '@clipper/ui';
+import { AlertTriangle, FolderOpen } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { activeShort, mediaAsset, notify, pendingDenoise, useEditor } from '../state/editor';
+import { exportShorts, savedExportOptions, shortMediaIds } from '../state/exports';
+import { updateSettings, useServices } from '../state/services';
+import { formatDuration, Modal, SectionTitle, Segmented } from './common';
 
-type Resolution = '1080' | '720';
 const NO_SHORTS: Short[] = [];
-const QUALITY_LABELS = ['Smallest', 'Small', 'Balanced', 'High', 'Best'];
 
-/** Output size: the short side becomes 1080 or 720, keeping the frame's aspect (even numbers for H.264). */
-export function exportSize(short: Short, resolution: Resolution): { width: number; height: number } {
-  const target = Number(resolution);
-  const { width, height } = short.canvas;
-  const scale = target / Math.min(width, height);
-  const even = (n: number): number => Math.max(2, Math.round(n / 2) * 2);
-  return { width: even(width * scale), height: even(height * scale) };
-}
+const FORMAT_GROUPS: Array<{ label: string; formats: ExportFormat[] }> = [
+  { label: 'Video', formats: ['mp4-h264', 'mp4-h265', 'mov-h264', 'webm-vp9', 'webm-av1'] },
+  { label: 'Animation', formats: ['gif'] },
+  { label: 'Sound only', formats: ['mp3', 'wav', 'm4a'] },
+];
+
+const VIDEO_RESOLUTIONS: Array<{ value: ResolutionChoice; label: string }> = [
+  { value: '720', label: '720p' },
+  { value: '1080', label: '1080p' },
+  { value: '1440', label: '1440p' },
+  { value: '2160', label: '4K' },
+  { value: 'custom', label: 'Custom' },
+];
+const VIDEO_FPS: FpsChoice[] = ['match', '24', '25', '30', '50', '60'];
+const COVER: Array<{ value: CoverChoice; label: string }> = [
+  { value: 'none', label: 'None' },
+  { value: 'start', label: 'First frame' },
+  { value: 'middle', label: 'Middle' },
+  { value: 'playhead', label: 'Playhead' },
+];
+
+const ratio = (w: number, h: number): string => {
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  const g = gcd(w, h);
+  const [a, b] = [w / g, h / g];
+  return a > 40 || b > 40 ? `${(w / h).toFixed(2)}:1` : `${a}:${b}`;
+};
+
+const formatBytes = (n: number): string => (n < 10 * MB ? `${(n / MB).toFixed(1)} MB` : `${Math.round(n / MB)} MB`);
 
 export function ExportDialog({ onClose }: { onClose: () => void }) {
   const shorts = useEditor((s) => s.doc?.project.shorts ?? NO_SHORTS);
+  const projectName = useEditor((s) => s.doc?.project.name ?? '');
   const media = useEditor((s) => s.media);
-  const [shortId, setShortId] = useState(() => activeShort()?.id ?? shorts[0]?.id ?? '');
-  const [resolution, setResolution] = useState<Resolution>('1080');
-  const [quality, setQuality] = useState(2);
-  const [normalize, setNormalize] = useState(true);
-  const [progress, setProgress] = useState<ExportProgress | null>(null);
-  const [result, setResult] = useState<(SavedFile & { elapsedMs: number; audio: string }) | null>(null);
+  const settings = useServices((s) => s.settings);
+  const [selected, setSelected] = useState<string[]>(() => {
+    const active = activeShort()?.id ?? shorts[0]?.id;
+    return active ? [active] : [];
+  });
+  const [options, setOptionsRaw] = useState<ExportOptions>(() => normalizeExportOptions(savedExportOptions()));
+  const [targetText, setTargetText] = useState(() => String(options.targetSizeMb ?? 50));
+  const [pattern, setPattern] = useState(settings.exportPattern);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const abort = useRef<AbortController | null>(null);
 
-  const short = shorts.find((s) => s.id === shortId) ?? null;
-  const size = short ? exportSize(short, resolution) : { width: 0, height: 0 };
-  const seconds = short ? shortDuration(short) / 1e6 : 0;
-  const bitrate = short ? videoBitrate({ ...size, fps: short.canvas.fps, quality }) : 0;
-  const estimateMb = ((bitrate + AUDIO_BITRATE) * seconds) / 8 / 1e6;
-  const missing = useMemo(() => {
-    if (!short) return [];
-    const ids = new Set(
-      short.tracks.flatMap((t) => t.items.map((i) => (i.type === 'text' ? null : i.mediaId))).filter((x): x is string => !!x),
-    );
-    return [...ids].filter((id) => media[id]?.status !== 'ready');
-  }, [short, media]);
-  // Noise-reduced sound still being made: exporting now would use the noisy original.
-  const cleaning = useMemo(() => (short ? pendingDenoise(short, media) : []), [short, media]);
+  const set = (patch: Partial<ExportOptions>, keepPreset = false): void =>
+    setOptionsRaw((o) => normalizeExportOptions({ ...o, ...patch, ...(keepPreset ? {} : { preset: 'custom' }) }));
+  const applyPreset = (id: string): void => {
+    const p = platformPreset(id);
+    setOptionsRaw((o) => normalizeExportOptions({ ...o, ...p.options, preset: p.id, targetSizeMb: null }));
+  };
+
+  const info = EXPORT_FORMATS[options.format];
+  const chosen = shorts.filter((s) => selected.includes(s.id));
+  const first = chosen[0] ?? null;
+  const preset = platformPreset(options.preset);
+
+  const rows = useMemo(
+    () =>
+      chosen.map((short) => {
+        const size = exportSize(short.canvas, options);
+        const fps = exportFps(short.canvas.fps, options.fps);
+        const seconds = shortDuration(short) / 1e6;
+        const missing = shortMediaIds(short).filter((id) => media[id]?.status !== 'ready');
+        const cleaning = pendingDenoise(short, media);
+        const target = options.targetSizeMb && info.kind === 'video' ? targetBitrates(options.targetSizeMb, seconds, options.format) : null;
+        return {
+          short,
+          size,
+          seconds,
+          bytes: estimateBytes(options, size, fps, seconds),
+          missing,
+          cleaning,
+          targetError: target && 'error' in target ? target.error : null,
+          fitsPreset: presetFitsCanvas(preset, short.canvas),
+        };
+      }),
+    [chosen, options, media, info.kind, preset],
+  );
+
+  const empty = rows.filter((r) => r.seconds <= 0);
+  const blocked = rows.some((r) => r.missing.length || r.cleaning.length || r.targetError) || empty.length > 0;
+  const totalBytes = rows.every((r) => r.bytes !== null) ? rows.reduce((a, r) => a + (r.bytes ?? 0), 0) : null;
+  const misfits = rows.filter((r) => !r.fitsPreset);
+  const firstSize = rows[0]?.size ?? { width: 0, height: 0 };
+  const previewName = first
+    ? `${expandPattern(pattern || '{short}', {
+        project: projectName,
+        short: first.name,
+        preset: preset.label,
+        width: firstSize.width,
+        height: firstSize.height,
+        index: 1,
+        date: new Date(),
+      })}.${info.ext}`
+    : '';
+
+  const savePattern = (): void => {
+    const p = pattern.trim() || '{project} - {short}';
+    setPattern(p);
+    if (p !== settings.exportPattern) void updateSettings({ exportPattern: p });
+  };
 
   const start = async (): Promise<void> => {
-    if (!short) return;
+    if (!chosen.length || blocked) return;
+    setBusy(true);
     setError(null);
-    setResult(null);
-    const safeName = short.name.replace(/[<>:"/\\|?*]/g, '_').trim() || 'short';
-    const target = await window.clipper.media.pickExportPath(`${safeName}.mp4`);
-    if (!target) return;
-    pause();
-    const controller = new AbortController();
-    abort.current = controller;
-    setProgress({ phase: 'audio', fraction: 0 });
     try {
-      const out = await exportShort(
-        short,
-        exportResolver(media),
-        { ...size, fps: short.canvas.fps, quality },
-        { onProgress: setProgress, signal: controller.signal },
+      savePattern();
+      const jobs = await exportShorts(
+        chosen.map((s) => s.id),
+        { ...options, hardware: settings.hardwareEncoding },
       );
-      setProgress({ phase: 'finishing', fraction: 1 });
-      const saved = await window.clipper.media.saveExport({
-        suggestedName: `${safeName}.mp4`,
-        data: out.data,
-        targetPath: target,
-        ...(out.audioWav ? { audioWav: out.audioWav, normalizeLoudness: normalize } : {}),
-      });
-      if (saved) setResult({ ...saved, elapsedMs: out.elapsedMs, audio: out.audio });
+      notify(
+        jobs.length === 1
+          ? `Exporting “${jobs[0]!.shortName}”. You can keep editing.`
+          : `Exporting ${jobs.length} shorts. You can keep editing.`,
+      );
+      onClose();
     } catch (err) {
-      if (!(err instanceof DOMException && err.name === 'AbortError')) setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      abort.current = null;
-      setProgress(null);
+      setError(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err));
+      setBusy(false);
     }
   };
 
-  const busy = progress !== null;
-  const pct = progress ? (progress.phase === 'audio' ? 0.02 : progress.phase === 'video' ? 0.03 + progress.fraction * 0.95 : 0.99) : 0;
+  const toggleShort = (id: string): void => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   return (
     <Modal
-      title="Export short"
-      onClose={busy ? undefined : onClose}
+      title="Export"
+      size="xl"
+      onClose={onClose}
       footer={
-        busy ? (
-          <Button onClick={() => abort.current?.abort()}>Cancel</Button>
-        ) : (
-          <>
-            <Button variant="ghost" onClick={onClose}>
-              {result ? 'Close' : 'Cancel'}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!short || seconds === 0 || missing.length > 0 || cleaning.length > 0}
-              onClick={() => void start()}
-            >
-              {result ? 'Export again' : 'Export'}
-            </Button>
-          </>
-        )
+        <>
+          <span className="tabular mr-auto self-center text-[11px] text-subtle">
+            {chosen.length === 0
+              ? 'Pick at least one short'
+              : `${chosen.length} short${chosen.length === 1 ? '' : 's'} · ${totalBytes === null ? 'size varies' : `about ${formatBytes(totalBytes)}`}`}
+          </span>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={!chosen.length || blocked || busy} onClick={() => void start()}>
+            {chosen.length > 1 ? `Export ${chosen.length} shorts` : 'Export'}
+          </Button>
+        </>
       }
     >
-      <div className="space-y-4">
-        <div>
-          <SectionTitle>Short</SectionTitle>
-          <select
-            className="h-8 w-full rounded-md border border-border bg-surface-2 px-2 text-xs text-text outline-none"
-            value={shortId}
-            disabled={busy}
-            onChange={(e) => setShortId(e.target.value)}
+      <div className="grid grid-cols-[minmax(0,13rem)_minmax(0,1fr)] gap-5">
+        {/* ------------------------------------------------ shorts */}
+        <section className="min-w-0">
+          <SectionTitle
+            action={
+              shorts.length > 1 && (
+                <button
+                  type="button"
+                  className="text-[11px] text-accent-text hover:underline"
+                  onClick={() => setSelected(selected.length === shorts.length ? [] : shorts.map((s) => s.id))}
+                >
+                  {selected.length === shorts.length ? 'None' : 'All'}
+                </button>
+              )
+            }
           >
-            {shorts.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} · {formatDuration(shortDuration(s))}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <SectionTitle>Resolution</SectionTitle>
-            <Segmented<Resolution>
-              value={resolution}
-              onChange={setResolution}
-              options={[
-                { value: '1080', label: '1080p' },
-                { value: '720', label: '720p' },
-              ]}
-            />
-            <p className="tabular mt-1 text-[11px] text-subtle">
-              {size.width} × {size.height} · {short ? Math.round((short.canvas.fps.num / short.canvas.fps.den) * 100) / 100 : 0} fps
-            </p>
-          </div>
-          <div>
-            <SectionTitle>Quality</SectionTitle>
-            <input
-              type="range"
-              min={0}
-              max={QUALITY_STEPS.length - 1}
-              step={1}
-              value={quality}
-              disabled={busy}
-              aria-label="Quality"
-              className="w-full accent-[var(--accent)]"
-              onChange={(e) => setQuality(Number(e.target.value))}
-            />
-            <p className="tabular text-[11px] text-subtle">
-              {QUALITY_LABELS[quality]} · {(bitrate / 1e6).toFixed(1)} Mbps · ~
-              {estimateMb < 1 ? estimateMb.toFixed(1) : Math.round(estimateMb)} MB
-            </p>
-          </div>
-        </div>
-        <div>
-          <Toggle checked={normalize} onChange={setNormalize} label="Normalize loudness" disabled={busy}>
-            Normalize loudness <span className="text-subtle">(−14 LUFS, peaks under −1 dBTP)</span>
-          </Toggle>
-          <p className="mt-1 text-[11px] text-subtle">
-            Matches the level TikTok, Reels and Shorts play at, so the short isn't turned down or sounds quiet.
-          </p>
-        </div>
-        <p className="text-[11px] text-subtle">MP4 (H.264 + AAC), ready for TikTok, Reels and Shorts.</p>
-        {missing.length > 0 && <p className="text-xs text-danger">Some clips use media that is offline or still importing.</p>}
-        {cleaning.length > 0 && (
-          <p className="tabular text-xs text-warning">
-            Cleaning up noise in {cleaning.map((c) => mediaAsset(c.mediaId)?.name ?? 'a file').join(', ')} (
-            {Math.round((cleaning.reduce((a, c) => a + c.fraction, 0) / cleaning.length) * 100)}%). Export is ready when it finishes.
-          </p>
-        )}
-        {busy && (
-          <div>
-            <ProgressBar value={pct} label="Export progress" />
-            <p className="tabular mt-1 text-[11px] text-muted">
-              {progress.phase === 'audio'
-                ? 'Mixing audio…'
-                : progress.phase === 'video'
-                  ? `Rendering ${Math.round(progress.fraction * 100)}%`
-                  : 'Finishing…'}
-            </p>
-          </div>
-        )}
-        {error && <p className="text-xs text-danger">Export failed: {error}</p>}
-        {result && (
-          <div className="rounded-md border border-border bg-surface-2 p-3 text-xs">
-            <div className="flex items-center gap-2 font-medium text-text">
-              <CheckCircle2 size={14} className="text-success" /> Exported in {(result.elapsedMs / 1000).toFixed(1)} s
+            Shorts
+          </SectionTitle>
+          <ul className="max-h-80 space-y-1 overflow-y-auto" aria-label="Shorts to export">
+            {shorts.map((s) => {
+              const on = selected.includes(s.id);
+              return (
+                <li key={s.id}>
+                  <label
+                    className={cn(
+                      'flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-xs',
+                      on ? 'border-accent bg-accent-soft' : 'border-border hover:bg-surface-2',
+                    )}
+                  >
+                    <input type="checkbox" checked={on} onChange={() => toggleShort(s.id)} className="accent-[var(--accent)]" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-text">{s.name}</span>
+                      <span className="tabular block text-[11px] text-subtle">
+                        {ratio(s.canvas.width, s.canvas.height)} · {formatDuration(shortDuration(s))}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        {/* ------------------------------------------------ settings */}
+        <div className="min-w-0 space-y-4">
+          <section>
+            <SectionTitle>Made for</SectionTitle>
+            <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Platform preset">
+              {PLATFORM_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={options.preset === p.id}
+                  title={p.hint || undefined}
+                  onClick={() => applyPreset(p.id)}
+                  className={cn(
+                    'h-6 rounded-md border px-2 text-[11px] font-medium',
+                    options.preset === p.id ? 'border-accent bg-accent-soft text-accent-text' : 'border-border text-muted hover:text-text',
+                  )}
+                >
+                  {p.label}
+                </button>
+              ))}
             </div>
-            <p className="mt-1 truncate text-muted" title={result.path}>
-              {result.path}
-            </p>
-            <p className="tabular mt-1 text-subtle">
-              {(result.sizeBytes / 1e6).toFixed(1)} MB
-              {result.verify?.durationSec != null && ` · ${result.verify.durationSec.toFixed(2)} s`}
-              {result.verify?.width != null && ` · ${result.verify.width}×${result.verify.height}`}
-              {result.loudness && ` · loudness ${result.loudness.measured.toFixed(1)} → ${result.loudness.target} LUFS`}
-            </p>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="mt-1 -ml-2"
-              icon={<FolderOpen size={13} />}
-              onClick={() => void window.clipper.app.revealPath(result.path)}
+            {misfits.length > 0 && preset.aspect && (
+              <p className="mt-1.5 flex items-start gap-1 text-[11px] text-warning">
+                <AlertTriangle size={12} className="mt-px shrink-0" />
+                {misfits.length === 1 ? `“${misfits[0]!.short.name}” is` : `${misfits.length} shorts are`} not {preset.aspect.join(':')},
+                the shape {preset.label} expects. Change the frame in the Inspector, or export as it is.
+              </p>
+            )}
+          </section>
+
+          <section className="grid grid-cols-2 gap-3">
+            <div>
+              <SectionTitle>Format</SectionTitle>
+              <select
+                className="h-7 w-full rounded-md border border-border bg-surface-2 px-2 text-xs text-text outline-none focus:border-accent"
+                value={options.format}
+                aria-label="Format"
+                onChange={(e) => set({ format: e.target.value as ExportFormat })}
+              >
+                {FORMAT_GROUPS.map((g) => (
+                  <optgroup key={g.label} label={g.label}>
+                    {g.formats.map((f) => (
+                      <option key={f} value={f}>
+                        {EXPORT_FORMATS[f].label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] text-subtle">{info.hint}</p>
+            </div>
+            {info.kind !== 'audio' && (
+              <div>
+                <SectionTitle>Frame rate</SectionTitle>
+                <Segmented<FpsChoice>
+                  value={options.fps}
+                  onChange={(fps) => set({ fps })}
+                  options={(info.kind === 'gif' ? GIF_FPS : VIDEO_FPS).map((f) => ({
+                    value: f,
+                    label:
+                      f === 'match'
+                        ? `Match${first ? ` (${Math.round((first.canvas.fps.num / first.canvas.fps.den) * 100) / 100})` : ''}`
+                        : f,
+                  }))}
+                />
+              </div>
+            )}
+          </section>
+
+          {info.kind !== 'audio' && (
+            <section>
+              <SectionTitle>Resolution</SectionTitle>
+              <div className="flex items-center gap-2">
+                <Segmented<ResolutionChoice>
+                  className="flex-1"
+                  value={options.resolution}
+                  onChange={(resolution) => set({ resolution })}
+                  options={info.kind === 'gif' ? GIF_RESOLUTIONS.map((r) => ({ value: r, label: `${r}p` })) : VIDEO_RESOLUTIONS}
+                />
+                {options.resolution === 'custom' && (
+                  <label className="flex h-7 items-center gap-1 rounded-md border border-border bg-surface-2 px-2 text-xs">
+                    <span className="text-subtle">Width</span>
+                    <input
+                      type="number"
+                      min={16}
+                      max={7680}
+                      step={2}
+                      className="tabular w-14 bg-transparent text-right text-text outline-none"
+                      value={options.customWidth}
+                      aria-label="Custom width"
+                      onChange={(e) => set({ customWidth: Math.round(Number(e.target.value) || 0) })}
+                    />
+                  </label>
+                )}
+              </div>
+              {first && (
+                <p className="tabular mt-1 text-[11px] text-subtle">
+                  {firstSize.width} × {firstSize.height}
+                  {chosen.length > 1 && ' for the first short (each keeps its own shape)'}
+                </p>
+              )}
+            </section>
+          )}
+
+          <section>
+            <SectionTitle
+              action={
+                info.kind === 'video' && (
+                  <Segmented<'quality' | 'size'>
+                    value={options.targetSizeMb ? 'size' : 'quality'}
+                    onChange={(m) => set({ targetSizeMb: m === 'size' ? Math.max(1, Number(targetText) || 50) : null }, true)}
+                    options={[
+                      { value: 'quality', label: 'Quality' },
+                      { value: 'size', label: 'Target size' },
+                    ]}
+                  />
+                )
+              }
             >
-              Show in folder
-            </Button>
-          </div>
-        )}
+              {options.targetSizeMb ? 'File size' : 'Quality'}
+            </SectionTitle>
+            {options.targetSizeMb && info.kind === 'video' ? (
+              <div className="flex items-center gap-2 text-xs">
+                <span>Keep each file under</span>
+                <input
+                  type="number"
+                  min={1}
+                  className="tabular h-7 w-20 rounded-md border border-border bg-surface-2 px-2 text-right text-text outline-none focus:border-accent"
+                  value={targetText}
+                  aria-label="Target size in MB"
+                  onChange={(e) => {
+                    setTargetText(e.target.value);
+                    const v = Number(e.target.value);
+                    if (v >= 1) set({ targetSizeMb: v }, true);
+                  }}
+                />
+                <span>MB</span>
+                <span className="text-[11px] text-subtle">Re-encoded if it comes out bigger.</span>
+              </div>
+            ) : (
+              <>
+                <input
+                  type="range"
+                  min={0}
+                  max={4}
+                  step={1}
+                  value={options.quality}
+                  aria-label="Quality"
+                  className="w-full accent-[var(--accent)]"
+                  onChange={(e) => set({ quality: Number(e.target.value) })}
+                />
+                <p className="tabular text-[11px] text-subtle">
+                  {QUALITY_LABELS[options.quality]}
+                  {rows[0]?.bytes != null && ` · about ${formatBytes(rows[0].bytes)}${chosen.length > 1 ? ' for the first short' : ''}`}
+                  {info.kind === 'gif' && ' · more colours as quality goes up'}
+                </p>
+              </>
+            )}
+            {rows
+              .filter((r) => r.targetError)
+              .map((r) => (
+                <p key={r.short.id} className="mt-1 text-[11px] text-danger">
+                  {r.short.name}: {r.targetError}
+                </p>
+              ))}
+          </section>
+
+          <section className="space-y-2">
+            {info.kind !== 'gif' && (
+              <Toggle checked={options.normalizeLoudness} onChange={(v) => set({ normalizeLoudness: v }, true)} label="Normalize loudness">
+                Normalize loudness <span className="text-subtle">(−14 LUFS, the level TikTok, Reels and Shorts play at)</span>
+              </Toggle>
+            )}
+            {info.kind !== 'audio' && (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="w-24 shrink-0 text-muted">Cover image</span>
+                <Segmented<CoverChoice>
+                  className="flex-1"
+                  value={options.cover}
+                  onChange={(cover) => set({ cover }, true)}
+                  options={COVER}
+                />
+              </div>
+            )}
+            <p className="text-[11px] text-subtle">
+              Graphics card encoding is {settings.hardwareEncoding ? 'on' : 'off'} (Settings › Performance).
+            </p>
+          </section>
+
+          <section>
+            <SectionTitle>Save to</SectionTitle>
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-xs text-text" title={settings.exportFolder ?? undefined}>
+                {settings.exportFolder ?? 'Videos › The Clipper › Exports'}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<FolderOpen size={13} />}
+                onClick={() => void window.clipper.settings.pickFolder('export')}
+              >
+                Change…
+              </Button>
+            </div>
+            <label className="mt-2 flex h-7 items-center gap-2 rounded-md border border-border bg-surface-2 px-2 text-xs focus-within:border-accent">
+              <span className="text-subtle">Name</span>
+              <input
+                className="min-w-0 flex-1 bg-transparent text-text outline-none"
+                value={pattern}
+                spellCheck={false}
+                aria-label="File name pattern"
+                onChange={(e) => setPattern(e.target.value)}
+                onBlur={savePattern}
+              />
+            </label>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {PATTERN_TOKENS.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className="rounded bg-surface-3 px-1 font-mono text-[10px] text-muted hover:text-text"
+                  onClick={() => setPattern((p) => `${p}${p.endsWith(' ') || !p ? '' : ' '}${t}`)}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            {previewName && (
+              <p className="mt-1 truncate text-[11px] text-subtle" title={previewName}>
+                {previewName}
+              </p>
+            )}
+          </section>
+
+          {rows.some((r) => r.missing.length) && (
+            <p className="text-xs text-danger">
+              {rows
+                .filter((r) => r.missing.length)
+                .map((r) => r.short.name)
+                .join(', ')}{' '}
+              {rows.filter((r) => r.missing.length).length === 1 ? 'uses' : 'use'} media that is offline or still importing.
+            </p>
+          )}
+          {rows.some((r) => r.cleaning.length) && (
+            <p className="text-xs text-warning">
+              Cleaning up noise in{' '}
+              {[...new Set(rows.flatMap((r) => r.cleaning.map((c) => mediaAsset(c.mediaId)?.name ?? 'a file')))].join(', ')}. Export is
+              ready when it finishes.
+            </p>
+          )}
+          {empty.length > 0 && <p className="text-xs text-danger">{empty.map((r) => r.short.name).join(', ')}: nothing to export yet.</p>}
+          {error && <p className="text-xs text-danger">{error}</p>}
+        </div>
       </div>
     </Modal>
   );

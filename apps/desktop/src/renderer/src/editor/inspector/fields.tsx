@@ -447,6 +447,9 @@ export function ParamField<T extends Item>({
               {o.label}
             </option>
           ))}
+          {def.open && !def.options.some((o) => o.value === value) && (
+            <option value={String(value)}>{`${String(value)} (not installed)`}</option>
+          )}
         </select>
       </label>
     );

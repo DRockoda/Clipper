@@ -237,7 +237,9 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): { derived:
     } catch {
       // No cache yet.
     }
-    const doomed = entries.filter((e) => !keepSet.has(e));
+    // Running exports and link downloads keep their working folders.
+    const busy = new Set(['export-tmp', 'link-jobs', 'link-probe']);
+    const doomed = entries.filter((e) => !keepSet.has(e) && !busy.has(e));
     // Seek copies for removed media would only be thrown away.
     derived.cancel(new Set(doomed));
     await Promise.all(doomed.map((e) => rm(join(cacheDir(), e), { recursive: true, force: true }).catch(() => undefined)));
@@ -402,7 +404,7 @@ async function verifyVideo(path: string): Promise<SavedFile['verify']> {
   }
 }
 
-async function gpuSummary(): Promise<GpuSummary> {
+export async function gpuSummary(): Promise<GpuSummary> {
   const featureStatus = app.getGPUFeatureStatus() as unknown as Record<string, string>;
   try {
     const info = (await app.getGPUInfo('basic')) as {

@@ -4,11 +4,14 @@
  *
  * Type-only imports, so it's safe to bundle into main, preload and renderer alike.
  */
-import type { PresetsFile, Project } from '@clipper/core';
+import type { ContentPack, ExportFormat, ExportOptions, PresetsFile, Project, Rational, Short } from '@clipper/core';
+import type { Settings } from './settings';
 
 export const IPC = {
   appInfo: 'app:info',
   openLogs: 'app:open-logs',
+  appOpenFolder: 'app:open-folder',
+  appDiagnostics: 'app:diagnostics',
   setTheme: 'app:set-theme',
   revealPath: 'app:reveal-path',
   pickMedia: 'media:pick',
@@ -39,11 +42,40 @@ export const IPC = {
   presetsList: 'presets:list',
   presetsSave: 'presets:save',
   presetsRemove: 'presets:remove',
+  settingsGet: 'settings:get',
+  settingsUpdate: 'settings:update',
+  settingsEvent: 'settings:event',
+  pickFolder: 'settings:pick-folder',
+  toolsStatus: 'tools:status',
+  toolsEnsure: 'tools:ensure',
+  toolsUpdate: 'tools:update',
+  toolsEvent: 'tools:event',
+  linksProbe: 'links:probe',
+  linksEnqueue: 'links:enqueue',
+  linksList: 'links:list',
+  linksControl: 'links:control',
+  linksEvent: 'links:event',
+  exportsEnqueue: 'exports:enqueue',
+  exportsList: 'exports:list',
+  exportsControl: 'exports:control',
+  exportsEvent: 'exports:event',
+  exportWorkerReady: 'export-worker:ready',
+  exportWorkerJob: 'export-worker:job',
+  exportWorkerCancel: 'export-worker:cancel',
+  exportWorkerProgress: 'export-worker:progress',
+  exportWorkerDone: 'export-worker:done',
+  exportWorkerFail: 'export-worker:fail',
+  contentGet: 'content:get',
+  contentCheck: 'content:check',
+  contentEvent: 'content:event',
   benchConfig: 'bench:config',
   benchReport: 'bench:report',
 } as const;
 
 export type ThemeSource = 'system' | 'dark' | 'light';
+
+/** Folders Settings can open in Explorer. */
+export type AppFolder = 'cache' | 'tools' | 'content' | 'licences' | 'downloads' | 'exports';
 
 export interface AppInfo {
   name: string;
@@ -215,6 +247,187 @@ export interface SavedFile {
   loudness: { measured: number; target: number } | null;
 }
 
+export type ToolId = 'yt-dlp' | 'deno';
+
+export interface ToolStatus {
+  id: ToolId;
+  name: string;
+  purpose: string;
+  licence: string;
+  homepage: string;
+  /** Installed release tag, or null when not installed. */
+  version: string | null;
+  path: string | null;
+}
+
+/** yt-dlp and Deno: what's installed and what the tools manager is doing. */
+export interface ToolsStatus {
+  tools: ToolStatus[];
+  /** Both installed: link import can run. */
+  ready: boolean;
+  state: 'idle' | 'checking' | 'installing' | 'error';
+  current: ToolId | null;
+  /** 0..1 while downloading. */
+  fraction: number | null;
+  message: string | null;
+  /** Last update check (ISO time), or null. */
+  lastCheck: string | null;
+}
+
+export type LinkSite = 'youtube' | 'twitch' | 'kick';
+export type LinkQuality = 'best' | '1080' | '720' | 'audio';
+
+export interface LinkChapter {
+  start: number;
+  end: number;
+  title: string;
+}
+
+/** YouTube "most replayed": how much each stretch is watched, 0..1. */
+export interface LinkHeatPoint {
+  start: number;
+  end: number;
+  value: number;
+}
+
+/** What a link points at (from yt-dlp), shown before downloading. */
+export interface LinkProbe {
+  url: string;
+  site: LinkSite;
+  id: string;
+  title: string;
+  uploader: string | null;
+  durationSec: number | null;
+  isLive: boolean;
+  /** Data URL. */
+  thumbnail: string | null;
+  /** Video heights on offer, highest first. */
+  heights: number[];
+  hasAudio: boolean;
+  chapters: LinkChapter[];
+  heatmap: LinkHeatPoint[];
+}
+
+export interface LinkJob {
+  id: string;
+  url: string;
+  site: LinkSite;
+  title: string;
+  thumbnail: string | null;
+  quality: LinkQuality;
+  /** Seconds into the video, or null for all of it. */
+  section: { start: number; end: number } | null;
+  state: 'queued' | 'downloading' | 'paused' | 'done' | 'error' | 'cancelled';
+  fraction: number | null;
+  speedBps: number | null;
+  etaSec: number | null;
+  stage: string | null;
+  error: string | null;
+  /** The saved file, once done. */
+  path: string | null;
+  /** Kept with the media in the project; chapters and heatmap are re-timed to the section. */
+  meta: { uploader: string | null; durationSec: number | null; chapters: LinkChapter[]; heatmap: LinkHeatPoint[] };
+}
+
+export type LinkAction = 'pause' | 'resume' | 'cancel' | 'retry' | 'remove';
+
+/** What the export window decodes for one media item (clipper-media: URLs only). */
+export interface ExportMediaRef {
+  kind: 'video' | 'audio' | 'image';
+  videoUrl: string | null;
+  audioUrl: string | null;
+  /** Microseconds; null for stills. */
+  durationMicros: number | null;
+  peaks: { url: string; perSecond: number } | null;
+  denoised: Partial<Record<'light' | 'strong', string>>;
+}
+
+/** One short to export, from the export dialog. */
+export interface ExportRequest {
+  short: Short;
+  media: Record<string, ExportMediaRef>;
+  projectName: string;
+  /** 1-based position in the batch, for {index} in file names. */
+  index: number;
+  options: ExportOptions;
+  /** Cover image frame, microseconds into the short; null for none. */
+  coverMicros: number | null;
+}
+
+export interface ExportJob {
+  id: string;
+  shortName: string;
+  format: ExportFormat;
+  width: number;
+  height: number;
+  state: 'queued' | 'rendering' | 'finishing' | 'done' | 'error' | 'cancelled';
+  /** 0..1 over the whole job. */
+  fraction: number;
+  /** What it is doing, e.g. "Rendering 45%". */
+  phase: string | null;
+  etaSec: number | null;
+  /** Where the file goes. */
+  path: string;
+  coverPath: string | null;
+  sizeBytes: number | null;
+  /** Which encoder made the picture, e.g. "NVIDIA GPU". */
+  encoder: string | null;
+  elapsedMs: number | null;
+  loudness: { measured: number; target: number } | null;
+  error: string | null;
+  /** A warning on a finished file (e.g. still over the target size). */
+  note: string | null;
+}
+
+export type ExportAction = 'cancel' | 'remove';
+
+/** A render job for the hidden export window. */
+export interface ExportWork {
+  id: string;
+  short: Short;
+  media: Record<string, ExportMediaRef>;
+  /** H.264 picture to render, or null for sound only. */
+  video: { width: number; height: number; fps: Rational; bitrate: number; hardware: boolean } | null;
+  audio: boolean;
+  /** Cover frame (microseconds) and its size, or null. */
+  cover: { micros: number; width: number; height: number } | null;
+}
+
+export interface ExportWorkProgress {
+  phase: 'audio' | 'video' | 'finishing';
+  fraction: number;
+}
+
+export interface ExportWorkResult {
+  /** H.264 MP4 without sound. */
+  video: ArrayBuffer | null;
+  audioWav: ArrayBuffer | null;
+  cover: ArrayBuffer | null;
+  hardwareEncoder: boolean;
+  /** Where the render time went (for the log). */
+  timing: string | null;
+}
+
+/** A content pack in use (SPEC §9.4). */
+export interface ContentPackInfo {
+  id: string;
+  name: string;
+  version: number;
+  description: string;
+  source: 'built-in' | 'downloaded';
+  counts: { textPresets: number; effectPresets: number; looks: number; safeZones: number };
+}
+
+/** The content packs in use and what the daily update check is doing. */
+export interface ContentState {
+  /** Newest usable version of each pack, built-in first (later packs win on equal ids). */
+  packs: ContentPack[];
+  info: ContentPackInfo[];
+  state: 'idle' | 'checking' | 'error';
+  message: string | null;
+  lastCheck: string | null;
+}
+
 export type BenchTest = 'playback' | 'seek' | 'export';
 
 export interface BenchConfig {
@@ -232,6 +445,9 @@ export interface ClipperApi {
   app: {
     getInfo(): Promise<AppInfo>;
     openLogs(): Promise<void>;
+    openFolder(folder: AppFolder): Promise<void>;
+    /** Versions, graphics, tools, content and settings as text, without folders or file names. */
+    diagnostics(): Promise<string>;
     setTheme(source: ThemeSource): Promise<void>;
     revealPath(path: string): Promise<void>;
   };
@@ -281,6 +497,52 @@ export interface ClipperApi {
     check(): Promise<void>;
     install(): Promise<void>;
     onStatus(listener: (status: UpdaterStatus) => void): () => void;
+  };
+  settings: {
+    get(): Promise<Settings>;
+    /** Saves the given keys; returns all settings. */
+    update(patch: Partial<Settings>): Promise<Settings>;
+    onChange(listener: (settings: Settings) => void): () => void;
+    /** Picks the downloads or export folder in a dialog and saves it. Null when cancelled. */
+    pickFolder(kind: 'downloads' | 'export'): Promise<string | null>;
+  };
+  tools: {
+    status(): Promise<ToolsStatus>;
+    /** Installs missing tools (first link import). */
+    ensure(): Promise<ToolsStatus>;
+    /** Checks for newer releases and installs them. */
+    update(): Promise<ToolsStatus>;
+    onStatus(listener: (status: ToolsStatus) => void): () => void;
+  };
+  links: {
+    probe(url: string): Promise<LinkProbe>;
+    /** Queues a download of a link looked up with probe(). */
+    enqueue(url: string, quality: LinkQuality, section: { start: number; end: number } | null): Promise<LinkJob>;
+    list(): Promise<LinkJob[]>;
+    control(id: string, action: LinkAction): Promise<void>;
+    onJobs(listener: (jobs: LinkJob[]) => void): () => void;
+  };
+  exports: {
+    /** Queues shorts for export; they render in a hidden window while you keep editing. */
+    enqueue(requests: ExportRequest[]): Promise<ExportJob[]>;
+    list(): Promise<ExportJob[]>;
+    control(id: string, action: ExportAction): Promise<void>;
+    onJobs(listener: (jobs: ExportJob[]) => void): () => void;
+  };
+  content: {
+    get(): Promise<ContentState>;
+    /** Checks for new packs now (Settings → "Check now"). */
+    check(): Promise<ContentState>;
+    onChange(listener: (state: ContentState) => void): () => void;
+  };
+  /** Only for the hidden export window. */
+  exportWorker: {
+    ready(): Promise<void>;
+    onJob(listener: (work: ExportWork) => void): () => void;
+    onCancel(listener: (id: string) => void): () => void;
+    progress(id: string, progress: ExportWorkProgress): Promise<void>;
+    done(id: string, result: ExportWorkResult): Promise<void>;
+    fail(id: string, message: string): Promise<void>;
   };
   bench: {
     getConfig(): Promise<BenchConfig | null>;

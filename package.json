@@ -27,6 +27,7 @@
     "test:watch": "vitest",
     "fetch:ffmpeg": "node scripts/fetch-ffmpeg.mjs",
     "fixtures": "node scripts/make-fixtures.mjs",
+    "content": "node scripts/build-content.mjs",
     "spike:ingest": "vitest run --config vitest.integration.config.ts",
     "bench": "node scripts/run-bench.mjs",
     "e2e": "node scripts/run-e2e.mjs",

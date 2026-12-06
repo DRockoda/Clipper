@@ -8,16 +8,14 @@ import type { MediaResolver } from './timeline-player';
 
 export const EXPORT_SAMPLE_RATE = 48000;
 
-/** Quality steps (bits per pixel per frame), "Smaller file" → "Best". */
-export const QUALITY_STEPS = [0.05, 0.08, 0.12, 0.17, 0.25] as const;
-
 export interface ExportSettings {
   width: number;
   height: number;
-  /** Frames per second (the short's rate). */
   fps: { num: number; den: number };
-  /** Index into QUALITY_STEPS. */
-  quality: number;
+  /** H.264 bitrate, bits per second. */
+  bitrate: number;
+  /** Try the graphics card's encoder first. */
+  hardware: boolean;
 }
 
 export interface ExportProgress {
@@ -35,14 +33,9 @@ export interface ExportedShort {
   hardwareEncoder: boolean;
   /** 'ffmpeg': the mix is in `audioWav` for main to encode (FFmpeg AAC). */
   audio: 'ffmpeg' | 'none';
+  /** Where the time went, for the log: "audio 0.4 s · decode 1.2 s · draw 0.8 s · encode 2.1 s · finalize 0.1 s". */
+  timing: string;
 }
-
-export function videoBitrate(s: Pick<ExportSettings, 'width' | 'height' | 'fps' | 'quality'>): number {
-  const bpp = QUALITY_STEPS[Math.min(QUALITY_STEPS.length - 1, Math.max(0, s.quality))]!;
-  return Math.round(s.width * s.height * (s.fps.num / s.fps.den) * bpp);
-}
-
-export const AUDIO_BITRATE = 192_000;
 
 /**
  * Renders a short to MP4 (H.264 + AAC): every frame through the same renderer as the preview, at
@@ -55,7 +48,7 @@ export async function exportShort(
   short: Short,
   resolve: MediaResolver,
   settings: ExportSettings,
-  options: { onProgress?: (p: ExportProgress) => void; signal?: AbortSignal } = {},
+  options: { onProgress?: (p: ExportProgress) => void; signal?: AbortSignal; audio?: boolean } = {},
 ): Promise<ExportedShort> {
   const started = performance.now();
   const durationMicros = shortDuration(short);
@@ -72,13 +65,17 @@ export async function exportShort(
     await loadFontsFor(short);
     // ---- audio mix
     options.onProgress?.({ phase: 'audio', fraction: 0 });
-    const mix = await mixAudio(short, resolve, pool, seconds);
+    const sound = { decode: 0, mix: 0 };
+    const mix = options.audio === false ? null : await mixAudio(short, resolve, pool, seconds, sound);
+    const spent = { 'audio decode': sound.decode, 'audio mix': sound.mix, decode: 0, draw: 0, encode: 0, finalize: 0 };
+    let mark = performance.now();
     checkAbort();
 
     // ---- encoders
     const { width, height } = settings;
-    const bitrate = videoBitrate(settings);
-    const hardwareEncoder = await canEncodeVideo('avc', { width, height, bitrate, hardwareAcceleration: 'prefer-hardware' });
+    const bitrate = settings.bitrate;
+    const hardwareEncoder =
+      settings.hardware && (await canEncodeVideo('avc', { width, height, bitrate, hardwareAcceleration: 'prefer-hardware' }));
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
     const canvas = new OffscreenCanvas(width, height);
     const renderer = new ShortRenderer(canvas, { preserveDrawingBuffer: true });
@@ -86,7 +83,7 @@ export async function exportShort(
       codec: 'avc',
       bitrate,
       keyFrameInterval: 2,
-      hardwareAcceleration: hardwareEncoder ? 'prefer-hardware' : 'no-preference',
+      hardwareAcceleration: hardwareEncoder ? 'prefer-hardware' : settings.hardware ? 'no-preference' : 'prefer-software',
     });
     output.addVideoTrack(video, { frameRate: fpsValue });
 
@@ -105,6 +102,7 @@ export async function exportShort(
         });
         const frames = new Map<string, FrameSource>();
         const live = new Set<string>();
+        mark = performance.now();
         for (const v of visuals) {
           for (const l of [v.layer, v.next]) {
             if (!l || l.item.type !== 'video') continue;
@@ -120,12 +118,19 @@ export async function exportShort(
             streams.delete(id);
           }
         }
+        const drawStart = performance.now();
+        spent.decode += drawStart - mark;
         renderer.render(short, visuals, (id) => frames.get(id) ?? null);
+        const encodeStart = performance.now();
+        spent.draw += encodeStart - drawStart;
         await video.add(t / 1e6, 1 / fpsValue);
+        spent.encode += performance.now() - encodeStart;
         if (i % 5 === 0) options.onProgress?.({ phase: 'video', fraction: i / totalFrames });
       }
       options.onProgress?.({ phase: 'finishing', fraction: 1 });
+      mark = performance.now();
       await output.finalize();
+      spent.finalize = performance.now() - mark;
     } finally {
       for (const s of streams.values()) s.dispose();
       renderer.dispose(true);
@@ -141,6 +146,9 @@ export async function exportShort(
       elapsedMs: Math.round(performance.now() - started),
       hardwareEncoder,
       audio: mix ? 'ffmpeg' : 'none',
+      timing: Object.entries(spent)
+        .map(([k, ms]) => `${k} ${(ms / 1000).toFixed(1)} s`)
+        .join(' · '),
     };
 
     async function frameFor(itemId: string, mediaId: string, sourceSec: number): Promise<FrameSource | null> {
@@ -169,20 +177,78 @@ export async function exportShort(
   }
 }
 
+/** One frame of a short as PNG (the export's cover image), rendered like the export renders it. */
+export async function renderStill(
+  short: Short,
+  resolve: MediaResolver,
+  size: { width: number; height: number },
+  timeMicros: number,
+): Promise<ArrayBuffer> {
+  const pool = new MediaPool();
+  const canvas = new OffscreenCanvas(size.width, size.height);
+  const renderer = new ShortRenderer(canvas, { preserveDrawingBuffer: true });
+  const streams: FrameStream[] = [];
+  try {
+    await loadFontsFor(short);
+    const frame = Math.round((1e6 * short.canvas.fps.den) / short.canvas.fps.num);
+    const t = Math.max(0, Math.min(timeMicros, shortDuration(short) - frame));
+    const visuals = visualsAt(short, t, { mediaDuration: (id) => resolve(id)?.durationMicros ?? Infinity, frame });
+    const frames = new Map<string, FrameSource>();
+    for (const v of visuals) {
+      for (const l of [v.layer, v.next]) {
+        if (!l || l.item.type !== 'video') continue;
+        const media = resolve(l.item.mediaId);
+        if (!media?.videoUrl) continue;
+        if (media.kind === 'image') {
+          frames.set(l.item.id, await pool.image(media.videoUrl));
+          continue;
+        }
+        const opened = await pool.get(media.videoUrl);
+        if (!opened.video || !opened.canDecodeVideo) continue;
+        const stream = new FrameStream(opened.video, 4);
+        streams.push(stream);
+        stream.seek(l.sourceTime / 1e6);
+        const f = await stream.frameAtAsync(l.sourceTime / 1e6);
+        if (f) frames.set(l.item.id, f);
+      }
+    }
+    renderer.render(short, visuals, (id) => frames.get(id) ?? null);
+    const blob = await canvas.convertToBlob({ type: 'image/png' });
+    return await blob.arrayBuffer();
+  } finally {
+    for (const s of streams) s.dispose();
+    renderer.dispose(true);
+    pool.dispose();
+  }
+}
+
 /** Mixes every audible clip into one stereo buffer, or null when the short is silent. */
-export async function mixAudio(short: Short, resolve: MediaResolver, pool: MediaPool, seconds: number): Promise<AudioBuffer | null> {
+export async function mixAudio(
+  short: Short,
+  resolve: MediaResolver,
+  pool: MediaPool,
+  seconds: number,
+  spent?: { decode: number; mix: number },
+): Promise<AudioBuffer | null> {
+  const started = performance.now();
   const planner = new AudioPlanner();
   await planner.loadLevels(short, resolve);
   const clips = planner.clips(short, resolve, 0, shortDuration(short));
   if (!clips.length) return null;
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * EXPORT_SAMPLE_RATE)), EXPORT_SAMPLE_RATE);
-  const scheduler = new AudioScheduler(ctx, ctx.destination, async (url) => (await pool.get(url)).audio);
+  const scheduler = new AudioScheduler(ctx, ctx.destination, async (url) => (await pool.get(url)).audio, { coalesceSec: 5 });
   let failure: unknown = null;
   scheduler.onError = (_clip, err) => (failure = err);
   scheduler.start({ ctx: 0, timeline: 0 });
   await scheduler.scheduleAll(clips, seconds + 1);
   if (failure) throw failure instanceof Error ? failure : new Error(String(failure));
-  return ctx.startRendering();
+  const decoded = performance.now();
+  const mix = await ctx.startRendering();
+  if (spent) {
+    spent.decode += decoded - started;
+    spent.mix += performance.now() - decoded;
+  }
+  return mix;
 }
 
 /** 16-bit PCM WAV, for the FFmpeg audio fallback. */
