@@ -341,9 +341,20 @@ export interface LinkProbe {
   heatmap: LinkHeatPoint[];
 }
 
-/** One search of the music and sound-effect browser (Openverse). */
+/** Where the browser looks: "free" is Openverse (every track has a licence you can filter on), "trending" is Audius (new and popular songs, mostly for listening). */
+export type MusicService = 'free' | 'trending';
+export type TrendingSort = 'week' | 'month' | 'newest';
+
+/** One search of the music and sound-effect browser. */
 export interface MusicSearchRequest {
+  /** Default "free". */
+  service?: MusicService;
+  /** Empty is allowed for "trending" (the chart itself); "free" needs a word. */
   query: string;
+  /** "trending" only: this week's chart, this month's, or the newest releases. Default "week". */
+  sort?: TrendingSort;
+  /** "trending" only: one genre, as the source names it (Electronic, Hip-Hop/Rap, Lo-Fi…). */
+  genre?: string;
   kind: MusicKind;
   licence: LicenceFilter;
   duration: DurationFilter;
@@ -357,15 +368,17 @@ export interface MusicTrack {
   title: string;
   creator?: string;
   creatorUrl?: string;
-  /** Licence code (cc0, pdm, by, by-sa, by-nc, by-nd, by-nc-sa, by-nc-nd) and version. */
+  /** Licence code (cc0, pdm, by, by-sa, by-nc, by-nd, by-nc-sa, by-nc-nd; arr and unknown for none) and version. */
   licence: string;
   licenceVersion?: string;
   licenceUrl?: string;
-  /** Where it came from (jamendo, freesound, wikimedia_audio…). */
+  /** Where it came from (jamendo, freesound, wikimedia_audio, audius…). */
   source: string;
   landingUrl?: string;
   durationMs: number;
   genres: string[];
+  /** The artist allows reuse under some licence, so the track may go in a short. Otherwise it is for listening only. */
+  canUse: boolean;
 }
 
 export interface MusicSearchResult {
@@ -384,6 +397,8 @@ export interface MusicFile {
   path: string;
   url: string;
   name: string;
+  /** False for a song that is for listening only: it can be played but not added to a project. */
+  usable: boolean;
 }
 
 /** Why a request to the music source failed. */

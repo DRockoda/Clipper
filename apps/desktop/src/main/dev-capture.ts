@@ -40,6 +40,7 @@ export interface CaptureRequest {
   templatesOnly: boolean;
   masksOnly: boolean;
   musicOnly: boolean;
+  framesOnly: boolean;
 }
 
 export function captureRequest(): CaptureRequest | null {
@@ -65,6 +66,7 @@ export function captureRequest(): CaptureRequest | null {
     templatesOnly: only === 'templates',
     masksOnly: only === 'masks',
     musicOnly: only === 'music',
+    framesOnly: only === 'frames',
   };
 }
 
@@ -836,6 +838,249 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
   };
 
   /**
+   * The frames and text check: a picture-in-picture window is moved anywhere, stretched by an edge to a rectangle, its
+   * corners rounded with the round handle (all the way) and made a circle with the Shape buttons; the rest of the
+   * canvas is filled by blur, colour or gradient; a window of a preset layout shaped by hand becomes custom. Then a text
+   * template goes straight on the timeline without video (from the text category and as "Text only" from another),
+   * the text is dragged on the preview, and custom text gets a bundled font, italic and underline. It exports.
+   */
+  const framesFlow = async (mediaId: string): Promise<Record<string, unknown>> => {
+    const out: Record<string, unknown> = {};
+    const id = JSON.stringify(mediaId);
+    interface WinState {
+      mode: string;
+      rid: string;
+      p: { pipX: number | null; pipY: number | null; pipSize: number; pipAspect: number; pipRadius: number; pipCorner: string };
+      w: number;
+      h: number;
+      radius: number;
+      max: number;
+      shape: string;
+      bg: string;
+    }
+    const win = (): Promise<WinState> =>
+      exec<WinState>(`(() => {
+        const s = ${T}.editor.activeShort();
+        const it = s.tracks.find((t) => t.kind === 'video').items[0];
+        const l = it.layout;
+        const r = l.mode === 'pip' ? l.regions[1] : l.regions[0];
+        return { mode: l.mode, rid: r.id, p: l.params, w: r.dst.width * s.canvas.width, h: r.dst.height * s.canvas.height, radius: r.radius,
+          max: ${T}.core.maxWindowRadius(r.dst, s.canvas), shape: ${T}.core.windowShape(r, s.canvas), bg: l.background.type };
+      })()`);
+    const items = (type: string): Promise<number> =>
+      exec<number>(`${T}.editor.activeShort().tracks.flatMap((t) => t.items).filter((i) => i.type === ${JSON.stringify(type)}).length`);
+    const tab = async (label: string): Promise<void> => {
+      await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(label)})?.click()`);
+      await sleep(500);
+    };
+
+    await exec(`${T}.editor.selectMedia(${id}); ${T}.editor.setSourceRange(${id}, { in: 1e6, out: 7e6 })`);
+    await sleep(300);
+    await exec(`${T}.editor.createShortFromSource(${id})`);
+    await waitFor('timeline', `${T}.state().mode === 'timeline'`, 5000);
+    await sleep(1200);
+    const cid = JSON.stringify(await exec<string>(`${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items[0].id`));
+    await exec(`${T}.editor.commitShort('Layout', (s) => ${T}.core.updateItem(s, ${cid}, (it) => {
+      const m = ${T}.state().doc.project.media.find((x) => x.id === ${id});
+      return ${T}.core.setLayoutMode(it, 'pip', s.canvas, { width: m.width || 1920, height: m.height || 1080 });
+    }))`);
+    await exec(`${T}.editor.select([${cid}], { linked: false }); ${T}.playback.seek(1e6)`);
+    await tab('Inspector');
+    await waitFor('window handles', `document.querySelector('[data-layout-windows]')`, 5000);
+    const first = await win();
+    await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(first.rid)})`);
+    await sleep(400);
+    const rid = first.rid;
+    out['start'] = first;
+    out['handles'] = await exec<{ handles: number; radius: number }>(
+      `({ handles: document.querySelectorAll('[data-window-handle]').length, radius: document.querySelectorAll('[data-window-radius]').length })`,
+    );
+    await shot('19a-pip-start-dark');
+
+    // 1. Drag the window away from its corner: it stays where it is put.
+    await dragElement(`[data-window="${rid}"]`, -90, -120);
+    const moved = await win();
+    out['moved'] = { pipX: moved.p.pipX, pipY: moved.p.pipY, mode: moved.mode, size: moved.p.pipSize };
+
+    // 2. An edge makes it a rectangle: wider, the same height.
+    await dragElement('[data-window-handle="e"]', 36, 0);
+    const wide = await win();
+    out['edge'] = { before: { w: moved.w, h: moved.h }, after: { w: wide.w, h: wide.h }, aspect: wide.p.pipAspect };
+    await dragElement('[data-window-handle="s"]', 0, 14);
+    const tall = await win();
+    out['edgeDown'] = { before: { w: wide.w, h: wide.h }, after: { w: tall.w, h: tall.h }, aspect: tall.p.pipAspect };
+    await shot('19b-pip-rectangle-dark');
+
+    // 3. The round handle rounds the corners; dragged all the way it can go no further.
+    await dragElement('[data-window-radius]', 14, 14);
+    const round = await win();
+    await dragElement('[data-window-radius]', 160, 160);
+    const roundest = await win();
+    out['radius'] = { first: round.radius, max: roundest.max, all: roundest.radius, shape: roundest.shape, pip: roundest.p.pipRadius };
+    await shot('19c-pip-rounded-dark');
+
+    // 4. The Shape buttons: circle, rectangle, rounded.
+    await clickButton('Circle', '[data-window-shape]');
+    await sleep(300);
+    const circle = await win();
+    await shot('19d-pip-circle-dark');
+    await clickButton('Rectangle', '[data-window-shape]');
+    await sleep(200);
+    const rect = await win();
+    await clickButton('Rounded', '[data-window-shape]');
+    await sleep(200);
+    const rounded = await win();
+    out['shapes'] = {
+      circle: { shape: circle.shape, aspect: circle.p.pipAspect, radius: circle.radius, max: circle.max, mode: circle.mode },
+      rectangle: { shape: rect.shape, radius: rect.radius },
+      rounded: { shape: rounded.shape, radius: rounded.radius },
+    };
+
+    // 5. Back into the corner.
+    const snapped = await exec<boolean>(
+      `(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('Snap to corner')); b?.click(); return !!b; })()`,
+    );
+    await sleep(300);
+    const home = await win();
+    out['snap'] = { shown: snapped, pipX: home.p.pipX, pipY: home.p.pipY };
+
+    // 6. What is left of the canvas: blur, colour or gradient.
+    const backgrounds: string[] = [];
+    for (const [label, type] of [
+      ['Colour', 'color'],
+      ['Gradient', 'gradient'],
+      ['Blur', 'blur'],
+    ] as const) {
+      await clickButton(label, '[data-layout-section]');
+      await sleep(300);
+      backgrounds.push(`${type}:${(await win()).bg}`);
+      if (type === 'gradient') await shot('19e-pip-gradient-dark');
+    }
+    out['backgrounds'] = backgrounds;
+
+    // 7. A window of a preset layout, rounded by hand, makes the layout custom.
+    await exec(`${T}.editor.commitShort('Layout', (s) => ${T}.core.updateItem(s, ${cid}, (it) => {
+      const m = ${T}.state().doc.project.media.find((x) => x.id === ${id});
+      return ${T}.core.setLayoutMode(it, 'stack', s.canvas, { width: m.width || 1920, height: m.height || 1080 });
+    }))`);
+    await sleep(400);
+    const stack = await win();
+    await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(stack.rid)})`);
+    await clickButton('Rounded', '[data-window-shape]');
+    await sleep(300);
+    const custom = await win();
+    out['presetShaped'] = { before: stack.mode, after: custom.mode, radius: custom.radius };
+    // Back to the picture-in-picture layout for the export.
+    await exec(`${T}.editor.commitShort('Layout', (s) => ${T}.core.updateItem(s, ${cid}, (it) => {
+      const m = ${T}.state().doc.project.media.find((x) => x.id === ${id});
+      return ${T}.core.setLayoutMode(it, 'pip', s.canvas, { width: m.width || 1920, height: m.height || 1080 });
+    }))`);
+    await sleep(300);
+
+    // 8. A text template goes straight on the timeline: no dialog, no video asked for.
+    const videosBefore = await items('video');
+    const textBefore = await items('text');
+    await tab('Templates');
+    await exec(
+      `document.querySelector('[aria-label="Search templates"]') && (() => { const i = document.querySelector('[aria-label="Search templates"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'quote'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+    );
+    await sleep(400);
+    await shot('19f-templates-text-dark');
+    await exec(
+      `(() => { const card = document.querySelector('button[aria-label="Use template Quote / fact card"]')?.parentElement; [...card.querySelectorAll('button')].find((x) => x.textContent.includes('Add to timeline')).click(); })()`,
+    );
+    await sleep(700);
+    const quote = await exec<{ kind: string | null; slot: string | null; selected: number }>(
+      `(() => { const s = ${T}.editor.activeShort(); const sel = ${T}.state().selection; const it = s.tracks.flatMap((t) => t.items).find((i) => sel.includes(i.id)); return { kind: it?.card?.kind ?? null, slot: it?.slotId ?? null, selected: sel.length }; })()`,
+    );
+    out['quote'] = {
+      ...quote,
+      dialog: await exec<boolean>(`!!document.querySelector('[role=dialog]')`),
+      textAdded: (await items('text')) - textBefore,
+      videosAdded: (await items('video')) - videosBefore,
+    };
+    // Clicking a text template's picture does the same.
+    await tab('Templates');
+    await exec(
+      `(() => { const i = document.querySelector('[aria-label="Search templates"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'would you'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+    );
+    await sleep(400);
+    const textClick = await items('text');
+    await exec(`document.querySelector('button[aria-label="Use template Would you rather"]').click()`);
+    await sleep(700);
+    out['cardClick'] = {
+      textAdded: (await items('text')) - textClick,
+      dialog: await exec<boolean>(`!!document.querySelector('[role=dialog]')`),
+      kind: await exec<string | null>(
+        `(() => { const sel = ${T}.state().selection; return ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => sel.includes(i.id))?.card?.kind ?? null; })()`,
+      ),
+    };
+    // Another category: just its text, over the clip that is there.
+    await tab('Templates');
+    await exec(
+      `(() => { const i = document.querySelector('[aria-label="Search templates"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'tweet over'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+    );
+    await sleep(400);
+    const textMid = await items('text');
+    const tweetClicked = await exec<boolean>(
+      `(() => { const card = document.querySelector('button[aria-label="Use template Tweet over video"]')?.parentElement; const b = card && [...card.querySelectorAll('button')].find((x) => x.textContent.includes('Text only')); b?.click(); return !!b; })()`,
+    );
+    await sleep(700);
+    out['tweet'] = {
+      clicked: tweetClicked,
+      textAdded: (await items('text')) - textMid,
+      videosAdded: (await items('video')) - videosBefore,
+      dialog: await exec<boolean>(`!!document.querySelector('[role=dialog]')`),
+      kind: await exec<string | null>(
+        `(() => { const sel = ${T}.state().selection; return ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => sel.includes(i.id))?.card?.kind ?? null; })()`,
+      ),
+    };
+
+    // 9. Drag the added text on the preview.
+    const pos = (): Promise<{ x: number; y: number }> =>
+      exec(
+        `(() => { const sel = ${T}.state().selection; const it = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => sel.includes(i.id)); return { x: it.transform.x, y: it.transform.y }; })()`,
+      );
+    const before = await pos();
+    await dragOn('canvas[data-preview]', 0.5, 0.5, 0.6, 0.3);
+    const after = await pos();
+    out['dragText'] = { before, after };
+    await shot('19g-text-template-dark');
+
+    // 10. Custom text on top, in a bundled font, italic and underlined.
+    await tab('Text');
+    await shot('19h-text-tab-dark');
+    const customBefore = await items('text');
+    await clickButton('Custom text');
+    await sleep(600);
+    await tab('Inspector');
+    await exec(
+      `(() => { const sel = document.querySelector('select[aria-label="Font"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(sel, 'Pacifico'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`,
+    );
+    await sleep(300);
+    await exec(`document.querySelector('button[title="Italic"]')?.click()`);
+    await exec(`document.querySelector('button[title="Underline"]')?.click()`);
+    await sleep(600);
+    await shot('19i-custom-text-dark');
+    out['custom'] = await exec<Record<string, unknown>>(
+      `(() => { const sel = ${T}.state().selection; const it = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => sel.includes(i.id)); const fonts = [...document.querySelectorAll('select[aria-label="Font"] option')].map((o) => o.value);
+        return { content: it.content, font: it.style.font, italic: it.style.italic, underline: it.style.underline, size: it.style.size, loaded: document.fonts.check('20px "Pacifico"'),
+          fonts: fonts.length, groups: document.querySelectorAll('select[aria-label="Font"] optgroup').length, has: ['Roboto', 'Open Sans', 'Playfair Display', 'Pacifico', 'Caveat', 'Nunito'].every((f) => fonts.includes(f)) }; })()`,
+    );
+    (out['custom'] as Record<string, unknown>)['added'] = (await items('text')) - customBefore;
+    // Without the selection box over it, to see the underline.
+    await exec(`${T}.editor.select([])`);
+    await sleep(500);
+    await shot('19j-custom-text-clean-dark');
+
+    // 11. It all exports.
+    const file = await exportActive('');
+    await closeDialog();
+    out['export'] = await probeExport(file.file);
+    return out;
+  };
+
+  /**
    * The v0.5 exit check: a mask is drawn with the mouse on the preview and reshaped by dragging a point;
    * a blur limited to the inside of the mask follows a "subject" (the mask moves by keyframes) in the
    * rendered frames; the Delete key removes the mask, not the clip; "Copy masked area to new layer"
@@ -967,9 +1212,12 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
    */
   /** The stand-in server's files live in the app's real music folder: take them away so every run downloads them afresh. */
   const dropStandInFiles = async (): Promise<void> => {
-    const dir = join(localDataDir(), 'music', 'files');
-    const names = await readdir(dir).catch(() => [] as string[]);
-    await Promise.all(names.filter((n) => /^(aaaaaaaa|bbbbbbbb)-0000-4000-8000-/.test(n)).map((n) => rm(join(dir, n), { force: true })));
+    const standIn = /^((aaaaaaaa|bbbbbbbb)-0000-4000-8000-|audius-T\d{3}\.)/;
+    for (const sub of ['files', 'preview']) {
+      const dir = join(localDataDir(), 'music', sub);
+      const names = await readdir(dir).catch(() => [] as string[]);
+      await Promise.all(names.filter((n) => standIn.test(n)).map((n) => rm(join(dir, n), { force: true })));
+    }
   };
   const musicFlow = async (mediaId: string): Promise<Record<string, unknown>> => {
     await dropStandInFiles();
@@ -1126,6 +1374,85 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(300);
     await shot('19f-music-rate-limited-dark');
 
+    // 12. The trending chart (Audius): opens without typing, most songs are for listening only, a CC BY one can be added.
+    const tr: Record<string, unknown> = {};
+    const mediaCount = (): Promise<number> => exec<number>(`${T}.state().doc.project.media.length`);
+    const rowState = (pred: string): Promise<{ id: string; badge: string; addDisabled: boolean } | null> =>
+      exec(
+        `(() => { const r = [...document.querySelectorAll('[data-track]')].find((el) => { const badge = el.querySelector('span[title]')?.textContent ?? ''; return ${pred}; }); if (!r) return null; const add = [...r.querySelectorAll('button')].find((b) => /Add to timeline/.test(b.textContent ?? '')); return { id: r.getAttribute('data-track'), badge: r.querySelector('span[title]')?.textContent ?? '', addDisabled: !!add?.disabled }; })()`,
+      );
+    await clickButton('Trending songs', '[role=group][aria-label="Where to look"]');
+    await waitFor('chart', `${M}.service === 'trending' && ${M}.status === 'ready' && ${M}.results.length > 0`, 20_000);
+    tr['noTyping'] = (await exec<string>(`${M}.query`)) === '';
+    tr['rows'] = await rows();
+    tr['previewOnly'] = (await badges()).filter((b) => b === 'Preview only').length;
+    await sleep(400);
+    await shot('19g-music-trending-dark');
+    const lis = await rowState("badge === 'Preview only'");
+    const cc = await rowState("badge === 'CC BY'");
+    tr['addDisabledOnPreviewOnly'] = lis?.addDisabled === true;
+    tr['addEnabledOnCc'] = cc !== null && cc.addDisabled === false;
+
+    // A song that is only for listening plays, from the preview folder, and can't be imported.
+    await exec(`document.querySelector('[data-track="${lis?.id}"] button[aria-label^="Play "]').click()`);
+    await waitFor('listening preview', `${M}.previewState === 'playing'`, 30_000);
+    tr['previewPlayed'] = true;
+    await sleep(500);
+    await shot('19h-music-trending-preview-dark');
+    const listened = await exec<{ path: string; usable: boolean }>(`window.clipper.music.fetch(${JSON.stringify(lis?.id)})`);
+    tr['previewPath'] = listened.path;
+    tr['previewUsable'] = listened.usable;
+    tr['mediaBefore'] = await mediaCount();
+    tr['importedAnyway'] = (await exec<unknown[]>(`${T}.editor.importPaths([${JSON.stringify(listened.path)}])`)).length;
+    tr['mediaAfter'] = await mediaCount();
+    await exec(`${M}.previewState !== 'idle' && document.querySelector('[data-track] button[aria-label^="Stop "]')?.click()`);
+
+    // The chart can be narrowed and re-sorted, and searched.
+    await clickButton('Lo-Fi');
+    await waitFor('lo-fi chart', `${M}.genre === 'Lo-Fi' && ${M}.status === 'ready' && ${M}.resultsKey.includes('Lo-Fi')`, 20_000);
+    await clickButton('Lo-Fi');
+    await pick('Chart', 'month');
+    await waitFor('month chart', `${M}.sort === 'month' && ${M}.status === 'ready' && ${M}.resultsKey.includes('month')`, 20_000);
+    await pick('Chart', 'newest');
+    await waitFor('newest', `${M}.sort === 'newest' && ${M}.status === 'ready' && ${M}.resultsKey.includes('newest')`, 20_000);
+    tr['newestHasFuture'] = await exec<boolean>(`${M}.results.some((t) => t.title === 'Not out yet')`);
+    await pick('Chart', 'week');
+    await waitFor('week again', `${M}.sort === 'week' && ${M}.status === 'ready' && ${M}.resultsKey.includes('week')`, 20_000);
+    await box('lofi');
+    await waitFor('song search', `${M}.query === 'lofi' && ${M}.status === 'ready' && ${M}.resultsKey.includes('lofi')`, 20_000);
+
+    // "Safe to monetize only" leaves the CC BY songs, and one is added at the playhead with its credit.
+    await pick('Licence', 'safe');
+    await waitFor(
+      'safe songs',
+      `${M}.licence === 'safe' && ${M}.status === 'ready' && ${M}.resultsKey.includes('safe') && ${M}.results.length > 0`,
+      20_000,
+    );
+    tr['safeOnly'] = await exec<boolean[]>(`${M}.results.map((t) => t.canUse && t.licence === 'by')`);
+    const creditedBefore = (await credited()).length;
+    await exec(`${T}.playback.seek(1e6)`);
+    await sleep(300);
+    await clickButton('Add to timeline', '[data-track]');
+    await waitFor(
+      'trending song added',
+      `${T}.state().doc.project.media.filter((m) => m.credit && m.credit.source === 'audius').length === 1`,
+      30_000,
+    );
+    await sleep(500);
+    const all = await credited();
+    tr['added'] = all.filter((c) => c.title.startsWith('Hit'));
+    tr['credit'] = (await exec<string>(`${T}.music.currentCreditsText()`)).split('\n').find((l) => l.includes('Hit')) ?? '';
+    tr['before'] = creditedBefore;
+    await shot('19i-music-trending-added-dark');
+
+    // A rate-limited chart gives the plain message.
+    await pick('Licence', 'any');
+    await box('ratelimit');
+    await waitFor('trending rate-limit message', 'document.querySelector("[data-testid=music-results] [role=alert]")', 20_000);
+    tr['rateLimit'] = await alertText();
+    tr['downloadedIds'] = 2;
+    out['trending'] = tr;
+
     // 11. The short with its music exports with sound.
     const file2 = await exportActive('');
     await closeDialog();
@@ -1151,7 +1478,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(600);
     await shot('01-welcome-dark');
 
-    if (!request.linkOnly && !request.templatesOnly && !request.masksOnly && !request.musicOnly)
+    if (!request.linkOnly && !request.templatesOnly && !request.masksOnly && !request.musicOnly && !request.framesOnly)
       report['goldenFrames'] = await goldenFrames(exec, request);
     if (request.goldenOnly) {
       report['ok'] = true;
@@ -1182,6 +1509,12 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       if (request.masksOnly) {
         if (!video) throw new Error('No video was imported');
         report['masks'] = await masksFlow(video.id);
+        report['ok'] = true;
+        return;
+      }
+      if (request.framesOnly) {
+        if (!video) throw new Error('No video was imported');
+        report['frames'] = await framesFlow(video.id);
         report['ok'] = true;
         return;
       }

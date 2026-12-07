@@ -3,6 +3,7 @@ import {
   listEffects,
   listTransitions,
   TEXT_CATEGORIES,
+  TextStyleSchema,
   type EffectDef,
   type TextPreset,
   type TextStyle,
@@ -124,7 +125,25 @@ export function TextLibrary() {
   if (!hasShort) return <p className="p-2 text-xs text-muted">Open or create a short to add text.</p>;
   return (
     <>
-      <p className="mb-2 px-0.5 text-[11px] text-subtle">Click a style to add it at the playhead. Edit the words in the Inspector.</p>
+      <button
+        type="button"
+        data-custom-text
+        onClick={() =>
+          addTextFromPreset(
+            { content: 'Your text', style: TextStyleSchema.parse({}), animation: {}, placement: 'center', duration: 3_000_000 },
+            playhead(),
+          )
+        }
+        title="Add your own text at the playhead, then type it and choose the font, size and look in the Inspector"
+        className="mb-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-accent/60 bg-accent/10 text-xs font-medium text-text hover:bg-accent/20"
+      >
+        <Plus size={13} />
+        Custom text
+      </button>
+      <p className="mb-2 px-0.5 text-[11px] text-subtle">
+        Or click a style to add it at the playhead. Drag the text on the preview to place it; change the words, font, size and look in the
+        Inspector. Templates with ready-made text are in the Templates tab.
+      </p>
       {profile && (
         <Group title={`${profile.name} styles`}>
           <div className="grid grid-cols-2 gap-1.5">

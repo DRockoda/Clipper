@@ -11,6 +11,7 @@ import { ShortSchema, type MediaAsset, type Short } from './schema/project';
 import {
   applySlotValues,
   getPath,
+  hasOverlay,
   instantiateTemplate,
   isMediaSlot,
   liveSlots,
@@ -20,6 +21,7 @@ import {
   slotDefaults,
   slotTargets,
   templateDuration,
+  templateOverlay,
   TemplateSchema,
   type MediaInfo,
   type SlotValues,
@@ -247,6 +249,41 @@ describe('filling', () => {
     if (card.type !== 'text' || !card.card) throw new Error('card');
     expect(card.card.data['correct']).toBe(4);
     expect((card.card.data['options'] as string[]).length).toBe(4);
+  });
+});
+
+describe('text without video', () => {
+  const t = (id: string): Template => pack.templates.find((x) => x.id === id)!;
+
+  it('gives the text and cards of any template, without asking for media', () => {
+    for (const tpl of pack.templates) {
+      const out = templateOverlay(tpl, slotDefaults(tpl), { media: lookup });
+      expect(hasOverlay(tpl)).toBe(out.length > 0);
+      for (const it of out) {
+        expect(it.type).toBe('text');
+        expect(it.slotId).toBeUndefined();
+        expect(it.duration).toBeGreaterThan(0);
+      }
+      // Starts at 0 and every id is new.
+      if (out.length) expect(Math.min(...out.map((i) => i.start))).toBe(0);
+      expect(new Set(out.map((i) => i.id)).size).toBe(out.length);
+    }
+    // The gameplay template is only pictures and sound.
+    expect(hasOverlay(t('gameplay-split'))).toBe(false);
+  });
+
+  it('keeps a card a card, and a text template needs no video', () => {
+    const quote = templateOverlay(t('quote-card'), slotDefaults(t('quote-card')), { media: lookup });
+    expect(quote).toHaveLength(1);
+    expect(quote[0]!.card?.kind).toBe('quote');
+    const meme = templateOverlay(t('meme-caption'), slotDefaults(t('meme-caption')), { media: lookup });
+    expect(meme.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('is new each time, so two copies do not share ids', () => {
+    const a = templateOverlay(t('quote-card'), slotDefaults(t('quote-card')), { media: lookup });
+    const b = templateOverlay(t('quote-card'), slotDefaults(t('quote-card')), { media: lookup });
+    expect(a[0]!.id).not.toBe(b[0]!.id);
   });
 });
 

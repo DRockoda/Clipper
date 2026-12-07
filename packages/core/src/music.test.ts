@@ -73,6 +73,17 @@ describe('licences', () => {
     expect(licenceAllowed('something-new', 'commercial')).toBe(false);
   });
 
+  it('keeps "all rights reserved" and "no licence stated" for listening only', () => {
+    for (const code of ['arr', 'unknown', 'something-new']) {
+      expect(licenceInfo(code)).toMatchObject({ reusable: false, commercial: false, modifiable: false });
+      expect(licenceAllowed(code, 'commercial')).toBe(false);
+      expect(licenceAllowed(code, 'any')).toBe(true);
+    }
+    expect(licenceInfo('arr').label).toBe('All rights reserved');
+    expect(licenceInfo('unknown').label).toBe('No licence stated');
+    for (const code of ['cc0', 'pdm', 'by', 'by-nc-nd']) expect(licenceInfo(code).reusable).toBe(true);
+  });
+
   it('filters: safe needs commercial and changes, commercial allows no-derivatives, any allows all', () => {
     for (const code of ['cc0', 'pdm', 'by', 'by-sa']) expect(licenceAllowed(code, 'safe')).toBe(true);
     for (const code of ['by-nd', 'by-nc', 'by-nc-sa', 'by-nc-nd']) expect(licenceAllowed(code, 'safe')).toBe(false);

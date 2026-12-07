@@ -1,4 +1,4 @@
-import { durationMatches, licenceAllowed } from '@clipper/core';
+import { durationMatches, licenceAllowed, licenceInfo } from '@clipper/core';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -20,8 +20,8 @@ const RESULT_TTL_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 20;
 const MAX_FILE_BYTES = 120 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const EXTENSIONS = ['mp3', 'ogg', 'wav', 'flac', 'm4a', 'opus'] as const;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const EXTENSIONS = ['mp3', 'ogg', 'wav', 'flac', 'm4a', 'opus'] as const;
 
 /** An error whose `code` says what went wrong, for a message the user can act on. */
 export class MusicError extends Error {
@@ -35,8 +35,8 @@ export class MusicError extends Error {
   }
 }
 
-/** A found track with the address of its file, which never leaves main. */
-interface KnownTrack extends MusicTrack {
+/** A found track with the address of its file, which never leaves main. (`canUse` is worked out when it is shown.) */
+export interface KnownTrack extends Omit<MusicTrack, 'canUse'> {
   url: string;
 }
 
@@ -57,8 +57,8 @@ interface RawResult {
   mature?: unknown;
 }
 
-const text = (v: unknown, max = 300): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
-const webUrl = (v: unknown): string | undefined => {
+export const text = (v: unknown, max = 300): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+export const webUrl = (v: unknown): string | undefined => {
   const t = text(v, 600);
   return t && /^https?:\/\//i.test(t) ? t : undefined;
 };
@@ -124,7 +124,7 @@ export function assertDownloadable(raw: string, allowLocal: boolean): URL {
   return url;
 }
 
-function extensionFor(contentType: string | null, url: string): (typeof EXTENSIONS)[number] {
+export function extensionFor(contentType: string | null, url: string): (typeof EXTENSIONS)[number] {
   const type = (contentType ?? '').toLowerCase();
   if (type.includes('ogg')) return 'ogg';
   if (type.includes('opus')) return 'opus';
@@ -147,20 +147,23 @@ export interface OpenverseDeps {
   paceMs?: number;
   /** A test server on this PC: plain http to localhost is fine. */
   allowLocal?: boolean;
+  /** How long a search is kept. Default a day. */
+  ttlMs?: number;
 }
 
 export class OpenverseClient {
-  private readonly dir: string;
-  private readonly base: string;
+  protected readonly dir: string;
+  protected readonly base: string;
+  private readonly ttlMs: number;
   private readonly fetchImpl: typeof fetch;
-  private readonly now: () => number;
+  protected readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly paceMs: number;
   private readonly allowLocal: boolean;
   private chain: Promise<unknown> = Promise.resolve();
   private lastRequest = 0;
   private readonly memory = new Map<string, { at: number; result: MusicSearchResult & { raw: KnownTrack[] } }>();
-  private readonly known = new Map<string, KnownTrack>();
+  protected readonly known = new Map<string, KnownTrack>();
   private readonly downloads = new Map<string, Promise<string>>();
   private readonly waves = new Map<string, number[]>();
 
@@ -172,6 +175,57 @@ export class OpenverseClient {
     this.sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.paceMs = deps.paceMs ?? 650;
     this.allowLocal = deps.allowLocal ?? false;
+    this.ttlMs = deps.ttlMs ?? RESULT_TTL_MS;
+  }
+
+  // ---- What differs between sources. A source of another kind overrides these.
+
+  protected searchAddress(req: MusicSearchRequest): string {
+    return searchUrl(this.base, req);
+  }
+
+  /** The tracks in a search answer, in our shape; the paging the source reports (0 when it reports none). */
+  protected parseSearch(body: unknown, _req: MusicSearchRequest): { raw: KnownTrack[]; total: number; pageCount: number } {
+    const b = body as { results?: unknown; result_count?: unknown; page_count?: unknown } | null;
+    if (!b || typeof b !== 'object' || !Array.isArray(b.results))
+      throw new MusicError('bad-response', 'The music library sent something the app could not read.');
+    const raw: KnownTrack[] = [];
+    for (const r of b.results as RawResult[]) {
+      const t = mapTrack(r ?? {});
+      if (t) raw.push(t);
+    }
+    const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+    return { raw, total: num(b.result_count), pageCount: num(b.page_count) };
+  }
+
+  protected validId(id: string): boolean {
+    return UUID.test(id);
+  }
+
+  /** Where the loudness outline is, or null when the source has none. */
+  protected waveformAddress(id: string): string | null {
+    return `${this.base}/audio/${id}/waveform/`;
+  }
+
+  /** The name a track's file has in the music folder (the id may hold characters a file name can't). */
+  protected fileKey(id: string): string {
+    return id;
+  }
+
+  /** Folders (inside the music folder) where this track's file may be. */
+  protected fileFolders(_id: string): string[] {
+    return ['files'];
+  }
+
+  /** The folder a new download goes to. */
+  protected downloadFolder(_track: KnownTrack): string {
+    return 'files';
+  }
+
+  /** Whether the track may be imported into a project (otherwise it is for listening only). */
+  usable(id: string): boolean {
+    const t = this.known.get(id);
+    return t ? licenceInfo(t.licence).reusable : true;
   }
 
   /** Runs a request to the source after the pause that keeps us under its limits. */
@@ -215,9 +269,9 @@ export class OpenverseClient {
   }
 
   async search(req: MusicSearchRequest): Promise<MusicSearchResult> {
-    const url = searchUrl(this.base, req);
+    const url = this.searchAddress(req);
     const hit = this.memory.get(url);
-    if (hit && this.now() - hit.at < RESULT_TTL_MS) return this.view(hit.result, req, true);
+    if (hit && this.now() - hit.at < this.ttlMs) return this.view(hit.result, req, true);
     const saved = await this.readSaved(url);
     if (saved) {
       this.memory.set(url, saved);
@@ -225,16 +279,9 @@ export class OpenverseClient {
       return this.view(saved.result, req, true);
     }
 
-    const body = (await this.getJson(url)) as { results?: unknown; result_count?: unknown; page_count?: unknown };
-    if (!body || typeof body !== 'object' || !Array.isArray(body.results))
-      throw new MusicError('bad-response', 'The music library sent something the app could not read.');
-    const raw: KnownTrack[] = [];
-    for (const r of body.results as RawResult[]) {
-      const t = mapTrack(r ?? {});
-      if (t) raw.push(t);
-    }
-    const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-    const result = { tracks: [], total: num(body.result_count), page: req.page, pageCount: num(body.page_count), cached: false, raw };
+    const parsed = this.parseSearch(await this.getJson(url), req);
+    const raw = parsed.raw;
+    const result = { tracks: [], total: parsed.total, page: req.page, pageCount: parsed.pageCount, cached: false, raw };
     const entry = { at: this.now(), result };
     this.memory.set(url, entry);
     for (const t of raw) this.known.set(t.id, t);
@@ -246,7 +293,7 @@ export class OpenverseClient {
   private view(result: MusicSearchResult & { raw: KnownTrack[] }, req: MusicSearchRequest, cached: boolean): MusicSearchResult {
     const tracks = result.raw
       .filter((t) => licenceAllowed(t.licence, req.licence) && durationMatches(t.durationMs, req.duration))
-      .map(({ url: _url, ...track }) => track);
+      .map(({ url: _url, ...track }) => ({ ...track, canUse: licenceInfo(track.licence).reusable }));
     return { tracks, total: result.total, page: result.page, pageCount: result.pageCount, cached };
   }
 
@@ -256,8 +303,7 @@ export class OpenverseClient {
         at?: number;
         result?: MusicSearchResult & { raw?: KnownTrack[] };
       };
-      if (typeof data.at !== 'number' || this.now() - data.at >= RESULT_TTL_MS || !data.result || !Array.isArray(data.result.raw))
-        return null;
+      if (typeof data.at !== 'number' || this.now() - data.at >= this.ttlMs || !data.result || !Array.isArray(data.result.raw)) return null;
       return { at: data.at, result: data.result as MusicSearchResult & { raw: KnownTrack[] } };
     } catch {
       return null;
@@ -275,10 +321,12 @@ export class OpenverseClient {
 
   /** The loudness outline (about 100 bars, 0 to 1), from the source. An empty list when it has none. */
   async waveform(id: string): Promise<number[]> {
-    if (!UUID.test(id)) throw new MusicError('not-found', 'Unknown track.');
+    if (!this.validId(id)) throw new MusicError('not-found', 'Unknown track.');
     const have = this.waves.get(id);
     if (have) return have;
-    const body = (await this.getJson(`${this.base}/audio/${id}/waveform/`)) as { points?: unknown };
+    const address = this.waveformAddress(id);
+    if (!address) return [];
+    const body = (await this.getJson(address)) as { points?: unknown };
     const points = Array.isArray(body?.points) ? body.points.filter((p): p is number => typeof p === 'number') : [];
     const bars = 100;
     const out: number[] = [];
@@ -298,20 +346,21 @@ export class OpenverseClient {
   }
 
   private async existing(id: string): Promise<string | null> {
-    for (const ext of EXTENSIONS) {
-      const path = join(this.dir, 'files', `${id}.${ext}`);
-      try {
-        if ((await stat(path)).size > 0) return path;
-      } catch {
-        /* not this one */
+    for (const folder of this.fileFolders(id))
+      for (const ext of EXTENSIONS) {
+        const path = join(this.dir, folder, `${this.fileKey(id)}.${ext}`);
+        try {
+          if ((await stat(path)).size > 0) return path;
+        } catch {
+          /* not this one */
+        }
       }
-    }
     return null;
   }
 
   /** Downloads a track found by a search, once; the path of the file in the music folder. */
   download(id: string): Promise<string> {
-    if (!UUID.test(id)) return Promise.reject(new MusicError('not-found', 'Unknown track.'));
+    if (!this.validId(id)) return Promise.reject(new MusicError('not-found', 'Unknown track.'));
     const pending = this.downloads.get(id);
     if (pending) return pending;
     const run = this.fetchFile(id).finally(() => this.downloads.delete(id));
@@ -349,10 +398,10 @@ export class OpenverseClient {
     const length = Number(res.headers.get('content-length'));
     if (Number.isFinite(length) && length > MAX_FILE_BYTES) throw new MusicError('too-large', 'This track is too large to download.');
 
-    const dir = join(this.dir, 'files');
+    const dir = join(this.dir, this.downloadFolder(track));
     await mkdir(dir, { recursive: true });
-    const part = join(dir, `${id}.part`);
-    const final = join(dir, `${id}.${extensionFor(type, url.toString())}`);
+    const part = join(dir, `${this.fileKey(id)}.part`);
+    const final = join(dir, `${this.fileKey(id)}.${extensionFor(type, url.toString())}`);
     let bytes = 0;
     const source = Readable.fromWeb(res.body as unknown as Parameters<typeof Readable.fromWeb>[0]);
     source.on('data', (chunk: Buffer) => {

@@ -1,5 +1,5 @@
 import { createId } from './ids';
-import { valueAt } from './keyframes';
+import { setPropertyValue, valueAt } from './keyframes';
 import type { Size, UvRect } from './layout';
 import { parseRegionPath, regionPath, type RectKey, type RegionRectKind } from './region-paths';
 import { DEFAULT_CROP, DEFAULT_TRANSFORM, LayoutParamsSchema } from './schema/project';
@@ -106,13 +106,15 @@ export function arrangeSlots(mode: LayoutMode, params: LayoutParams, canvas: Siz
     }
     case 'pip': {
       const w = params.pipSize * W;
+      const h = Math.min(H, w * params.pipAspect);
       const m = params.pipMargin * k;
-      const x = params.pipCorner.endsWith('left') ? m : W - w - m;
-      const y = params.pipCorner.startsWith('top') ? m : H - w - m;
+      const free = params.pipX !== null && params.pipY !== null;
+      const x = free ? clamp(params.pipX! * W, 0, Math.max(0, W - w)) : params.pipCorner.endsWith('left') ? m : W - w - m;
+      const y = free ? clamp(params.pipY! * H, 0, Math.max(0, H - h)) : params.pipCorner.startsWith('top') ? m : H - h - m;
       return [
         plain(r(0, 0, W, H)),
         {
-          dst: r(x, y, w, w),
+          dst: r(x, y, w, h),
           radius: params.pipRadius,
           border: params.pipBorder > 0 ? { width: params.pipBorder, color: '#ffffff' } : null,
           shadow: params.pipShadow,
@@ -364,6 +366,66 @@ export function updateRegion(
 ): VideoItem {
   if (!item.layout) return item;
   return { ...item, layout: { ...item.layout, regions: item.layout.regions.map((r) => (r.id === regionId ? { ...r, ...patch } : r)) } };
+}
+
+/** The largest corner radius a window can have (half its shorter side), in pixels of a 1080-wide canvas. */
+export function maxWindowRadius(dst: UvRect, canvas: Size): number {
+  const px = dstPixels(dst, canvas);
+  return Math.max(0, Math.min(px.width, px.height) / 2 / (canvas.width / 1080));
+}
+
+export type WindowShape = 'rectangle' | 'rounded' | 'circle';
+
+/** Radius of a "rounded" window: a clear curve that still reads as a rectangle. */
+export const ROUNDED_RADIUS = 48;
+
+/**
+ * Gives a window a shape: a plain rectangle, rounded corners, or a circle (a square window with the largest
+ * radius). A circle keeps the window's centre and the shorter of its sides. A picture-in-picture window stays one
+ * (its size and corners are parameters); any other window makes the layout custom. `local` is the moment a
+ * keyframed rectangle is written at.
+ */
+export function setWindowShape(
+  item: VideoItem,
+  regionId: string,
+  shape: WindowShape,
+  local: Micros,
+  canvas: Size,
+  source: Size,
+): VideoItem {
+  const layout = item.layout;
+  const region = layout?.regions.find((r) => r.id === regionId);
+  if (!layout || !region) return item;
+  const dst = rectAt(item, regionId, 'dst', region.dst, local);
+  const px = dstPixels(dst, canvas);
+  const side = Math.min(px.width, px.height);
+  const k = canvas.width / 1080;
+  const pipWindow = layout.mode === 'pip' && layout.regions[1]?.id === regionId;
+  if (pipWindow) {
+    if (shape !== 'circle') return setLayoutParams(item, { pipRadius: shape === 'rounded' ? ROUNDED_RADIUS : 0 }, canvas, source);
+    const pipSize = clamp(side / canvas.width, 0.1, 0.9);
+    return setLayoutParams(item, { pipAspect: 1, pipSize, pipRadius: (pipSize * canvas.width) / 2 / k }, canvas, source);
+  }
+  let next = makeCustom(item);
+  if (shape === 'circle') {
+    const cx = dst.x + dst.width / 2;
+    const cy = dst.y + dst.height / 2;
+    const w = side / canvas.width;
+    const h = side / canvas.height;
+    const square: UvRect = { x: cx - w / 2, y: cy - h / 2, width: w, height: h };
+    for (const key of ['x', 'y', 'width', 'height'] as const)
+      next = setPropertyValue(next, regionPath(regionId, 'dst', key), local, square[key]);
+    return updateRegion(next, regionId, { radius: maxWindowRadius(square, canvas) });
+  }
+  return updateRegion(next, regionId, { radius: shape === 'rounded' ? Math.min(ROUNDED_RADIUS, maxWindowRadius(dst, canvas)) : 0 });
+}
+
+/** What shape a window is, for showing it: a circle when it is square with the largest radius (within a pixel). */
+export function windowShape(region: { dst: UvRect; radius: number }, canvas: Size): WindowShape {
+  if (region.radius <= 0.5) return 'rectangle';
+  const px = dstPixels(region.dst, canvas);
+  const square = Math.abs(px.width - px.height) <= 1.5;
+  return square && region.radius >= maxWindowRadius(region.dst, canvas) - 0.5 ? 'circle' : 'rounded';
 }
 
 /** A hand-placed window: the layout becomes custom, so presets stop re-arranging it. */

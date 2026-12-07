@@ -470,7 +470,12 @@ export function instantiateTemplate(template: Template, values: SlotValues, opts
   const drop = new Set<string>();
   for (const slot of template.slots) {
     if (isEmptyValue(slot, cleaned[slot.id]) && (slot.optional || slot.type === 'media')) {
-      const handles = new Set(slotTargets(slot).map((t) => t.item));
+      // An empty field of a card (an optional heading) leaves the card be; an empty text, line or clip leaves its item out.
+      const handles = new Set(
+        slotTargets(slot)
+          .filter((t) => !t.path.startsWith('card.'))
+          .map((t) => t.item),
+      );
       for (const t of short.tracks) for (const it of t.items) if (it.slotId && handles.has(it.slotId)) drop.add(it.id);
     }
   }
@@ -480,6 +485,27 @@ export function instantiateTemplate(template: Template, values: SlotValues, opts
   if (opts.color) short = { ...short, color: opts.color };
   return short;
 }
+
+/**
+ * The text and cards of a template without its pictures and sound: what can be dropped on any timeline,
+ * over whatever is there (no media is asked for). Slots take their starting values. Times are those of the
+ * template, the earliest at 0; each item is new (own id, no slot handle) so it can be moved and edited freely.
+ */
+export function templateOverlay(template: Template, values: SlotValues, opts: FillOptions): TextItem[] {
+  const short = instantiateTemplate(template, values, opts);
+  const items = short.tracks
+    .flatMap((t) => t.items)
+    .filter((it): it is TextItem => it.type === 'text')
+    .sort((a, b) => a.start - b.start);
+  const first = items[0]?.start ?? 0;
+  return items.map((it) => {
+    const { slotId: _slot, ...rest } = it;
+    return { ...rest, id: createId(), start: it.start - first } as TextItem;
+  });
+}
+
+/** Does the template have anything that can be dropped on its own (text or a card)? */
+export const hasOverlay = (template: Template): boolean => template.short.tracks.some((t) => t.items.some((it) => it.type === 'text'));
 
 /** Slots whose items are still in the short (the ones that can be edited again). */
 export function liveSlots(short: Short, template: Template): Slot[] {

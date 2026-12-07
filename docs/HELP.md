@@ -167,17 +167,19 @@ Text style values such as size and colour are not keyframed. Text moves through 
 
 ## 7. Text
 
-Open the **Text** tab. It lists text **presets** (hook titles, captions, quotes and more). Click one to add it to the playhead, or drag it onto the timeline.
+Open the **Text** tab. Press **Custom text** to add your own words at the playhead, or pick one of the **presets** (hook titles, captions, quotes and more) to add that look instead. Presets can also be dragged onto the timeline. Text goes on its own track above the picture, and you can drag it anywhere on the preview.
 
 With a text clip selected, the Inspector offers:
 
 - The **words**, with **highlighted words** in a different colour.
-- Font (bundled fonts are included), size, weight, colour, outline, shadow, background box, alignment.
+- Font, size, weight, **italic**, **underline**, all caps, colour, outline, shadow, background box, alignment. The font list is grouped (Clean, Bold and headline, Serif, Handwriting and fun, and the fonts on your Windows PC) and has 27 fonts, among them Roboto, Open Sans, Montserrat, Poppins, Raleway, Playfair Display, Anton, Bebas Neue, Pacifico and Caveat. Italic works for every font.
 - **Placement** presets (top, middle, lower third and so on), or drag it in the preview.
 - **Animation** in and out: Fade, Pop, Bounce, Slide up, Scale up, Typewriter, Word by word, Wave.
 - **Save as preset** to reuse your style later.
 
 Some templates use **cards** (a fake tweet, Reddit post, chat, quiz and so on). Selecting one shows a form with its fields instead of the normal text controls.
+
+**Text templates on the timeline.** The ready-made text in the **Templates** tab goes straight on the timeline too (see section 13), and you can put your own custom text on top of it.
 
 ---
 
@@ -240,6 +242,10 @@ The **Music** tab in the right-hand panel searches a free library (Openverse) fo
 
 If the library asks you to slow down you will see "Try again in a minute"; wait a little and search again. Results you have seen are remembered for a day.
 
+**Trending songs.** At the top of the Music tab, switch from **Free to use** to **Trending songs** to see what is new and popular (from Audius). The chart opens straight away; pick **Trending this week**, **this month** or **Newest**, a genre, or type a word to search. Press play to listen to any song.
+
+Most trending songs are for listening only: the artist has not allowed anyone to reuse them. Those are marked **Preview only** and cannot be added to a short. A song whose artist chose a Creative Commons licence shows it (for example **CC BY**) and can be added like any other track, with its credit. Choose **Safe to monetize only** to hide the rest. Songs you only listened to are not kept on your computer.
+
 ---
 
 ## 11. Layouts: one or two speakers
@@ -258,9 +264,11 @@ For a podcast or reaction video, select the video clip and choose a **Layout** a
 
 **Choosing who is where.** After picking a mode the preview shows the whole **source frame** with a rectangle for each window. Drag the rectangle over each speaker, then press **Done**. The picture inside a window is never stretched. The rectangle just reshapes to match.
 
-**Arranging the windows.** Back on the canvas, drag the **divider** between two windows to change the split. In picture in picture, drag the small window and it settles in the nearest corner. Dragging a window freely turns the layout into **Custom**.
+**Arranging the windows.** Back on the canvas, drag the **divider** between two windows to change the split. In picture in picture, drag the small window anywhere: it stays where you drop it, unless you drop it close to its corner, which it goes back to (**Snap to corner** in the Inspector does that too). Dragging a window of the other layouts turns the layout into **Custom**.
 
-**Looks.** The Layout section sets gaps, corner radius, border, shadow, and the **background** (blurred copy, colour or gradient).
+**Any shape of window.** The selected window has a handle on each corner and in the middle of each side. Drag a corner to resize it (hold `Shift` to keep its proportions) and a side to change only its width or height, so a window is never stuck being a square. The round dot just inside the top left corner rounds the corners: drag it and the corners get rounder up to a circle (or a pill, if the window is a rectangle). The **Shape** buttons in the Inspector do the common ones in one click: **Rectangle**, **Rounded** and **Circle**. Holding `Alt` while dragging turns the snapping to the canvas edges and centre off.
+
+**Looks.** The Layout section sets gaps, corner radius, border, shadow, and the **background**: whatever the windows don't cover is filled with a blurred copy of the video, a colour or a gradient.
 
 **Switching speaker at a chosen moment.** Put the playhead where it should change, press **Split here** in the Layout section (or `Ctrl+K`), then pick a different layout for the second part. The sound stays continuous.
 
@@ -348,6 +356,8 @@ The area appears on a new track above the clip, zooming in over about 0.3 second
 A template is a finished short with slots you fill in: pick your video, type your text, done.
 
 **Using one.** Open the **Templates** tab. Browse by category, search by name, and star favourites. Hover a card to see it move. Click one to open the fill-in form with a live preview, choose your media and type your text, then create the short. It is an ordinary short afterwards, so you can keep editing it. **Change slots…** in the Inspector reopens the form later.
+
+**Text without video.** Templates made of text (Text story, Quote / fact card, Top-N countdown, Tier list and the others in the text category) don't need any video: **Add to timeline** puts the text or card straight on the open short at the playhead, with no form, as ordinary text clips you can drag around the preview and change in the Inspector. It is cut to the length of the clip it goes over. **With video…** still opens the form, for a whole new short with a video behind the text. Templates in other categories have a **Text only** button that adds just their text (the tweet, the headline, the captions) over the clip that is there.
 
 **What is in the gallery (26 templates).**
 

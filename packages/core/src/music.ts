@@ -25,9 +25,14 @@ export interface LicenceInfo {
   modifiable: boolean;
   /** The credit must be shown. */
   attribution: boolean;
+  /** The artist has granted some reuse (a Creative Commons licence or the public domain). False for "all rights reserved" and no licence at all: listen only. */
+  reusable: boolean;
 }
 
-const LICENCES: Record<string, { name: string; commercial: boolean; modifiable: boolean; attribution: boolean; versioned: boolean }> = {
+const LICENCES: Record<
+  string,
+  { name: string; commercial: boolean; modifiable: boolean; attribution: boolean; versioned: boolean; reusable?: false }
+> = {
   cc0: { name: 'CC0', commercial: true, modifiable: true, attribution: false, versioned: true },
   pdm: { name: 'Public Domain', commercial: true, modifiable: true, attribution: false, versioned: false },
   by: { name: 'CC BY', commercial: true, modifiable: true, attribution: true, versioned: true },
@@ -36,19 +41,23 @@ const LICENCES: Record<string, { name: string; commercial: boolean; modifiable: 
   'by-nc': { name: 'CC BY-NC', commercial: false, modifiable: true, attribution: true, versioned: true },
   'by-nc-sa': { name: 'CC BY-NC-SA', commercial: false, modifiable: true, attribution: true, versioned: true },
   'by-nc-nd': { name: 'CC BY-NC-ND', commercial: false, modifiable: false, attribution: true, versioned: true },
+  // Not licences that let anyone reuse a track: a streaming service shows these tracks for listening.
+  arr: { name: 'All rights reserved', commercial: false, modifiable: false, attribution: true, versioned: false, reusable: false },
+  unknown: { name: 'No licence stated', commercial: false, modifiable: false, attribution: true, versioned: false, reusable: false },
 };
 
 /** Facts about a licence code. Unknown codes are treated as the most restrictive, so they never look safe. */
 export function licenceInfo(code: string, version?: string): LicenceInfo {
   const key = code.toLowerCase();
   const l = LICENCES[key];
-  if (!l) return { code: key, label: code.toUpperCase(), commercial: false, modifiable: false, attribution: true };
+  if (!l) return { code: key, label: code.toUpperCase(), commercial: false, modifiable: false, attribution: true, reusable: false };
   return {
     code: key,
     label: l.versioned && version ? `${l.name} ${version}` : l.name,
     commercial: l.commercial,
     modifiable: l.modifiable,
     attribution: l.attribution,
+    reusable: l.reusable ?? true,
   };
 }
 
@@ -220,3 +229,33 @@ export function placeAudioTrack(short: Short, opts: PlaceTrackOptions): { short:
   const tracks = next.tracks.map((t, i) => (i === lane ? { ...t, items: sortItems([...t.items, item]) } : t));
   return { short: withTracks(next, tracks), id: item.id };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Trending songs (Audius): what the chart can be narrowed to
+// ---------------------------------------------------------------------------------------------
+
+/** The chart for the last week or month, or the newest releases. */
+export const TRENDING_SORTS: ReadonlyArray<{ id: 'week' | 'month' | 'newest'; label: string }> = [
+  { id: 'week', label: 'Trending this week' },
+  { id: 'month', label: 'Trending this month' },
+  { id: 'newest', label: 'Newest' },
+];
+
+/** Genres the source accepts, as it spells them. */
+export const TRENDING_GENRES: readonly string[] = [
+  'Electronic',
+  'Hip-Hop/Rap',
+  'Pop',
+  'Lo-Fi',
+  'Ambient',
+  'House',
+  'Rock',
+  'Jazz',
+  'R&B/Soul',
+  'Funk',
+  'Folk',
+  'Hyperpop',
+  'Metal',
+  'Soundtrack',
+  'Classical',
+];

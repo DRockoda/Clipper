@@ -13,7 +13,7 @@ import { z } from 'zod';
  * media cache by fingerprint.
  */
 
-export const CURRENT_PROJECT_SCHEMA_VERSION = 6;
+export const CURRENT_PROJECT_SCHEMA_VERSION = 7;
 
 export const RationalSchema = z.object({
   num: z.number().int().positive(),
@@ -198,6 +198,8 @@ export const TextStyleSchema = z.object({
   /** Replaces `color` when set. Angle in degrees, 90 = top to bottom. */
   gradient: z.object({ from: z.string(), to: z.string(), angle: z.number() }).nullable().default(null),
   uppercase: z.boolean().default(false),
+  italic: z.boolean().default(false),
+  underline: z.boolean().default(false),
   /** Em units. */
   letterSpacing: z.number().default(0),
   lineHeight: z.number().positive().default(1.1),
@@ -296,6 +298,11 @@ export const LayoutParamsSchema = z.object({
   pipCorner: PipCornerSchema.default('bottom-right'),
   /** Width of the picture-in-picture window as a fraction of the canvas width. */
   pipSize: z.number().min(0.1).max(0.9).default(0.38),
+  /** Height of the window over its width (in pixels): 1 is a square, below 1 a wide window, above 1 a tall one. */
+  pipAspect: z.number().min(0.2).max(5).default(1),
+  /** Where the window's top left is, as fractions of the canvas, when it was placed by hand; null keeps it in its corner. */
+  pipX: z.number().nullable().default(null),
+  pipY: z.number().nullable().default(null),
   /** Distance from the canvas edge, pixels on a 1080-wide canvas. */
   pipMargin: z.number().nonnegative().default(40),
   pipRadius: z.number().nonnegative().default(28),

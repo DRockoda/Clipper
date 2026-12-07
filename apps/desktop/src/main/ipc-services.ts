@@ -1,4 +1,4 @@
-import { EXPORT_FORMAT_IDS, PLATFORM_PRESETS, ShortSchema } from '@clipper/core';
+import { EXPORT_FORMAT_IDS, PLATFORM_PRESETS, ShortSchema, TRENDING_GENRES } from '@clipper/core';
 import { trimCache, type ContentStore, type ToolManager } from '@clipper/media';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { homedir, release } from 'node:os';
@@ -20,6 +20,7 @@ import { diagnosticsText } from './diagnostics';
 import { gpuSummary } from './ipc';
 import { log } from './logging';
 import { cacheDir, ffmpegAvailable, localDataDir, repoRoot } from './paths';
+import { AUDIUS_URL, AudiusClient } from './audius';
 import { MusicError, OPENVERSE_URL, OpenverseClient } from './openverse';
 import { folderSize } from './projects';
 import { toolsDir } from './tools-manager';
@@ -44,7 +45,7 @@ export interface Services {
   links: LinkImporter;
   exports: ExportQueue;
   content: ContentStore;
-  music: OpenverseClient;
+  music: { free: OpenverseClient; trending: AudiusClient };
 }
 
 /** Where link downloads go unless the user picked a folder. */
@@ -215,9 +216,15 @@ export function registerServices({ getWindow, registry }: ServiceDeps): Services
   });
 
   // ---------------------------------------------------------------- music and sound effects
-  // A test server stands in for the source only in an unpackaged development run.
-  const testSource = app.isPackaged ? undefined : process.env['CLIPPER_OPENVERSE_URL'];
-  const music = new OpenverseClient({ dir: join(localDataDir(), 'music'), baseUrl: testSource ?? OPENVERSE_URL, allowLocal: !!testSource });
+  // Test servers stand in for the sources only in an unpackaged development run.
+  const testFree = app.isPackaged ? undefined : process.env['CLIPPER_OPENVERSE_URL'];
+  const testTrending = app.isPackaged ? undefined : process.env['CLIPPER_AUDIUS_URL'];
+  const musicDir = join(localDataDir(), 'music');
+  const free = new OpenverseClient({ dir: musicDir, baseUrl: testFree ?? OPENVERSE_URL, allowLocal: !!testFree });
+  const trending = new AudiusClient({ dir: musicDir, baseUrl: testTrending ?? AUDIUS_URL, allowLocal: !!testTrending });
+  // Songs that were only listened to don't stay on the disk.
+  void trending.clearPreviews();
+  const music = { free, trending };
   /** Errors reach the renderer as their message only, so say it in words. */
   const plain = async <T>(work: () => Promise<T>): Promise<T> => {
     try {
@@ -227,32 +234,45 @@ export function registerServices({ getWindow, registry }: ServiceDeps): Services
       throw err;
     }
   };
-  const trackId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+  /** The source a track id belongs to: Audius ids start "audius:", Openverse ones are UUIDs. */
+  const trackId = z.string().regex(/^(?:audius:[A-Za-z0-9]{3,16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
+  const sourceOf = (id: string): OpenverseClient => (id.startsWith('audius:') ? trending : free);
+  const searchRequest = z
+    .object({
+      service: z.enum(['free', 'trending']).optional(),
+      query: z.string().trim().max(100),
+      sort: z.enum(['week', 'month', 'newest']).optional(),
+      genre: z.enum(TRENDING_GENRES as [string, ...string[]]).optional(),
+      kind: z.enum(['music', 'sfx']),
+      licence: z.enum(['safe', 'commercial', 'any']),
+      duration: z.enum(['any', 'short', 'medium', 'long']),
+      page: z.number().int().min(1).max(12),
+    })
+    // The free library needs a word to look for; the chart doesn't.
+    .refine((r) => r.service === 'trending' || r.query.length > 0, { message: 'Type what to search for.' });
   handle(IPC.musicSearch, (_e, request: unknown) =>
-    plain(() =>
-      music.search(
-        z
-          .object({
-            query: z.string().trim().min(1).max(100),
-            kind: z.enum(['music', 'sfx']),
-            licence: z.enum(['safe', 'commercial', 'any']),
-            duration: z.enum(['any', 'short', 'medium', 'long']),
-            page: z.number().int().min(1).max(12),
-          })
-          .parse(request),
-      ),
-    ),
+    plain(() => {
+      const r = searchRequest.parse(request);
+      return (r.service === 'trending' ? music.trending : music.free).search(r);
+    }),
   );
   handle(IPC.musicFetch, (_e, id: unknown) =>
     plain(async (): Promise<MusicFile> => {
       const track = trackId.parse(id);
-      const path = await music.download(track);
-      registry.allow(path);
+      const source = sourceOf(track);
+      const path = await source.download(track);
+      // A song that is only for listening gets a playback address and nothing more: it can't be imported.
+      if (source.usable(track)) registry.allow(path);
       const file = registry.register(path);
-      return { id: track, path, url: file.url, name: file.name };
+      return { id: track, path, url: file.url, name: file.name, usable: source.usable(track) };
     }),
   );
-  handle(IPC.musicWaveform, (_e, id: unknown) => plain(() => music.waveform(trackId.parse(id))));
+  handle(IPC.musicWaveform, (_e, id: unknown) =>
+    plain(() => {
+      const track = trackId.parse(id);
+      return sourceOf(track).waveform(track);
+    }),
+  );
 
   // ---------------------------------------------------------------- links
   handle(IPC.linksProbe, (_e, url: unknown) => links.probe(z.string().min(8).max(2000).parse(url)));

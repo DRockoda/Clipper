@@ -4,13 +4,15 @@ import {
   LICENCE_FILTERS,
   licenceInfo,
   shortCredits,
+  TRENDING_GENRES,
+  TRENDING_SORTS,
   type DurationFilter,
   type LicenceFilter,
 } from '@clipper/core';
 import { Button, cn, EmptyState } from '@clipper/ui';
-import { AlertTriangle, Copy, ListPlus, Loader2, Music2, Pause, Play, Plus, Search, Volume2 } from 'lucide-react';
+import { AlertTriangle, Copy, Info, ListPlus, Loader2, Music2, Pause, Play, Plus, Search, Volume2 } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
-import type { MusicTrack } from '../../../shared/ipc';
+import type { MusicTrack, TrendingSort } from '../../../shared/ipc';
 import { useContent } from '../state/content';
 import { useEditor } from '../state/editor';
 import {
@@ -21,9 +23,12 @@ import {
   searchMusic,
   seekPreview,
   setDuration,
+  setGenre,
   setKind,
   setLicence,
   setQuery,
+  setService,
+  setSort,
   stopPreview,
   togglePreview,
   useMusic,
@@ -33,10 +38,15 @@ const SELECT =
   'h-7 min-w-0 flex-1 rounded-md border border-border bg-surface-2 px-1.5 text-[11px] text-text outline-none focus:border-accent';
 
 /**
- * The music and sound-effect browser: search Openverse for free tracks, listen to them, and add one to
- * the short with its credit. Collections are saved searches (moods, effect sets) from the content packs.
+ * The music and sound-effect browser. "Free to use" searches Openverse: every track has a licence, and the
+ * credit is added for you. "Trending" lists new and popular songs from Audius to listen to; only the ones whose
+ * artist chose a Creative Commons licence can be added to a short. Collections are saved searches (moods,
+ * effect sets) from the content packs.
  */
 export function MusicPanel() {
+  const service = useMusic((s) => s.service);
+  const sort = useMusic((s) => s.sort);
+  const genre = useMusic((s) => s.genre);
   const kind = useMusic((s) => s.kind);
   const query = useMusic((s) => s.query);
   const licence = useMusic((s) => s.licence);
@@ -68,27 +78,47 @@ export function MusicPanel() {
     typed.current = setTimeout(() => void searchMusic(), 500);
   };
 
-  const nonCommercial = licence === 'any' && results.some((t) => !licenceInfo(t.licence).commercial);
+  const trending = service === 'trending';
+  const nonCommercial = !trending && licence === 'any' && results.some((t) => !licenceInfo(t.licence).commercial);
+  const blocked = trending && results.some((t) => !t.canUse);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="space-y-2 border-b border-border p-2">
-        <div role="group" aria-label="What to search for" className="flex rounded-md border border-border bg-surface-2 p-0.5">
-          {(['music', 'sfx'] as const).map((k) => (
+        <div role="group" aria-label="Where to look" className="flex rounded-md border border-border bg-surface-2 p-0.5">
+          {(['free', 'trending'] as const).map((v) => (
             <button
-              key={k}
+              key={v}
               type="button"
-              aria-pressed={kind === k}
-              onClick={() => setKind(k)}
+              aria-pressed={service === v}
+              onClick={() => setService(v)}
               className={cn(
                 'h-6 flex-1 rounded text-[11px] font-semibold',
-                kind === k ? 'bg-surface-3 text-text' : 'text-subtle hover:text-text',
+                service === v ? 'bg-surface-3 text-text' : 'text-subtle hover:text-text',
               )}
             >
-              {k === 'music' ? 'Music' : 'Sound effects'}
+              {v === 'free' ? 'Free to use' : 'Trending songs'}
             </button>
           ))}
         </div>
+        {!trending && (
+          <div role="group" aria-label="What to search for" className="flex rounded-md border border-border bg-surface-2 p-0.5">
+            {(['music', 'sfx'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={kind === k}
+                onClick={() => setKind(k)}
+                className={cn(
+                  'h-6 flex-1 rounded text-[11px] font-semibold',
+                  kind === k ? 'bg-surface-3 text-text' : 'text-subtle hover:text-text',
+                )}
+              >
+                {k === 'music' ? 'Music' : 'Sound effects'}
+              </button>
+            ))}
+          </div>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -100,7 +130,13 @@ export function MusicPanel() {
             <Search size={12} className="text-subtle" />
             <input
               aria-label={kind === 'music' ? 'Search music' : 'Search sound effects'}
-              placeholder={kind === 'music' ? 'Search music, e.g. upbeat piano' : 'Search sound effects, e.g. whoosh'}
+              placeholder={
+                trending
+                  ? 'Search songs, or leave empty for the chart'
+                  : kind === 'music'
+                    ? 'Search music, e.g. upbeat piano'
+                    : 'Search sound effects, e.g. whoosh'
+              }
               className="min-w-0 flex-1 bg-transparent outline-none"
               value={query}
               onChange={(e) => onType(e.target.value)}
@@ -108,19 +144,42 @@ export function MusicPanel() {
             />
           </label>
         </form>
+        {trending && (
+          <select
+            aria-label="Chart"
+            className={cn(SELECT, 'w-full flex-none')}
+            value={sort}
+            onChange={(e) => setSort(e.target.value as TrendingSort)}
+          >
+            {TRENDING_SORTS.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        )}
         <div className="flex gap-1.5">
           <select
             aria-label="Licence"
-            title={LICENCE_FILTERS.find((l) => l.id === licence)?.hint}
+            title={trending ? 'Most trending songs are for listening only' : LICENCE_FILTERS.find((l) => l.id === licence)?.hint}
             className={SELECT}
             value={licence}
             onChange={(e) => setLicence(e.target.value as LicenceFilter)}
           >
-            {LICENCE_FILTERS.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.label}
-              </option>
-            ))}
+            {trending
+              ? [
+                  { id: 'any', label: 'All songs' },
+                  { id: 'safe', label: 'Safe to monetize only' },
+                ].map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.label}
+                  </option>
+                ))
+              : LICENCE_FILTERS.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.label}
+                  </option>
+                ))}
           </select>
           <select aria-label="Length" className={SELECT} value={duration} onChange={(e) => setDuration(e.target.value as DurationFilter)}>
             {DURATION_FILTERS.map((d) => (
@@ -130,8 +189,26 @@ export function MusicPanel() {
             ))}
           </select>
         </div>
+        {trending && (
+          <div className="flex flex-wrap gap-1" aria-label="Genres">
+            {TRENDING_GENRES.map((g) => (
+              <button
+                key={g}
+                type="button"
+                aria-pressed={genre === g}
+                onClick={() => setGenre(g)}
+                className={cn(
+                  'h-6 rounded-full border px-2 text-[11px]',
+                  genre === g ? 'border-accent bg-accent/15 text-text' : 'border-border text-subtle hover:text-text',
+                )}
+              >
+                {g}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap gap-1" aria-label={kind === 'music' ? 'Moods' : 'Sound effect sets'}>
-          {shown.map((c) => (
+          {(trending ? [] : shown).map((c) => (
             <button
               key={c.id}
               type="button"
@@ -155,6 +232,12 @@ export function MusicPanel() {
             Tracks marked NC are for non-commercial use only. Don't use them in videos that earn money.
           </p>
         )}
+        {blocked && (
+          <p className="mb-2 flex gap-1.5 rounded-md border border-border bg-surface-2 p-1.5 text-[11px] leading-snug text-subtle">
+            <Info size={12} className="mt-0.5 shrink-0" />
+            Most of these are for listening. Songs marked "Preview only" can't be added to a short; the artist hasn't allowed reuse.
+          </p>
+        )}
         {status === 'loading' && results.length === 0 ? (
           <div className="flex items-center justify-center gap-2 py-8 text-xs text-subtle" role="status">
             <Loader2 size={14} className="animate-spin" />
@@ -173,7 +256,7 @@ export function MusicPanel() {
           </EmptyState>
         ) : results.length === 0 ? (
           <EmptyState icon={<Music2 size={20} />} title="Nothing found">
-            Try another word, a longer length or a wider licence.
+            Try another word, a longer length, another genre or a wider licence.
           </EmptyState>
         ) : (
           <>
@@ -183,7 +266,7 @@ export function MusicPanel() {
               ))}
             </ul>
             <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-subtle">
-              <span>{total.toLocaleString()} found</span>
+              <span>{trending ? '' : `${total.toLocaleString()} found`}</span>
               {page < pageCount && (
                 <Button variant="secondary" size="sm" disabled={more} onClick={() => void loadMoreMusic()}>
                   {more && <Loader2 size={12} className="animate-spin" />}
@@ -237,22 +320,34 @@ function TrackRow({ track }: { track: MusicTrack }) {
             <span className="min-w-0 truncate">{track.creator ?? 'Unknown artist'}</span>
             <span aria-hidden>·</span>
             <span className="shrink-0 tabular-nums">{formatClock(seconds)}</span>
+            {track.source === 'audius' && track.genres[0] && (
+              <>
+                <span aria-hidden>·</span>
+                <span className="min-w-0 truncate">{track.genres[0]}</span>
+              </>
+            )}
           </div>
         </div>
         <span
           className={cn(
             'mt-0.5 shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold',
-            l.commercial && l.modifiable ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning',
+            !track.canUse
+              ? 'bg-surface-3 text-subtle'
+              : l.commercial && l.modifiable
+                ? 'bg-success/15 text-success'
+                : 'bg-warning/15 text-warning',
           )}
           title={
-            l.commercial
-              ? l.modifiable
-                ? 'Free to use in videos that earn money. Credit it.'
-                : "Commercial use, but changes aren't allowed: don't cut, fade or mix it."
-              : 'Non-commercial use only.'
+            !track.canUse
+              ? `${l.label}: the artist hasn't allowed reuse, so this song is for listening only.`
+              : l.commercial
+                ? l.modifiable
+                  ? 'Free to use in videos that earn money. Credit it.'
+                  : "Commercial use, but changes aren't allowed: don't cut, fade or mix it."
+                : 'Non-commercial use only.'
           }
         >
-          {l.label}
+          {track.canUse ? l.label : 'Preview only'}
         </span>
       </div>
       {(wave || state !== 'idle') && <Waveform bars={wave} progress={progress} active={state === 'playing'} />}
@@ -261,8 +356,10 @@ function TrackRow({ track }: { track: MusicTrack }) {
           variant="secondary"
           size="sm"
           className="flex-1"
-          disabled={!hasProject || !hasShort || adding}
-          title={hasShort ? 'Adds it to the short at the playhead' : 'Make a short first'}
+          disabled={!hasProject || !hasShort || adding || !track.canUse}
+          title={
+            !track.canUse ? 'This song is for listening only' : hasShort ? 'Adds it to the short at the playhead' : 'Make a short first'
+          }
           onClick={() => void addTrack(track, 'timeline')}
         >
           {adding ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
@@ -271,7 +368,7 @@ function TrackRow({ track }: { track: MusicTrack }) {
         <Button
           variant="ghost"
           size="sm"
-          disabled={!hasProject || adding}
+          disabled={!hasProject || adding || !track.canUse}
           aria-label={`Add ${track.title} to Media only`}
           title="Add to the Media list only"
           onClick={() => void addTrack(track, 'media')}
@@ -308,6 +405,11 @@ function Waveform({ bars, progress, active }: { bars: number[] | undefined; prog
             style={{ height: `${Math.max(8, Math.round(v * 100))}%` }}
           />
         ))
+      ) : active ? (
+        // No outline (a trending song has none): a plain progress bar.
+        <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
+          <span className="block h-full bg-accent" style={{ width: `${Math.round(progress * 100)}%` }} />
+        </span>
       ) : (
         <span className="h-px w-full bg-surface-3" />
       )}

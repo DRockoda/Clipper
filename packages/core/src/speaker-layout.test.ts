@@ -10,6 +10,7 @@ import {
   fitSrcToDst,
   layoutDividers,
   makeCustom,
+  maxWindowRadius,
   rearrange,
   regionPath,
   removeRegion,
@@ -17,9 +18,11 @@ import {
   setLayoutBackground,
   setLayoutMode,
   setLayoutParams,
+  setWindowShape,
   sourceViewShort,
   splitItem,
   updateRegion,
+  windowShape,
 } from './index';
 
 const canvas = { width: 1080, height: 1920 };
@@ -241,5 +244,95 @@ describe('editing a clip layout', () => {
     expect(shown).toMatchObject({ layout: null, fit: 'fit', effects: [], keyframes: {} });
     // The original is untouched.
     expect((withTracks.tracks[0]!.items[0] as VideoItem).layout).not.toBeNull();
+  });
+});
+
+describe('window shapes', () => {
+  const plain = (): VideoItem => newVideoItem({ mediaId: 'm', start: 0, duration: 4 * S, sourceIn: 0 });
+  const pip = (): VideoItem => setLayoutMode(plain(), 'pip', canvas, wide);
+  const px = (r: { x: number; y: number; width: number; height: number }) => ({
+    x: r.x * canvas.width,
+    y: r.y * canvas.height,
+    width: r.width * canvas.width,
+    height: r.height * canvas.height,
+  });
+
+  it('keeps a picture-in-picture window in its corner by default, square', () => {
+    const w = pip().layout!.regions[1]!;
+    const p = px(w.dst);
+    expect(p.width).toBeCloseTo(p.height);
+    expect(p.x + p.width + 40).toBeCloseTo(canvas.width);
+    expect(p.y + p.height + 40).toBeCloseTo(canvas.height);
+  });
+
+  it('can be any shape and anywhere', () => {
+    const item = setLayoutParams(pip(), { pipSize: 0.5, pipAspect: 0.5, pipX: 0.1, pipY: 0.2 }, canvas, wide);
+    const w = item.layout!.regions[1]!;
+    const p = px(w.dst);
+    expect(w.dst.x).toBeCloseTo(0.1);
+    expect(w.dst.y).toBeCloseTo(0.2);
+    expect(p.width).toBeCloseTo(540);
+    expect(p.height).toBeCloseTo(270);
+    // What it shows is not stretched.
+    expect(aspect(w.src, wide)).toBeCloseTo(aspect(w.dst, canvas), 6);
+    // Back to the corner.
+    const back = setLayoutParams(item, { pipX: null, pipY: null }, canvas, wide).layout!.regions[1]!;
+    expect(px(back.dst).x + px(back.dst).width + 40).toBeCloseTo(canvas.width);
+  });
+
+  it('never leaves the canvas, however it is placed or sized', () => {
+    const item = setLayoutParams(pip(), { pipSize: 0.9, pipAspect: 5, pipX: 0.9, pipY: 0.95 }, canvas, wide);
+    const d = item.layout!.regions[1]!.dst;
+    expect(d.x + d.width).toBeLessThanOrEqual(1 + 1e-9);
+    expect(d.y + d.height).toBeLessThanOrEqual(1 + 1e-9);
+    expect(d.x).toBeGreaterThanOrEqual(0);
+    expect(d.y).toBeGreaterThanOrEqual(0);
+  });
+
+  it('measures the roundest a corner can be', () => {
+    expect(maxWindowRadius({ x: 0, y: 0, width: 1, height: 0.5 }, canvas)).toBeCloseTo(480);
+    expect(maxWindowRadius({ x: 0, y: 0, width: 0.5, height: 1 }, canvas)).toBeCloseTo(270);
+    expect(maxWindowRadius({ x: 0, y: 0, width: 1, height: 1 }, { width: 540, height: 960 })).toBeCloseTo(540 / 2 / 0.5);
+  });
+
+  it('turns a picture-in-picture window into a circle, a rectangle or rounded, and stays picture-in-picture', () => {
+    let item = setLayoutParams(pip(), { pipSize: 0.4, pipAspect: 0.6, pipX: 0.3, pipY: 0.3 }, canvas, wide);
+    item = setWindowShape(item, item.layout!.regions[1]!.id, 'circle', 0, canvas, wide);
+    expect(item.layout!.mode).toBe('pip');
+    let w = item.layout!.regions[1]!;
+    expect(item.layout!.params.pipAspect).toBe(1);
+    expect(w.radius).toBeCloseTo(maxWindowRadius(w.dst, canvas), 3);
+    expect(windowShape(w, canvas)).toBe('circle');
+    item = setWindowShape(item, w.id, 'rounded', 0, canvas, wide);
+    w = item.layout!.regions[1]!;
+    expect(w.radius).toBe(48);
+    expect(windowShape(w, canvas)).toBe('rounded');
+    item = setWindowShape(item, w.id, 'rectangle', 0, canvas, wide);
+    expect(item.layout!.regions[1]!.radius).toBe(0);
+    expect(windowShape(item.layout!.regions[1]!, canvas)).toBe('rectangle');
+  });
+
+  it('shapes a window of a custom layout, and a preset becomes custom when a window is made a circle', () => {
+    const custom = makeCustom(setLayoutMode(plain(), 'stack', canvas, wide));
+    const id = custom.layout!.regions[0]!.id;
+    const circle = setWindowShape(custom, id, 'circle', 0, canvas, wide);
+    const w = circle.layout!.regions[0]!;
+    const p = px(w.dst);
+    expect(p.width).toBeCloseTo(p.height);
+    expect(w.radius).toBeCloseTo(p.width / 2);
+    // It stays where its centre was.
+    const before = px(custom.layout!.regions[0]!.dst);
+    expect(p.x + p.width / 2).toBeCloseTo(before.x + before.width / 2);
+    expect(p.y + p.height / 2).toBeCloseTo(before.y + before.height / 2);
+    const stacked = setLayoutMode(plain(), 'stack', canvas, wide);
+    expect(setWindowShape(stacked, stacked.layout!.regions[0]!.id, 'rounded', 0, canvas, wide).layout!.mode).toBe('custom');
+  });
+
+  it('lets a shape be animated: a circle at a time into a keyframed window writes keyframes there', () => {
+    let custom = makeCustom(setLayoutMode(plain(), 'stack', canvas, wide));
+    const id = custom.layout!.regions[0]!.id;
+    custom = setKeyframe(custom, regionPath(id, 'dst', 'width'), 0, 1);
+    const next = setWindowShape(custom, id, 'circle', S, canvas, wide);
+    expect(next.keyframes[regionPath(id, 'dst', 'width')]!.length).toBeGreaterThan(1);
   });
 });

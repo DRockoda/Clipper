@@ -3,11 +3,14 @@ import {
   canvasForProfile,
   applySlotValues,
   createId,
+  insertText,
   instantiateTemplate,
   isCardItem,
   isMediaValue,
   mediaInfo,
+  shortDuration,
   shortToTemplate,
+  templateOverlay,
   type Canvas,
   type MediaLookup,
   type Profile,
@@ -17,7 +20,19 @@ import {
 } from '@clipper/core';
 import { create } from 'zustand';
 import { loadPeaks } from '../editor/timeline/peaks';
-import { activeShort, addBuiltShort, addShort, commitProject, mediaAsset, notify, replaceShort, useEditor } from './editor';
+import {
+  activeShort,
+  addBuiltShort,
+  addShort,
+  commitProject,
+  commitShort,
+  mediaAsset,
+  notify,
+  replaceShort,
+  setMode,
+  useEditor,
+} from './editor';
+import { shortTime } from './playback';
 import { useContent } from './content';
 import { activeProfile, applyProfile, ensureProfileMedia, profileSlotValues } from './profiles';
 import { settings, updateSettings, useServices } from './services';
@@ -149,6 +164,40 @@ export async function createShortFromTemplate(template: Template, values: SlotVa
     short = applyProfileToShort(short, profile, media);
   }
   addBuiltShort(short, `New short from “${template.name}”`);
+}
+
+/** Shortest stretch a text template is fitted into when it is put over a clip. */
+const MIN_OVERLAY = 500_000;
+
+/**
+ * Puts a template's text and cards straight on the open short at the playhead: no video is asked for, and the items
+ * are ordinary text clips (drag them on the preview, change them in the inspector).
+ */
+export function addTemplateText(template: Template): void {
+  const shortId = useEditor.getState().activeShortId;
+  if (!shortId || !useEditor.getState().doc) return;
+  const at = shortTime(shortId);
+  const items = templateOverlay(template, startingValues(template), { media: projectMedia });
+  if (!items.length) {
+    notify('This template has no text to add on its own.');
+    return;
+  }
+  setMode('timeline');
+  commitShort('Add text template', (s) => {
+    let next = s;
+    const ids: string[] = [];
+    // Over a clip that is there, the text stays within it (a ten-second card would otherwise make the short longer).
+    const end = shortDuration(s);
+    for (const it of items) {
+      const start = it.start + at;
+      const room = end - start;
+      const duration = end > 0 && room >= MIN_OVERLAY ? Math.min(it.duration, room) : it.duration;
+      const r = insertText(next, { ...it, start, duration });
+      next = r.short;
+      ids.push(r.id);
+    }
+    return { short: next, select: ids };
+  });
 }
 
 /** The values a short was made with (what its fill form shows when it is opened again). */

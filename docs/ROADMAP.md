@@ -96,6 +96,8 @@ Built; decisions in [ADR 0006](adr/0006-v0.4-layouts.md).
 - [x] **Layout switching** by splitting a layout clip and changing its mode.
 - [x] Chroma key effect (for green-screen layouts).
 
+- [x] **Frames of any shape** (see [ADR 0011](adr/0011-frames-and-text.md)): the picture-in-picture window can be dragged anywhere, stretched by an edge to any rectangle, rounded by a corner handle up to a circle, with Rectangle / Rounded / Circle buttons; the background fill is blur, colour or gradient.
+
 **Exit:** a two-person podcast short that switches between 2-speaker and 1-speaker layouts at chosen moments.
 - [x] `npm run e2e` does it through the UI: stacks two speakers, drags a rectangle and the divider, splits, switches to one speaker, exports and checks the pixels.
 
@@ -121,6 +123,7 @@ Built; decisions in [ADR 0007](adr/0007-v0.6-templates-profiles.md).
 - [x] **Template packs** delivered through content updates.
 - [x] **Profiles:** everything listed in SPEC §6.11, profile switcher, **Replace media** keeping all settings, `.clipprofile` export/import.
 - [x] Customizable keyboard shortcuts.
+- [x] **Text templates straight onto the timeline** (no video asked for), "Text only" for the others, a **Custom text** button, 10 more fonts in groups, italic and underline ([ADR 0011](adr/0011-frames-and-text.md)).
 
 **Exit:** set up a profile once, then produce three new shorts from three new videos by only swapping media; send the profile file to a friend and get an identical result on their PC.
 - [x] `npm run e2e -- --templates-only` does it through the app: a profile with logo and music, three shorts from three videos that differ only in media, the logo in an exported frame, and a `.clipprofile` that imports back with identical files. The same file on a second PC is covered at the store level (pack on one root, unpack on another).
@@ -149,7 +152,7 @@ Built; decisions in [ADR 0007](adr/0007-v0.6-templates-profiles.md).
 ### v0.9 "Find, voice & music"
 - **Best-moments finder:** candidate clips scored on speech energy, excitement, laughter/applause, hook phrases, scene changes, faces and YouTube "most replayed" data; ranked list with reasons; one-click create. Scorer is a plug-in so a cloud AI can be added later.
 - **Offline AI voices** (Kokoro default; Piper optional): voice picker, speed/pitch, word timings feed captions; wired into Reddit story, text story, facts and chat story templates.
-- **Music & SFX browser (Openverse):** search, music/SFX categories, licence filter (commercial-safe by default), mood collections via content packs, preview, cache, **automatic credits** (req #11). **Built** (see [ADR 0009](adr/0009-v0.9-music-sfx.md)); the finder and the voices wait for v0.7.
+- **Music & SFX browser (Openverse):** search, music/SFX categories, licence filter (commercial-safe by default), mood collections via content packs, preview, cache, **automatic credits** (req #11). **Built** (see [ADR 0009](adr/0009-v0.9-music-sfx.md) and, for the trending-songs source, [ADR 0010](adr/0010-trending-songs.md)); the finder and the voices wait for v0.7.
 
 > Music is small and doesn't depend on the AI work. It can move earlier, e.g. into v0.3, if you want it sooner.
 

@@ -10,9 +10,9 @@ import {
   type TextStyle,
 } from '@clipper/core';
 import { Button, cn, IconButton, Toggle } from '@clipper/ui';
-import { AlignCenter, AlignLeft, AlignRight, BookmarkPlus, Plus, X } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, BookmarkPlus, Italic, Plus, Underline, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { FONT_CHOICES } from '../../fonts';
+import { FONT_CHOICES, FONT_GROUPS } from '../../fonts';
 import { activeShort, beginGesture, cancelGesture, endGesture, previewShortGesture } from '../../state/editor';
 import { saveTextPreset } from '../../state/presets';
 import { NumberField, SectionTitle, Segmented } from '../common';
@@ -141,11 +141,14 @@ function FontControls({
             setStyle('Font', { font: e.target.value, weight });
           }}
         >
-          {FONT_CHOICES.map((f) => (
-            <option key={f.family} value={f.family} style={{ fontFamily: `"${f.family}"` }}>
-              {f.family}
-              {f.bundled ? '' : ' (Windows)'}
-            </option>
+          {FONT_GROUPS.map((g) => (
+            <optgroup key={g.id} label={g.label}>
+              {FONT_CHOICES.filter((f) => f.group === g.id).map((f) => (
+                <option key={f.family} value={f.family} style={{ fontFamily: `"${f.family}"` }}>
+                  {f.family}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
         <select
@@ -217,7 +220,26 @@ function FontControls({
         />
         <Button
           size="sm"
+          variant={s.italic ? 'secondary' : 'ghost'}
+          aria-pressed={s.italic}
+          onClick={() => setStyle('Italic', { italic: !s.italic })}
+          title="Italic"
+        >
+          <Italic size={13} />
+        </Button>
+        <Button
+          size="sm"
+          variant={s.underline ? 'secondary' : 'ghost'}
+          aria-pressed={s.underline}
+          onClick={() => setStyle('Underline', { underline: !s.underline })}
+          title="Underline"
+        >
+          <Underline size={13} />
+        </Button>
+        <Button
+          size="sm"
           variant={s.uppercase ? 'secondary' : 'ghost'}
+          aria-pressed={s.uppercase}
           onClick={() => setStyle('Uppercase', { uppercase: !s.uppercase })}
           title="All caps"
         >

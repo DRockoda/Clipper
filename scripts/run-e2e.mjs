@@ -21,7 +21,11 @@
  * - masks (v0.5): --masks-only runs just the mask checks: an ellipse drawn with the mouse, a point dragged, a blur limited to
  *   the mask that follows by keyframes (measured in rendered frames), Delete/Escape, copy to a new layer, undo and export.
  *
- * Usage: node scripts/run-e2e.mjs [--skip-build] [--templates-only] [--masks-only] [--skip-sync] [--golden-only] [--update-golden] [--link[=<url>]] [--link-only]
+ * - frames and text (v0.10): --frames-only runs just the window-shape checks (a picture-in-picture window dragged anywhere, stretched
+ *   by an edge, rounded with the round handle up to a circle, Shape buttons, background fills), text templates added straight to the
+ *   timeline without video and dragged on the preview, and custom text in a bundled font, italic and underlined.
+ *
+ * Usage: node scripts/run-e2e.mjs [--skip-build] [--templates-only] [--masks-only] [--music-only] [--frames-only] [--skip-sync] [--golden-only] [--update-golden] [--link[=<url>]] [--link-only]
  * Screenshots and the report go to bench-results/e2e/.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -42,9 +46,10 @@ const linkOnly = process.argv.includes('--link-only');
 const templatesOnly = process.argv.includes('--templates-only');
 const masksOnly = process.argv.includes('--masks-only');
 const musicOnly = process.argv.includes('--music-only');
+const framesOnly = process.argv.includes('--frames-only');
 const linkArg = process.argv.find((a) => a === '--link' || a.startsWith('--link='));
 const link = linkArg || linkOnly ? linkArg?.split('=').slice(1).join('=') || 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' : null;
-const skipSync = goldenOnly || linkOnly || templatesOnly || masksOnly || musicOnly || process.argv.includes('--skip-sync');
+const skipSync = goldenOnly || linkOnly || templatesOnly || masksOnly || musicOnly || framesOnly || process.argv.includes('--skip-sync');
 
 /** Thresholds. */
 const MAX_GOLDEN_DIFF = 6; // mean absolute difference, 0..255, at 64 px wide
@@ -79,6 +84,7 @@ if (linkOnly) env.CLIPPER_CAPTURE_ONLY = 'link';
 if (templatesOnly) env.CLIPPER_CAPTURE_ONLY = 'templates';
 if (masksOnly) env.CLIPPER_CAPTURE_ONLY = 'masks';
 if (musicOnly) env.CLIPPER_CAPTURE_ONLY = 'music';
+if (framesOnly) env.CLIPPER_CAPTURE_ONLY = 'frames';
 if (link) env.CLIPPER_CAPTURE_LINK = link;
 else delete env.CLIPPER_CAPTURE_LINK;
 if (!skipSync) env.CLIPPER_CAPTURE_SYNC = sync;
@@ -186,6 +192,47 @@ function startMusicServer() {
       const results = tracks(url.searchParams.get('source') === 'freesound', q);
       return json(200, { result_count: results.length, page_count: 1, page_size: 20, page: 1, results });
     }
+    // The trending chart (Audius): twenty songs, most with no licence, every fourth under CC BY.
+    if (url.pathname === '/audius/v1/tracks/trending' || url.pathname === '/audius/v1/tracks/search') {
+      const q = url.searchParams.get('query') ?? '';
+      if (q === 'ratelimit') return json(429, {}, { 'Retry-After': '30' });
+      const mode = url.pathname.endsWith('search')
+        ? url.searchParams.get('sort_method') === 'recent'
+          ? 'newest'
+          : `search ${q}`
+        : `chart ${url.searchParams.get('time')}`;
+      const genre = url.searchParams.get('genre') ?? 'Electronic';
+      const data = Array.from({ length: 20 }, (_, i) => {
+        const n = i + 1;
+        const id = `T${String(n).padStart(3, '0')}`;
+        return {
+          id,
+          title: `Hit ${n} (${mode})`,
+          duration: 100 + n,
+          genre,
+          license: n % 4 === 0 ? 'Attribution CC BY' : n % 2 ? null : 'All rights reserved',
+          permalink: `/artist${n}/hit-${n}`,
+          release_date: '2026-12-01T00:00:00Z',
+          is_streamable: true,
+          is_available: true,
+          is_unlisted: false,
+          is_delete: false,
+          is_stream_gated: false,
+          user: { name: `Artist ${n}`, handle: `artist${n}` },
+        };
+      });
+      // The newest list also holds a release that is scheduled for next year: it must not be shown.
+      if (mode === 'newest') data.unshift({ ...data[0], id: 'FUT001', title: 'Not out yet', release_date: '2027-05-16T05:00:00Z' });
+      return json(200, { data });
+    }
+    if (/^\/audius\/v1\/tracks\/[A-Za-z0-9]{3,16}\/stream$/.test(url.pathname)) {
+      res.writeHead(302, { Location: `${origin}/audiofile/${url.pathname.split('/')[4]}.mp3` });
+      return res.end();
+    }
+    if (/^\/audiofile\/[A-Za-z0-9]{3,16}\.mp3$/.test(url.pathname)) {
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': tone.length });
+      return res.end(tone);
+    }
     if (/^\/v1\/audio\/[0-9a-f-]{36}\/waveform\/$/.test(url.pathname))
       return json(200, { points: Array.from({ length: 200 }, (_, i) => Math.abs(Math.sin(i / 9))) });
     if (/^\/files\/[0-9a-f-]{36}\.mp3$/.test(url.pathname)) {
@@ -203,8 +250,13 @@ function startMusicServer() {
 }
 const content = goldenOnly || linkOnly ? null : await startContentServer();
 const musicServer = goldenOnly || linkOnly ? null : await startMusicServer();
-if (musicServer) env.CLIPPER_OPENVERSE_URL = musicServer.url;
-else delete env.CLIPPER_OPENVERSE_URL;
+if (musicServer) {
+  env.CLIPPER_OPENVERSE_URL = musicServer.url;
+  env.CLIPPER_AUDIUS_URL = `${musicServer.url.replace(/\/v1$/, '')}/audius/v1`;
+} else {
+  delete env.CLIPPER_OPENVERSE_URL;
+  delete env.CLIPPER_AUDIUS_URL;
+}
 if (content) env.CLIPPER_CONTENT_MANIFEST = content.url;
 else delete env.CLIPPER_CONTENT_MANIFEST;
 
@@ -273,6 +325,103 @@ function checkMasks() {
   check(
     x?.clips === 2 && Math.abs((x.durationSec ?? 0) - 6) <= MAX_DURATION_ERROR && x.streams.some((s) => s.startsWith('video')),
     `masks: the short exports with both layers (${x?.durationSec?.toFixed(2)} s)`,
+  );
+}
+
+/** v0.10: window shapes, text templates straight on the timeline, custom text. */
+function checkFrames() {
+  const m = report.frames;
+  if (!m) return check(false, 'frames: not run');
+  check(
+    m.start?.mode === 'pip' &&
+      m.start.p.pipX === null &&
+      m.start.p.pipAspect === 1 &&
+      Math.abs(m.start.w - m.start.h) < 1 &&
+      m.start.shape === 'rounded',
+    'frames: a picture-in-picture window starts square in its corner',
+  );
+  check(
+    m.handles?.handles === 8 && m.handles.radius === 1,
+    `frames: the window has 4 corner and 4 edge handles and a round-the-corners handle (${m.handles?.handles} + ${m.handles?.radius})`,
+  );
+  check(
+    m.moved?.pipX !== null && m.moved?.pipY !== null && m.moved.mode === 'pip',
+    `frames: dragging the window leaves it where it is dropped, still picture-in-picture (x ${m.moved?.pipX?.toFixed(2)}, y ${m.moved?.pipY?.toFixed(2)})`,
+  );
+  const e = m.edge;
+  check(
+    e && e.after.w > e.before.w + 4 && Math.abs(e.after.h - e.before.h) <= 2 && e.aspect < 1,
+    `frames: an edge handle stretches the window to a rectangle (${Math.round(e?.before.w)}×${Math.round(e?.before.h)} to ${Math.round(e?.after.w)}×${Math.round(e?.after.h)})`,
+  );
+  const d = m.edgeDown;
+  check(
+    d && d.after.h > d.before.h + 2 && Math.abs(d.after.w - d.before.w) <= 2,
+    `frames: the bottom edge changes only the height (${Math.round(d?.before.h)} to ${Math.round(d?.after.h)})`,
+  );
+  const r = m.radius;
+  check(
+    r && r.first > 1 && r.first < r.max - 1,
+    `frames: the round handle rounds the corners a little (${r?.first?.toFixed(0)} of at most ${r?.max?.toFixed(0)} px)`,
+  );
+  check(
+    r && Math.abs(r.all - r.max) <= 0.6 && Math.abs(r.pip - r.max) <= 0.6,
+    `frames: dragged all the way the corners stop at half the shorter side (${r?.all?.toFixed(0)} px)`,
+  );
+  const sh = m.shapes;
+  check(
+    sh?.circle.shape === 'circle' &&
+      sh.circle.aspect === 1 &&
+      Math.abs(sh.circle.radius - sh.circle.max) <= 0.6 &&
+      sh.circle.mode === 'pip',
+    'frames: the Circle button makes the window a circle and keeps the picture-in-picture layout',
+  );
+  check(sh?.rectangle.shape === 'rectangle' && sh.rectangle.radius === 0, 'frames: the Rectangle button squares the corners');
+  check(sh?.rounded.shape === 'rounded' && sh.rounded.radius === 48, 'frames: the Rounded button rounds them');
+  check(
+    m.snap?.shown === true && m.snap.pipX === null && m.snap.pipY === null,
+    'frames: "Snap to corner" appears after a free move and puts the window back',
+  );
+  check(
+    JSON.stringify(m.backgrounds) === JSON.stringify(['color:color', 'gradient:gradient', 'blur:blur']),
+    `frames: the rest of the canvas can be a colour, a gradient or blur (${m.backgrounds?.join(', ')})`,
+  );
+  check(
+    m.presetShaped?.before === 'stack' && m.presetShaped.after === 'custom' && m.presetShaped.radius > 0,
+    'frames: shaping a window of a preset layout turns it into a custom layout',
+  );
+  const q = m.quote;
+  check(
+    q?.kind === 'quote' && q.dialog === false && q.textAdded === 1 && q.videosAdded === 0 && q.slot === null,
+    `frames: a text template is added to the timeline with one click, no dialog and no video (${q?.textAdded} text, ${q?.videosAdded} video added)`,
+  );
+  const k = m.cardClick;
+  check(
+    k?.textAdded === 1 && k.dialog === false && k.kind === 'versus',
+    'frames: clicking the picture of a text template adds it straight to the timeline too',
+  );
+  const t = m.tweet;
+  check(
+    t?.clicked === true && t.kind === 'tweet' && t.dialog === false && t.textAdded === 1 && t.videosAdded === 0,
+    'frames: "Text only" on a template that needs video adds just its text over the clip',
+  );
+  check(
+    m.dragText && (Math.abs(m.dragText.after.x - m.dragText.before.x) > 0.01 || Math.abs(m.dragText.after.y - m.dragText.before.y) > 0.01),
+    `frames: the added text is dragged around the preview (${JSON.stringify(m.dragText?.before)} to ${JSON.stringify(m.dragText?.after)})`,
+  );
+  const c = m.custom;
+  check(c?.added === 1 && c.content === 'Your text', 'frames: "Custom text" adds a plain text clip to edit');
+  check(
+    c?.font === 'Pacifico' && c.italic === true && c.underline === true && c.loaded === true,
+    `frames: its font, italic and underline can be changed (${c?.font}, italic ${c?.italic}, underline ${c?.underline})`,
+  );
+  check(
+    c?.has === true && c.groups >= 4,
+    `frames: the font list has the popular families, in groups (${c?.fonts} fonts in ${c?.groups} groups)`,
+  );
+  const x = m.export;
+  check(
+    x && Math.abs((x.durationSec ?? 0) - 6) <= MAX_DURATION_ERROR && x.streams.some((v) => v.startsWith('video')),
+    `frames: the short exports (${x?.durationSec?.toFixed(2)} s)`,
   );
 }
 
@@ -350,6 +499,66 @@ function checkMusic() {
   );
   check(/break|minute/i.test(m.rateLimit ?? ''), `music: a rate-limited source gives a plain message ("${m.rateLimit}")`);
   check(searches.filter((r) => param(r, 'q') === 'ratelimit').length <= 1, 'music: a rate-limited search is not repeated at once');
+  const tr = m.trending;
+  const aud = (r) => r.path.startsWith('/audius/v1/tracks/');
+  const audReq = (p) => asked.filter((r) => r.path === p);
+  const pq = (r, k) => new URLSearchParams(r.query).get(k);
+  check(
+    tr?.rows === 20 && tr.noTyping === true && tr.previewOnly >= 10 && tr.previewOnly < 20,
+    `trending: the chart opens without typing (${tr?.rows} songs, ${tr?.previewOnly} marked "Preview only")`,
+  );
+  check(
+    asked.some((r) => r.path === '/audius/v1/tracks/trending' && pq(r, 'time') === 'week' && pq(r, 'app_name') === 'TheClipper'),
+    "trending: the first request is this week's chart, with the app name and no key",
+  );
+  check(
+    tr?.addDisabledOnPreviewOnly === true && tr.addEnabledOnCc === true,
+    'trending: "Add to timeline" is off for a song with no licence and on for a CC BY one',
+  );
+  check(
+    tr?.previewPlayed === true && /[\\/]preview[\\/]/.test(tr.previewPath ?? '') && tr.previewUsable === false,
+    `trending: a song that is only for listening plays from the preview folder (${tr?.previewPath})`,
+  );
+  check(
+    tr?.importedAnyway === 0 && tr.mediaBefore === tr.mediaAfter,
+    `trending: that file can't be imported into the project (${tr?.importedAnyway} imported)`,
+  );
+  check(
+    asked.some((r) => r.path === '/audius/v1/tracks/trending' && pq(r, 'genre') === 'Lo-Fi'),
+    'trending: a genre chip narrows the chart',
+  );
+  check(
+    asked.some((r) => r.path === '/audius/v1/tracks/trending' && pq(r, 'time') === 'month'),
+    'trending: the month chart can be chosen',
+  );
+  check(
+    audReq('/audius/v1/tracks/search').some((r) => pq(r, 'sort_method') === 'recent') && tr?.newestHasFuture === false,
+    'trending: "Newest" asks for the recent list and leaves out a release dated next year',
+  );
+  check(
+    audReq('/audius/v1/tracks/search').some((r) => pq(r, 'query') === 'lofi'),
+    'trending: a typed word searches songs',
+  );
+  check(
+    tr?.safeOnly?.every((c) => c === true) && tr.safeOnly.length >= 3,
+    `trending: "Safe to monetize only" keeps only the CC BY songs (${tr?.safeOnly?.length} left)`,
+  );
+  check(
+    tr?.added?.length === 1 &&
+      Math.abs(tr.added[0].start - 1e6) < 1000 &&
+      /^Music: "Hit \d+ \(.*\)" by Artist \d+ \(CC BY\) https:\/\/audius\.co\//.test(tr.credit ?? ''),
+    `trending: a CC BY song is added with its credit (${JSON.stringify(tr?.credit)})`,
+  );
+  check(
+    asked.filter((r) => r.path.startsWith('/audiofile/')).length === (tr?.downloadedIds ?? -1),
+    `trending: each song is downloaded once (${asked.filter((r) => r.path.startsWith('/audiofile/')).length} for ${tr?.downloadedIds})`,
+  );
+  check(
+    audReq('/audius/v1/tracks/search').filter((r) => pq(r, 'query') === 'ratelimit').length <= 1 &&
+      /break|minute/i.test(tr?.rateLimit ?? ''),
+    `trending: a rate-limited chart gives a plain message ("${tr?.rateLimit}")`,
+  );
+  void aud;
   const x = m.export;
   check(
     !!x && x.streams.some((s) => s.startsWith('audio')) && Math.abs((x.durationSec ?? 0) - (m.shortLen ?? 0) / 1e6) <= MAX_DURATION_ERROR,
@@ -431,6 +640,11 @@ if (link) {
       `link import: ${l.fromLink} shorts cut from the section and batch-exported (${batch.map((f) => `${f.short} ${f.durationSec?.toFixed(2)} s`).join(', ')})`,
     );
   } else check(false, 'link import: not run');
+}
+if (framesOnly) {
+  checkFrames();
+  console.log(`\n${lines.join('\n')}\n\nScreenshots and report: ${outDir}`);
+  process.exit(failures.length ? 1 : 0);
 }
 if (musicOnly) {
   checkMusic();
@@ -594,7 +808,7 @@ if (content) {
   if (c) {
     const maxDiff = (a, b) => (a && b ? Math.max(...a.map((v, i) => Math.abs(v - b[i]))) : Infinity);
     check(
-      c.packs.includes('essentials@1:built-in') && c.problems.length === 0,
+      c.packs.some((p) => p.startsWith('essentials@') && p.endsWith(':built-in')) && c.problems.length === 0,
       `content: built-in packs ${c.packs.join(', ')}${c.problems.length ? `; problems: ${c.problems.join('; ')}` : ''}`,
     );
     check(

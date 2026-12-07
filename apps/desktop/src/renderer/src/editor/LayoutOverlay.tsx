@@ -11,6 +11,8 @@ import {
   setPropertyValue,
   updateItem,
   makeCustom,
+  maxWindowRadius,
+  updateRegion,
   type Micros,
   type ResolvedRegion,
   type Short,
@@ -49,7 +51,21 @@ function useLocal(item: VideoItem): Micros {
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se';
 const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
-const CURSOR: Record<Corner, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' };
+/** A resize handle: a corner changes both sides, an edge one side. */
+type Handle = Corner | 'n' | 's' | 'e' | 'w';
+const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+const CURSOR: Record<Handle, string> = {
+  nw: 'nwse-resize',
+  se: 'nwse-resize',
+  ne: 'nesw-resize',
+  sw: 'nesw-resize',
+  n: 'ns-resize',
+  s: 'ns-resize',
+  e: 'ew-resize',
+  w: 'ew-resize',
+};
+/** How far inside its corner the round-the-corners handle sits when the corner is square (screen pixels). */
+const RADIUS_HANDLE_OFFSET = 16;
 
 function writeRect(item: VideoItem, regionId: string, kind: 'src' | 'dst', local: Micros, r: UvRect): VideoItem {
   let next = item;
@@ -232,17 +248,19 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
 
 type WindowDrag =
   | { kind: 'move'; region: string; x0: number; y0: number; rect: UvRect; item: VideoItem; local: Micros }
-  | { kind: 'resize'; region: string; corner: Corner; anchor: { x: number; y: number }; item: VideoItem; local: Micros }
+  | { kind: 'resize'; region: string; handle: Handle; rect: UvRect; item: VideoItem; local: Micros }
+  | { kind: 'radius'; region: string; rect: UvRect; item: VideoItem }
   | { kind: 'divider'; item: VideoItem };
 
 /** Screen pixels within which a window snaps to the frame's centre and edges. */
 const SNAP = 6;
 
 /**
- * The windows of the selected layout clip on the canvas: drag a window to move it, a corner to
- * resize it, the line between two stacked or side-by-side windows to change the split. Moving or
- * resizing by hand turns a preset into a custom layout (a picture-in-picture window instead snaps
- * to the nearest corner and keeps its preset).
+ * The windows of the selected layout clip on the canvas: drag a window to move it, a corner or an edge to
+ * resize it (hold Shift on a corner to keep its proportions), the round handle just inside the top left corner
+ * to round the corners (all the way gives a circle), the line between two stacked or side-by-side windows to
+ * change the split. Moving or resizing by hand turns a preset into a custom layout; a picture-in-picture window
+ * instead stays one: it goes where it is dropped, or settles into the preset corner when dropped near it.
  */
 export function LayoutWindows({ short, item, width, height }: { short: Short; item: VideoItem; width: number; height: number }) {
   const source = useSource(item);
@@ -255,7 +273,9 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
   const layout = item.layout;
   if (!resolved || !layout) return null;
   const active = resolved.regions.find((r) => r.id === activeId) ?? resolved.regions[0]!;
-  const pip = layout.mode === 'pip';
+  // The small window of a picture-in-picture layout (its numbers live in the layout's parameters).
+  const pipWindow = (id: string): boolean => layout.mode === 'pip' && layout.regions[1]?.id === id;
+  const canvas = short.canvas;
 
   const toScreen = (r: UvRect): UvRect => ({ x: r.x * width, y: r.y * height, width: r.width * width, height: r.height * height });
   const pointer = (e: { clientX: number; clientY: number }): { x: number; y: number } => {
@@ -267,11 +287,21 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
     return v;
   };
 
-  const apply = (d: Exclude<WindowDrag, { kind: 'divider' }>, r: UvRect): void => {
+  const apply = (d: Extract<WindowDrag, { kind: 'move' | 'resize' }>, r: UvRect): void => {
     live.current = r;
-    // A picture-in-picture window moves freely while dragged and settles into a corner on release.
+    // A picture-in-picture window is written as a plain rectangle while dragged and becomes parameters on release.
     previewShortGesture((s) =>
-      updateItem<VideoItem>(s, item.id, () => writeRect(pip ? d.item : makeCustom(d.item), d.region, 'dst', d.local, r)),
+      updateItem<VideoItem>(s, item.id, () => writeRect(pipWindow(d.region) ? d.item : makeCustom(d.item), d.region, 'dst', d.local, r)),
+    );
+  };
+
+  const applyRadius = (d: Extract<WindowDrag, { kind: 'radius' }>, radius: number): void => {
+    previewShortGesture((s) =>
+      updateItem<VideoItem>(s, item.id, () =>
+        pipWindow(d.region)
+          ? setLayoutParams(d.item, { pipRadius: radius }, canvas, source)
+          : updateRegion(makeCustom(d.item), d.region, { radius }),
+      ),
     );
   };
 
@@ -295,16 +325,47 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
       if (!e.altKey) {
         const w = d.rect.width;
         const h = d.rect.height;
-        x = snap(snap(snap(x, [0], width), [1 - w], width), [0.5 - w / 2], width);
-        y = snap(snap(snap(y, [0], height), [1 - h], height), [0.5 - h / 2], height);
+        const mx = pipWindow(d.region) ? (layout.params.pipMargin * (canvas.width / 1080)) / canvas.width : 0;
+        const my = pipWindow(d.region) ? (layout.params.pipMargin * (canvas.width / 1080)) / canvas.height : 0;
+        x = snap(snap(snap(snap(snap(x, [0], width), [1 - w], width), [0.5 - w / 2], width), [mx], width), [1 - w - mx], width);
+        y = snap(snap(snap(snap(snap(y, [0], height), [1 - h], height), [0.5 - h / 2], height), [my], height), [1 - h - my], height);
       }
       apply(d, { ...d.rect, x, y });
     } else if (d.kind === 'resize') {
-      const sx = d.corner.endsWith('e') ? 1 : -1;
-      const sy = d.corner.startsWith('s') ? 1 : -1;
-      const w = Math.max(MIN_RECT, sx * (p.x - d.anchor.x));
-      const h = Math.max(MIN_RECT, sy * (p.y - d.anchor.y));
-      apply(d, { x: sx > 0 ? d.anchor.x : d.anchor.x - w, y: sy > 0 ? d.anchor.y : d.anchor.y - h, width: w, height: h });
+      // Each side the handle touches follows the pointer; the opposite side stays where it was.
+      const r0 = d.rect;
+      const west = d.handle.includes('w');
+      const east = d.handle.includes('e');
+      const north = d.handle.includes('n');
+      const south = d.handle.includes('s');
+      const snapEdge = (v: number, size: number): number => (e.altKey ? v : snap(v, [0, 0.5, 1], size));
+      let left = r0.x;
+      let right = r0.x + r0.width;
+      let top = r0.y;
+      let bottom = r0.y + r0.height;
+      if (west) left = Math.min(snapEdge(p.x, width), right - MIN_RECT);
+      if (east) right = Math.max(snapEdge(p.x, width), left + MIN_RECT);
+      if (north) top = Math.min(snapEdge(p.y, height), bottom - MIN_RECT);
+      if (south) bottom = Math.max(snapEdge(p.y, height), top + MIN_RECT);
+      if (e.shiftKey && (west || east) && (north || south)) {
+        // A corner with Shift keeps the window's proportions (in pixels, not in fractions of the canvas).
+        const ratio = (r0.height * canvas.height) / (r0.width * canvas.width);
+        const h = ((right - left) * canvas.width * ratio) / canvas.height;
+        if (north) top = bottom - h;
+        else bottom = top + h;
+      }
+      apply(d, { x: left, y: top, width: right - left, height: bottom - top });
+    } else if (d.kind === 'radius') {
+      const box = toScreen(d.rect);
+      const maxS = Math.min(box.width, box.height) / 2;
+      let rs = (p.x * width - box.x + (p.y * height - box.y)) / 2 - RADIUS_HANDLE_OFFSET;
+      rs = Math.min(maxS, Math.max(0, rs));
+      if (!e.altKey) {
+        if (maxS - rs <= SNAP) rs = maxS;
+        else if (rs <= SNAP / 2) rs = 0;
+      }
+      const max = maxWindowRadius(d.rect, canvas);
+      applyRadius(d, rs >= maxS ? max : Math.min(max, rs * (1080 / width)));
     } else {
       const along = layout.mode === 'stack' ? p.y * short.canvas.height : p.x * short.canvas.width;
       const total = layout.mode === 'stack' ? short.canvas.height : short.canvas.width;
@@ -318,19 +379,30 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
     const d = drag.current;
     drag.current = null;
     if (!d) return;
-    if (d.kind !== 'divider' && pip && live.current) {
-      // Settle the window into its nearest corner, at the size it was given.
+    if ((d.kind === 'move' || d.kind === 'resize') && pipWindow(d.region) && live.current) {
+      // The window keeps the size and shape it was given. It stays where it was dropped, unless that is close to
+      // the corner the preset would put it in, which it then goes back to (so it keeps following the margin).
       const r = live.current;
-      const cx = r.x + r.width / 2;
-      const cy = r.y + r.height / 2;
-      const pipCorner = `${cy < 0.5 ? 'top' : 'bottom'}-${cx < 0.5 ? 'left' : 'right'}` as const;
+      const pipCorner = `${r.y + r.height / 2 < 0.5 ? 'top' : 'bottom'}-${r.x + r.width / 2 < 0.5 ? 'left' : 'right'}` as const;
       const pipSize = Math.min(0.9, Math.max(0.1, r.width));
-      previewShortGesture((s) =>
-        updateItem<VideoItem>(s, item.id, () => setLayoutParams(d.item, { pipCorner, pipSize }, short.canvas, source)),
-      );
+      const pipAspect = Math.min(5, Math.max(0.2, (r.height * canvas.height) / (r.width * canvas.width)));
+      const k = canvas.width / 1080;
+      const m = layout.params.pipMargin * k;
+      const w = pipSize * canvas.width;
+      const h = Math.min(canvas.height, w * pipAspect);
+      const cornerX = pipCorner.endsWith('left') ? m : canvas.width - w - m;
+      const cornerY = pipCorner.startsWith('top') ? m : canvas.height - h - m;
+      const near = (SNAP * 2 * canvas.width) / width;
+      const atCorner = Math.abs(r.x * canvas.width - cornerX) <= near && Math.abs(r.y * canvas.height - cornerY) <= near;
+      const patch = atCorner
+        ? { pipCorner, pipSize, pipAspect, pipX: null, pipY: null }
+        : { pipCorner, pipSize, pipAspect, pipX: r.x, pipY: r.y };
+      previewShortGesture((s) => updateItem<VideoItem>(s, item.id, () => setLayoutParams(d.item, patch, canvas, source)));
     }
     live.current = null;
-    endGesture(d.kind === 'divider' ? 'Split' : d.kind === 'move' ? 'Move window' : 'Resize window');
+    endGesture(
+      d.kind === 'divider' ? 'Split' : d.kind === 'move' ? 'Move window' : d.kind === 'radius' ? 'Round corners' : 'Resize window',
+    );
   };
 
   // The line between the first two windows.
@@ -367,7 +439,7 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
                 height: s.height,
                 outline: `${isActive ? 2 : 1}px solid ${color}`,
                 outlineOffset: -1,
-                borderRadius: r.radius * (width / 1080),
+                borderRadius: Math.min(r.radius * (width / 1080), Math.min(s.width, s.height) / 2),
               }}
               onPointerDown={(e) => {
                 selectRegion(r.id);
@@ -383,32 +455,39 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
               </span>
             </div>
             {isActive &&
-              CORNERS.map((c) => (
-                <div
-                  key={c}
-                  data-window-handle={c}
-                  className="pointer-events-auto absolute size-2.5 -translate-1/2 rounded-sm border-2 bg-white"
-                  style={{
-                    borderColor: color,
-                    left: c.endsWith('w') ? s.x : s.x + s.width,
-                    top: c.startsWith('n') ? s.y : s.y + s.height,
-                    cursor: CURSOR[c],
-                  }}
-                  onPointerDown={(e) =>
-                    start(e, {
-                      kind: 'resize',
-                      region: r.id,
-                      corner: c,
-                      anchor: {
-                        x: c.endsWith('w') ? r.dst.x + r.dst.width : r.dst.x,
-                        y: c.startsWith('n') ? r.dst.y + r.dst.height : r.dst.y,
-                      },
-                      item,
-                      local,
-                    })
-                  }
-                />
-              ))}
+              HANDLES.map((h) => {
+                const corner = h.length === 2;
+                return (
+                  <div
+                    key={h}
+                    data-window-handle={h}
+                    className={`pointer-events-auto absolute border-2 bg-white ${
+                      corner ? 'size-2.5 rounded-sm' : h === 'n' || h === 's' ? 'h-2 w-5 rounded-full' : 'h-5 w-2 rounded-full'
+                    } -translate-1/2`}
+                    style={{
+                      borderColor: color,
+                      left: h.includes('w') ? s.x : h.includes('e') ? s.x + s.width : s.x + s.width / 2,
+                      top: h.includes('n') ? s.y : h.includes('s') ? s.y + s.height : s.y + s.height / 2,
+                      cursor: CURSOR[h],
+                    }}
+                    onPointerDown={(e) => start(e, { kind: 'resize', region: r.id, handle: h, rect: r.dst, item, local })}
+                  />
+                );
+              })}
+            {isActive && (
+              <div
+                data-window-radius
+                title="Drag to round the corners; all the way makes a circle"
+                className="pointer-events-auto absolute size-3 -translate-1/2 rounded-full border-2 bg-white"
+                style={{
+                  borderColor: color,
+                  left: s.x + RADIUS_HANDLE_OFFSET + Math.min(r.radius * (width / 1080), Math.min(s.width, s.height) / 2),
+                  top: s.y + RADIUS_HANDLE_OFFSET + Math.min(r.radius * (width / 1080), Math.min(s.width, s.height) / 2),
+                  cursor: 'pointer',
+                }}
+                onPointerDown={(e) => start(e, { kind: 'radius', region: r.id, rect: r.dst, item })}
+              />
+            )}
           </div>
         );
       })}

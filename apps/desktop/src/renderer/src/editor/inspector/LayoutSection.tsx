@@ -8,12 +8,15 @@ import {
   setLayoutBackground,
   setLayoutMode,
   setLayoutParams,
+  setWindowShape,
   updateRegion,
+  windowShape,
   type LayoutBackground,
   type LayoutMode,
   type LayoutParams,
   type PipCorner,
   type VideoItem,
+  type WindowShape,
 } from '@clipper/core';
 import { Button, cn, IconButton, Toggle } from '@clipper/ui';
 import { Crop, Plus, RotateCcw, Scissors, Trash2 } from 'lucide-react';
@@ -192,6 +195,17 @@ export function LayoutSection({ item }: { item: VideoItem }) {
 
           <ArrangeControls item={item} edit={edit} params={params} />
 
+          {layout.mode !== 'single' && (
+            <ShapeControls
+              item={item}
+              regionId={(layout.mode === 'pip' ? layout.regions[1] : region)!.id}
+              edit={edit}
+              local={local}
+              canvas={canvas}
+              source={source}
+            />
+          )}
+
           <div className="space-y-1.5">
             <div className="text-[11px] text-subtle">{region.name || `Window ${regionIndex + 1}`}: part of the video shown</div>
             <div className="grid grid-cols-2 gap-1.5">
@@ -295,6 +309,47 @@ function ModeButton({
 
 type Edit = ReturnType<typeof useItemEdit<VideoItem>>;
 
+const SHAPES: Array<{ value: WindowShape; label: string; title: string }> = [
+  { value: 'rectangle', label: 'Rectangle', title: 'Square corners' },
+  { value: 'rounded', label: 'Rounded', title: 'Rounded corners (drag the round dot on the preview for any amount)' },
+  { value: 'circle', label: 'Circle', title: 'A circle, as wide as the window is short' },
+];
+
+/** The shape of a window: rectangle, rounded corners or circle (any other shape by dragging on the preview). */
+function ShapeControls({
+  item,
+  regionId,
+  edit,
+  local,
+  canvas,
+  source,
+}: {
+  item: VideoItem;
+  regionId: string;
+  edit: Edit;
+  local: number;
+  canvas: { width: number; height: number };
+  source: { width: number; height: number };
+}) {
+  const region = item.layout!.regions.find((r) => r.id === regionId);
+  if (!region) return null;
+  const custom = item.layout!.mode !== 'pip' && item.layout!.mode !== 'custom';
+  return (
+    <div className="space-y-1" data-window-shape>
+      <div className="flex items-center gap-2">
+        <span className="w-14 shrink-0 text-xs text-subtle">Shape</span>
+        <Segmented<WindowShape>
+          className="flex-1"
+          value={windowShape(region, canvas)}
+          onChange={(shape) => edit.change('Window shape', (it) => setWindowShape(it, regionId, shape, local, canvas, source), true)}
+          options={SHAPES}
+        />
+      </div>
+      {custom && <p className="text-[11px] leading-snug text-subtle">Shaping a window turns this layout into a custom one.</p>}
+    </div>
+  );
+}
+
 /** Split, gap, divider and picture-in-picture settings of the preset layouts. */
 function ArrangeControls({
   item,
@@ -370,7 +425,7 @@ function ArrangeControls({
             <Segmented<PipCorner>
               className="flex-1"
               value={p.pipCorner}
-              onChange={(c) => params({ pipCorner: c }, 'Corner', true)}
+              onChange={(c) => params({ pipCorner: c, pipX: null, pipY: null }, 'Corner', true)}
               options={CORNERS.map((c) => ({ value: c.value, label: c.label, title: c.value.replace('-', ' ') }))}
             />
           </div>
@@ -386,6 +441,32 @@ function ArrangeControls({
             />
             <span className="tabular w-10 shrink-0 text-right text-xs text-muted">{Math.round(p.pipSize * 100)}%</span>
           </div>
+          <div className="flex items-center gap-2">
+            <span className="w-14 shrink-0 text-xs text-subtle">Height</span>
+            <SliderGesture
+              label="Window height"
+              value={Math.round(p.pipAspect * 100)}
+              min={20}
+              max={300}
+              onStart={edit.start}
+              onChange={(v, final) => params({ pipAspect: v / 100 }, 'Window height', final)}
+            />
+            <span className="tabular w-10 shrink-0 text-right text-xs text-muted">{Math.round(p.pipAspect * 100)}%</span>
+          </div>
+          {p.pipX !== null && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="w-full"
+              onClick={() => params({ pipX: null, pipY: null }, 'Snap to corner', true)}
+              title="Put the window back in its corner, the margin away from the edges"
+            >
+              Snap to corner
+            </Button>
+          )}
+          <p className="text-[11px] leading-snug text-subtle">
+            Drag the window anywhere on the preview, its corners or edges to make it any shape, and the round dot to round its corners.
+          </p>
           <div className="grid grid-cols-2 gap-1.5">
             <NumberField
               label="Margin"
@@ -402,7 +483,7 @@ function ArrangeControls({
               suffix="px"
               value={p.pipRadius}
               min={0}
-              max={400}
+              max={600}
               digits={0}
               onScrubStart={edit.start}
               onChange={(v, f) => params({ pipRadius: v }, 'Corners', f)}

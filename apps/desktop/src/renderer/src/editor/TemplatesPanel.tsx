@@ -1,9 +1,17 @@
-import { TEMPLATE_CATEGORIES, type Template } from '@clipper/core';
+import { hasOverlay, TEMPLATE_CATEGORIES, type Template } from '@clipper/core';
 import { Button, cn, EmptyState } from '@clipper/ui';
-import { LayoutTemplate, Mic, Save, Search, Star, Trash2 } from 'lucide-react';
+import { LayoutTemplate, Mic, Plus, Save, Search, Star, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useEditor } from '../state/editor';
-import { deleteUserTemplate, openTemplateDialog, toggleFavourite, useAllTemplates, useFavourites, useTemplates } from '../state/templates';
+import {
+  addTemplateText,
+  deleteUserTemplate,
+  openTemplateDialog,
+  toggleFavourite,
+  useAllTemplates,
+  useFavourites,
+  useTemplates,
+} from '../state/templates';
 import { TemplateThumb } from './templates/TemplateThumb';
 
 type Filter = 'all' | 'favourites' | (typeof TEMPLATE_CATEGORIES)[number]['id'];
@@ -111,8 +119,17 @@ export function TemplatesPanel() {
 
 function TemplateCard({ template, favourite, mine, enabled }: { template: Template; favourite: boolean; mine: boolean; enabled: boolean }) {
   const [hover, setHover] = useState(false);
-  const open = (): void => {
+  const fillIn = (): void => {
     if (enabled) openTemplateDialog({ mode: 'new', templateId: template.id });
+  };
+  // Text templates are only text: they go straight on the timeline. Others open the form (they need video), and
+  // can still have just their text dropped on the timeline.
+  const textOnly = template.category === 'text' && hasOverlay(template);
+  const canDropText = hasOverlay(template);
+  const open = (): void => {
+    if (!enabled) return;
+    if (textOnly) addTemplateText(template);
+    else fillIn();
   };
   return (
     <div
@@ -136,6 +153,38 @@ function TemplateCard({ template, favourite, mine, enabled }: { template: Templa
         </div>
         <p className="line-clamp-2 min-h-[2lh] px-0.5 text-[11px] leading-snug text-subtle">{template.description}</p>
       </button>
+      {canDropText && (
+        <div className="flex gap-1 px-0.5 pb-0.5">
+          {textOnly ? (
+            <>
+              <Button size="sm" variant="primary" className="flex-1" disabled={!enabled} onClick={open} icon={<Plus size={12} />}>
+                Add to timeline
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!enabled}
+                onClick={fillIn}
+                title="Make a whole new short from this template, with a video behind the text"
+              >
+                With video…
+              </Button>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="flex-1"
+              disabled={!enabled}
+              onClick={() => addTemplateText(template)}
+              icon={<Plus size={12} />}
+              title="Put just this template's text on the timeline, over what is there (no video is asked for)"
+            >
+              Text only
+            </Button>
+          )}
+        </div>
+      )}
       <button
         type="button"
         aria-label={favourite ? `Remove ${template.name} from favourites` : `Add ${template.name} to favourites`}

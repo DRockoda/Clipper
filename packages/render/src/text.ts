@@ -27,8 +27,9 @@ export interface StyledTextRaster {
 /** Fallbacks after the chosen font: colour emoji, then a sans-serif that has every glyph. */
 const FALLBACK = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI", sans-serif';
 
-export function textFont(style: Pick<TextStyle, 'font' | 'weight'>, px: number): string {
-  return `${style.weight} ${px.toFixed(2)}px "${style.font.replace(/"/g, '')}", ${FALLBACK}`;
+export function textFont(style: Pick<TextStyle, 'font' | 'weight'> & { italic?: boolean }, px: number): string {
+  // A family without an italic face is slanted by the browser, so any font can be italic.
+  return `${style.italic ? 'italic ' : ''}${style.weight} ${px.toFixed(2)}px "${style.font.replace(/"/g, '')}", ${FALLBACK}`;
 }
 
 interface Word {
@@ -98,7 +99,9 @@ export function rasterizeStyledText(opts: StyledTextOptions): StyledTextRaster {
   const strokeTotal = style.strokes.reduce((s, k) => s + k.width, 0) * pxScale;
   const shadowExt = style.shadow ? (style.shadow.blur + Math.max(Math.abs(style.shadow.x), Math.abs(style.shadow.y))) * pxScale : 0;
   const animMargin = opts.perUnit ? fontPx * 0.9 : 0;
-  const margin = Math.ceil(pad + strokeTotal + shadowExt + animMargin + 2);
+  // A slanted letter leans out past the end of the line.
+  const slantExt = style.italic ? fontPx * 0.2 : 0;
+  const margin = Math.ceil(pad + strokeTotal + shadowExt + animMargin + slantExt + 2);
   const width = Math.min(8192, Math.ceil(blockW + margin * 2));
   const height = Math.min(8192, Math.ceil(blockH + margin * 2));
 
@@ -206,14 +209,28 @@ export function rasterizeStyledText(opts: StyledTextOptions): StyledTextRaster {
 
   // ---- fill (highlighted words in their own colour)
   setShadow(style.strokes.every((s) => s.width <= 0));
+  // Underlines sit just below the baseline, as thick as a stem of a light weight; they are drawn word by word in
+  // the colour of the word (and letter by letter while text is animated), with the spaces between words bridged.
+  const underlineY = fontPx * 0.12;
+  const underlineH = Math.max(1, fontPx * 0.06);
+  const paintFill = (s: string, x: number, y: number): void => {
+    ctx.fillText(s, x, y);
+    if (style.underline) ctx.fillRect(x, y + underlineY, ctx.measureText(s).width, underlineH);
+  };
   ctx.fillStyle = fill;
-  drawAll((s, x, y) => ctx.fillText(s, x, y), highlighted.size ? (w) => !highlighted.has(w.index) : undefined);
+  drawAll(paintFill, highlighted.size ? (w) => !highlighted.has(w.index) : undefined);
   if (highlighted.size) {
     ctx.fillStyle = style.highlight.color;
-    drawAll(
-      (s, x, y) => ctx.fillText(s, x, y),
-      (w) => highlighted.has(w.index),
-    );
+    drawAll(paintFill, (w) => highlighted.has(w.index));
+  }
+  if (style.underline && !opts.perUnit) {
+    ctx.fillStyle = fill;
+    for (const line of lines)
+      for (let i = 1; i < line.words.length; i++) {
+        const a = line.words[i - 1]!;
+        const b = line.words[i]!;
+        ctx.fillRect(a.x + a.width, a.baseline + underlineY, b.x - (a.x + a.width), underlineH);
+      }
   }
   setShadow(false);
 

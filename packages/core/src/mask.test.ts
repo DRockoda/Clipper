@@ -429,7 +429,7 @@ describe('project files', () => {
   it('opens a version 4 project with no masks', () => {
     const v4 = { ...createProject('old'), schemaVersion: 4 };
     const upgraded = migrateProject(JSON.parse(JSON.stringify(v4)));
-    expect(upgraded.schemaVersion).toBe(6);
+    expect(upgraded.schemaVersion).toBe(7);
   });
 
   it('fills in masks and effect scopes on old clips', () => {

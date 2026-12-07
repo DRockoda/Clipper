@@ -289,6 +289,8 @@ export class FrameComposer {
     }
     for (const r of layout.regions) {
       if (r.dst.width <= 0 || r.dst.height <= 0) continue;
+      // Corners can be rounded no further than a circle (or a pill) of the window's shorter side.
+      const radius = Math.min(r.radius * k, Math.min(r.dst.width, r.dst.height) / 2);
       if (r.shadow) {
         // Soft shadow: stacked, growing, faint copies of the window's shape, shifted down a little.
         for (let i = 1; i <= 8; i++) {
@@ -296,14 +298,14 @@ export class FrameComposer {
           c.fillRect(
             { x: r.dst.x - s, y: r.dst.y - s + 8 * k, width: r.dst.width + 2 * s, height: r.dst.height + 2 * s },
             [0, 0, 0, 0.045],
-            r.radius * k + s,
+            radius + s,
           );
         }
       }
       c.draw(source, {
         dst: r.dst,
         crop: r.crop,
-        cornerRadius: r.radius * k,
+        cornerRadius: radius,
         borderWidth: r.border ? r.border.width * k : 0,
         borderColor: r.border?.color,
       });

@@ -25,6 +25,8 @@ const MIGRATIONS: Record<number, Migration> = {
   4: (v4) => ({ ...v4, schemaVersion: 5 }),
   // v5 → v6: media can carry a music credit (optional), so nothing changes in old files.
   5: (v5) => ({ ...v5, schemaVersion: 6 }),
+  // v6 → v7: a picture-in-picture window can be placed freely and have any shape (`pipX`, `pipY`, `pipAspect`), and text can be italic or underlined; all have defaults.
+  6: (v6) => ({ ...v6, schemaVersion: 7 }),
 };
 
 export class ProjectVersionError extends Error {
