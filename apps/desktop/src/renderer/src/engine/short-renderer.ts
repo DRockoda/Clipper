@@ -3,12 +3,14 @@ import {
   animatedLayer,
   effectValues,
   layerGeometry,
+  resolveLayout,
   textAnimationFrame,
   transitionValues,
   type LayerState,
   type Short,
   type TextItem,
   type TrackVisual,
+  type Transform,
   type VideoItem,
 } from '@clipper/core';
 import {
@@ -17,6 +19,7 @@ import {
   rasterizeStyledText,
   type LayerTexture,
   type PreparedLayer,
+  type PreparedLayout,
   type PreparedTrack,
   type RGBA,
   type Rotation,
@@ -137,6 +140,7 @@ export class ShortRenderer {
     if (tex.width === 0) return null;
     const canvas = { width: c.width, height: c.height };
     const anim = animatedLayer(item, state.local, canvas);
+    if (item.layout) return this.prepareLayout(item, state, tex, anim.transform, canvas);
     const g = layerGeometry(
       canvas,
       { width: tex.width, height: tex.height },
@@ -155,6 +159,56 @@ export class ShortRenderer {
       flipV: g.flipV,
       opacity: g.opacity,
       blurFill: item.fit === 'blur-fill',
+      effects: pixelEffects(item, state.local),
+      time: state.local / 1e6,
+      duration: item.duration / 1e6,
+    };
+  }
+
+  /** A speaker-layout clip: its windows are drawn onto a canvas-sized picture that then behaves like any layer. */
+  private prepareLayout(
+    item: VideoItem,
+    state: LayerState,
+    tex: LayerTexture,
+    transform: Transform,
+    canvas: { width: number; height: number },
+  ): PreparedLayer | null {
+    const resolved = resolveLayout(item, state.local, canvas, { width: tex.width, height: tex.height });
+    if (!resolved) return null;
+    const { width: W, height: H } = canvas;
+    const bg = resolved.background;
+    const background: PreparedLayout['background'] =
+      bg.type === 'color'
+        ? { type: 'color', color: parseColor(bg.color) }
+        : bg.type === 'gradient'
+          ? { type: 'gradient', from: parseColor(bg.from), to: parseColor(bg.to), angle: bg.angle }
+          : bg.type === 'blur'
+            ? { type: 'blur', dim: bg.dim }
+            : { type: 'none' };
+    const layout: PreparedLayout = {
+      background,
+      regions: resolved.regions.map((r) => ({
+        crop: r.src,
+        dst: { x: r.dst.x * W, y: r.dst.y * H, width: r.dst.width * W, height: r.dst.height * H },
+        radius: r.radius,
+        border: r.border ? { width: r.border.width, color: parseColor(r.border.color) } : null,
+        shadow: r.shadow,
+      })),
+      dividers: resolved.dividers.map((d) => ({ rect: { x: d.x, y: d.y, width: d.width, height: d.height }, color: parseColor(d.color) })),
+    };
+    return {
+      texture: tex,
+      crop: { x: 0, y: 0, width: 1, height: 1 },
+      cx: transform.x * W,
+      cy: transform.y * H,
+      width: W * transform.scale,
+      height: H * transform.scale,
+      rotation: (transform.rotation * Math.PI) / 180,
+      flipH: transform.flipH,
+      flipV: transform.flipV,
+      opacity: transform.opacity,
+      blurFill: false,
+      layout,
       effects: pixelEffects(item, state.local),
       time: state.local / 1e6,
       duration: item.duration / 1e6,

@@ -1,3 +1,4 @@
+import { parseRegionPath } from './region-paths';
 import type { Ease, Item, Keyframe, Keyframes, ParamValue } from './schema/project';
 import type { Micros } from './time';
 
@@ -54,6 +55,8 @@ export function staticValue(item: Item, path: string): ParamValue | undefined {
     const effect = item.effects.find((e) => e.id === parts[1]);
     return effect?.params[parts[2] ?? ''];
   }
+  const ref = parseRegionPath(path);
+  if (ref) return item.type === 'video' ? item.layout?.regions.find((r) => r.id === ref.regionId)?.[ref.kind][ref.key] : undefined;
   let node: unknown = item;
   for (const p of parts) {
     if (node === null || typeof node !== 'object') return undefined;
@@ -128,6 +131,12 @@ export function setStaticValue<T extends Item>(item: T, path: string, v: ParamVa
     if (!('effects' in item)) return item;
     const [, id, param] = parts;
     return { ...item, effects: item.effects.map((e) => (e.id === id && param ? { ...e, params: { ...e.params, [param]: v } } : e)) };
+  }
+  const ref = parseRegionPath(path);
+  if (ref) {
+    if (item.type !== 'video' || !item.layout || typeof v !== 'number') return item;
+    const regions = item.layout.regions.map((r) => (r.id === ref.regionId ? { ...r, [ref.kind]: { ...r[ref.kind], [ref.key]: v } } : r));
+    return { ...item, layout: { ...item.layout, regions } };
   }
   const write = (node: Record<string, unknown>, i: number): Record<string, unknown> => {
     const key = parts[i]!;

@@ -51,14 +51,14 @@ describe('migrateProject', () => {
       ],
     };
     const project = migrateProject(JSON.parse(JSON.stringify(v1)));
-    expect(project.schemaVersion).toBe(2);
+    expect(project.schemaVersion).toBe(3);
     const [video, audio] = project.shorts[0]!.tracks;
     expect(video!.transitions).toEqual([]);
     const clip = video!.items[0]!;
     const text = video!.items[1]!;
     const sound = audio!.items[0]!;
     if (clip.type !== 'video' || text.type !== 'text' || sound.type !== 'audio') throw new Error('item types');
-    expect(clip).toMatchObject({ speed: 1, freeze: false, effects: [], keyframes: {} });
+    expect(clip).toMatchObject({ speed: 1, freeze: false, layout: null, effects: [], keyframes: {} });
     expect(text.style).toMatchObject({ font: 'Montserrat', weight: 800, size: 96, strokes: [], highlightWords: [] });
     expect(text.style.highlight.color).toBe('#ffd400');
     expect(text.animation).toEqual({ in: null, out: null, loop: null });

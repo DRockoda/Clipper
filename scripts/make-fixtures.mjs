@@ -311,6 +311,41 @@ const fixtures = [
     true,
   ],
   [
+    // Two "speakers" side by side in one 16:9 frame, like a podcast recorded in one shot: the left
+    // half is red, the right half is blue. The layout check stacks them and switches to one speaker.
+    'podcast_two_speakers.mp4',
+    [
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=0xc83232:s=960x1080:r=30:d=12',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=0x3264c8:s=960x1080:r=30:d=12',
+      ...tone(12, 330),
+      '-filter_complex',
+      '[0:v][1:v]hstack=inputs=2[v]',
+      '-map',
+      '[v]',
+      '-map',
+      '2:a',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '18',
+      '-pix_fmt',
+      'yuv420p',
+      '-g',
+      '30',
+      '-c:a',
+      'aac',
+      '-shortest',
+    ],
+  ],
+  [
     // A/V sync over an hour: a white flash frame and a 40 ms 1 kHz beep every 5 s, both exactly on
     // the 5 s mark. The drift test checks they stay together in previews and exports deep into the file.
     'podcast_1h_sync.mp4',

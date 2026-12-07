@@ -1,4 +1,4 @@
-import { frameShape, shortDuration, type SafeZone, type Short } from '@clipper/core';
+import { frameShape, shortDuration, sourceViewShort, type SafeZone, type Short } from '@clipper/core';
 import { IconButton, Panel, Tooltip } from '@clipper/ui';
 import { Grid2x2 } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
@@ -7,6 +7,7 @@ import { TimelinePlayer } from '../engine/timeline-player';
 import { loadBundledFonts } from '../fonts';
 import { useContent } from '../state/content';
 import { activeShort, mediaAsset, notify, setMode, useEditor, type EditorMode } from '../state/editor';
+import { doneEditingSource, useLayoutEdit } from '../state/layout-edit';
 import {
   attachPlayer,
   reportTime,
@@ -19,6 +20,7 @@ import {
   type PlaybackQuality,
 } from '../state/playback';
 import { Segmented, useElementSize } from './common';
+import { LayoutWindows, SourceRects, useLayoutItem } from './LayoutOverlay';
 import { TransformOverlay } from './TransformOverlay';
 
 /** The short (or source clip) the preview shows, and the key its playhead is remembered under. */
@@ -45,6 +47,22 @@ export function PreviewPanel() {
   const lastKey = useRef<string | null>(null);
   const stage = useElementSize(stageRef);
 
+  // Drawing speaker rectangles: the preview shows that clip's whole source frame instead of the layout.
+  const layoutItem = useLayoutItem(mode === 'timeline' ? short : null);
+  const sourceItemId = useLayoutEdit((s) => s.sourceItemId);
+  const editingItem = layoutItem && layoutItem.id === sourceItemId ? layoutItem : null;
+  const editingId = editingItem?.id ?? null;
+  const editingMedia = useEditor((s) => (editingItem ? mediaAsset(editingItem.mediaId, s) : null));
+  const sourceW = editingMedia?.width || 1920;
+  const sourceH = editingMedia?.height || 1080;
+  const shown = useMemo(
+    () => (short && editingId ? sourceViewShort(short, editingId, { width: sourceW, height: sourceH }) : short),
+    [short, editingId, sourceW, sourceH],
+  );
+  useEffect(() => {
+    if (sourceItemId && !editingItem) doneEditingSource();
+  }, [sourceItemId, editingItem]);
+
   useEffect(() => {
     const player = new TimelinePlayer(canvasRef.current!);
     player.onTime = reportTime;
@@ -66,29 +84,29 @@ export function PreviewPanel() {
   useEffect(() => {
     const player = playerRef.current;
     if (!player) return;
-    player.setShort(short, resolver);
+    player.setShort(shown, resolver);
     if (key && key !== lastKey.current) {
       lastKey.current = key;
       player.pause();
       player.seek(switchContext(key));
     }
-  }, [short, resolver, key]);
+  }, [shown, resolver, key]);
 
   // Fit the frame into the stage; render at screen resolution × playback quality.
   const display = useMemo(() => {
-    if (!short) return { width: 0, height: 0 };
-    const aspect = short.canvas.width / short.canvas.height;
+    if (!shown) return { width: 0, height: 0 };
+    const aspect = shown.canvas.width / shown.canvas.height;
     const height = Math.max(0, Math.min(stage.height, stage.width / aspect));
     return { width: Math.round(height * aspect), height: Math.round(height) };
-  }, [short, stage.width, stage.height]);
+  }, [shown, stage.width, stage.height]);
 
   useEffect(() => {
     const player = playerRef.current;
-    if (!player || !short || display.width === 0) return;
+    if (!player || !shown || display.width === 0) return;
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.min(short.canvas.width, display.width * dpr * quality);
-    player.setOutputSize(w, (w * short.canvas.height) / short.canvas.width);
-  }, [display.width, display.height, quality, short]);
+    const w = Math.min(shown.canvas.width, display.width * dpr * quality);
+    player.setOutputSize(w, (w * shown.canvas.height) / shown.canvas.width);
+  }, [display.width, display.height, quality, shown]);
 
   const shapeZones = short ? allZones.filter((z) => z.aspect === frameShape(short.canvas)) : [];
   const zone = shapeZones.find((z) => z.id === safeZoneId) ?? shapeZones[0] ?? null;
@@ -155,7 +173,11 @@ export function PreviewPanel() {
             </div>
           )}
           {short && mode === 'timeline' && safeZones && zone && <SafeZones zone={zone} width={display.width} height={display.height} />}
-          {short && mode === 'timeline' && <TransformOverlay short={short} width={display.width} height={display.height} />}
+          {short && mode === 'timeline' && !editingItem && <TransformOverlay short={short} width={display.width} height={display.height} />}
+          {short && editingItem && <SourceRects short={short} item={editingItem} width={display.width} height={display.height} />}
+          {short && layoutItem && !editingItem && (
+            <LayoutWindows short={short} item={layoutItem} width={display.width} height={display.height} />
+          )}
         </div>
       </div>
       {mode === 'source' && short && <SourceScrubber short={short} />}

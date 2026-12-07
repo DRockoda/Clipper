@@ -352,6 +352,125 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     return { ...loaded, zoneShown, still, plain, cover, download };
   };
 
+  /** Drags the centre of an element by (dx, dy) with real mouse events. */
+  const dragElement = async (selector: string, dx: number, dy: number): Promise<void> => {
+    const r = await exec<{ x: number; y: number; width: number; height: number }>(
+      `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`,
+    );
+    const x = Math.round(r.x + r.width / 2);
+    const y = Math.round(r.y + r.height / 2);
+    wc.sendInputEvent({ type: 'mouseMove', x, y });
+    wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+    for (let i = 1; i <= 6; i++) {
+      wc.sendInputEvent({
+        type: 'mouseMove',
+        x: x + Math.round((dx * i) / 6),
+        y: y + Math.round((dy * i) / 6),
+        modifiers: ['leftbuttondown'],
+      });
+      await sleep(40);
+    }
+    wc.sendInputEvent({ type: 'mouseUp', x: x + dx, y: y + dy, button: 'left', clickCount: 1 });
+    await sleep(250);
+  };
+
+  /**
+   * The v0.4 exit check: a two-person podcast (red speaker left, blue speaker right in one frame)
+   * becomes a vertical short that stacks them, then switches to the blue speaker alone half way
+   * through. Done through the Inspector and the preview's handles, then exported; the exported
+   * frames must show red over blue before the switch and blue only after it.
+   */
+  const podcastLayout = async (mediaId: string): Promise<Record<string, unknown>> => {
+    const out: Record<string, unknown> = {};
+    const id = JSON.stringify(mediaId);
+    const layoutOf = (clip: string): Promise<Record<string, unknown> | null> =>
+      exec(
+        `(() => { const s = ${T}.editor.activeShort(); const it = s.tracks.flatMap((t) => t.items).find((i) => i.id === ${JSON.stringify(clip)}); return it?.layout ?? null; })()`,
+      );
+    const clipIds = (): Promise<string[]> =>
+      exec<string[]>(`${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items.map((i) => i.id)`);
+    const inspector = (): Promise<unknown> =>
+      exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Inspector')?.click()`);
+    const pickMode = (label: string): Promise<unknown> =>
+      exec(`document.querySelector('[data-layout-mode=${JSON.stringify(label)}]').click()`);
+    const editing = (): Promise<string | null> => exec<string | null>(`${T}.layoutEdit.useLayoutEdit.getState().sourceItemId`);
+
+    await exec(`${T}.editor.selectMedia(${id}); ${T}.editor.setSourceRange(${id}, { in: 0, out: 10e6 })`);
+    await sleep(300);
+    await exec(`${T}.editor.createShortFromSource(${id})`);
+    await waitFor('timeline', `${T}.state().mode === 'timeline'`, 5000);
+    await sleep(1200);
+    const [first] = await clipIds();
+    const firstId = JSON.stringify(first);
+    await exec(`${T}.editor.select([${firstId}], { linked: false }); ${T}.playback.seek(1e6)`);
+    await inspector();
+    await sleep(800);
+    await shot('16a-layout-inspector-dark');
+
+    // Stack the two speakers: the preview switches to the source frame to draw them.
+    await pickMode('2 stacked');
+    await sleep(900);
+    const stacked = await layoutOf(first!);
+    out['mode'] = stacked?.['mode'] ?? null;
+    out['regions'] = Array.isArray(stacked?.['regions']) ? stacked['regions'].length : 0;
+    out['editingSource'] = (await editing()) === first;
+    out['sourceRects'] = await exec<number>(`document.querySelectorAll('[data-src-rect]').length`);
+    await shot('16b-layout-source-dark');
+
+    // Drag the top speaker's rectangle with the mouse: its source rectangle must move.
+    const before = (stacked?.['regions'] as Array<{ src: { x: number; y: number } }>)[0]!.src;
+    await dragElement('[data-src-rect="r1"]', 0, 14);
+    const dragged = ((await layoutOf(first!))?.['regions'] as Array<{ src: { x: number; y: number } }>)[0]!.src;
+    out['srcDragMoved'] = Math.abs(dragged.y - before.y) > 0.01;
+
+    // Back to the canvas; drag the divider to give the top speaker more room.
+    await clickButton('Done', '[data-source-rects]');
+    await sleep(600);
+    out['doneClosedSource'] = (await editing()) === null;
+    out['windows'] = await exec<number>(`document.querySelectorAll('[data-window]').length`);
+    const splitBefore = ((await layoutOf(first!))?.['params'] as { split: number }).split;
+    await dragElement('[data-layout-divider]', 0, 24);
+    out['splitMoved'] = ((await layoutOf(first!))?.['params'] as { split: number }).split > splitBefore + 0.02;
+    await shot('16c-layout-canvas-dark');
+    // The split back to an even one for the pixel check below.
+    await exec(
+      `${T}.editor.commitShort('Split', (s) => ${T}.core.updateItem(s, ${firstId}, (it) => ${T}.core.setLayoutParams(it, { split: 0.5 }, s.canvas, { width: 1920, height: 1080 })))`,
+    );
+
+    // Half way through: split the clip and make the second part one speaker.
+    await exec(`${T}.playback.seek(5e6)`);
+    await sleep(300);
+    await clickButton('Split here', '[data-layout-section]');
+    await sleep(500);
+    const ids = await clipIds();
+    out['parts'] = ids.length;
+    const second = ids[1]!;
+    out['selectedSecond'] = await exec<boolean>(`${T}.state().selection.includes(${JSON.stringify(second)})`);
+    await pickMode('1 speaker');
+    await sleep(600);
+    // Put the rectangle over the blue speaker (right half of the frame).
+    await exec(
+      `${T}.editor.commitShort('Pick speaker', (s) => ${T}.core.updateItem(s, ${JSON.stringify(second)}, (it) => { let n = it; for (const [k, v] of Object.entries({ x: 0.6, y: 0, width: 0.316, height: 1 })) n = ${T}.core.setPropertyValue(n, ${T}.core.regionPath('r1', 'src', k), 0, v); return n; }))`,
+    );
+    await shot('16d-layout-single-source-dark');
+    await clickButton('Done', '[data-source-rects]');
+    await exec(`${T}.playback.seek(7e6)`);
+    await sleep(900);
+    await shot('16e-layout-single-dark');
+    await exec(`${T}.playback.seek(2e6)`);
+    await sleep(900);
+    await shot('16f-layout-stacked-dark');
+    out['modes'] = [(await layoutOf(first!))?.['mode'], (await layoutOf(second))?.['mode']];
+
+    // Export and read the pixels back: red over blue before the switch, blue alone after it.
+    const exported = await exportActive('');
+    await closeDialog();
+    out['file'] = exported.file;
+    out['pixelsBefore'] = await exportPixels(exported.file, 2);
+    out['pixelsAfter'] = await exportPixels(exported.file, 7.5);
+    return out;
+  };
+
   /** Types into a React-controlled input (and commits it, for fields that save on blur). */
   const typeInto = (selector: string, value: string): Promise<unknown> =>
     exec(`(() => {
@@ -637,6 +756,8 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
         report['batch'] = await batchExport();
         report['formats'] = await formatMatrix(shortId);
         report['content'] = await contentPacks();
+        const podcast = media.find((m) => m.name.includes('podcast_two_speakers') && m.status === 'ready');
+        if (podcast) report['layout'] = await podcastLayout(podcast.id);
         await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Media')?.click()`);
       }
     }
@@ -754,6 +875,17 @@ async function probeExport(file: string): Promise<{ durationSec: number | null; 
       ? ((await measureLoudness(ffmpegPath(), file))?.inputI ?? null)
       : null,
   };
+}
+
+/** Colour (RGB) of the top and bottom thirds of the exported frame at `atSec`, from a 9×16 copy of it. */
+async function exportPixels(file: string, atSec: number): Promise<{ top: number[]; bottom: number[] }> {
+  const res = await runProcess(
+    ffmpegPath(),
+    ['-v', 'error', '-ss', String(atSec), '-i', file, '-frames:v', '1', '-vf', 'scale=9:16', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'],
+    { captureStdout: true },
+  );
+  const px = (x: number, y: number): number[] => [0, 1, 2].map((c) => res.stdout[(y * 9 + x) * 3 + c] ?? 0);
+  return { top: px(4, 3), bottom: px(4, 12) };
 }
 
 /** Peak level (0..1) in 2 ms windows over the first 40 ms of a file's audio. */

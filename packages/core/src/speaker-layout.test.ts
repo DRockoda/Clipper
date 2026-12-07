@@ -1,0 +1,245 @@
+import { describe, expect, it } from 'vitest';
+import { setKeyframe, setPropertyValue, valueAt } from './keyframes';
+import { newVideoItem } from './project';
+import { ItemSchema, LayoutSchema, type VideoItem } from './schema/project';
+import {
+  addRegion,
+  buildLayout,
+  clearLayout,
+  createShort,
+  fitSrcToDst,
+  layoutDividers,
+  makeCustom,
+  rearrange,
+  regionPath,
+  removeRegion,
+  resolveLayout,
+  setLayoutBackground,
+  setLayoutMode,
+  setLayoutParams,
+  sourceViewShort,
+  splitItem,
+  updateRegion,
+} from './index';
+
+const canvas = { width: 1080, height: 1920 };
+const wide = { width: 1920, height: 1080 };
+const S = 1_000_000;
+
+const aspect = (r: { width: number; height: number }, size: { width: number; height: number }): number =>
+  (r.width * size.width) / (r.height * size.height);
+
+function clip(layout = buildLayout('stack', canvas, wide)): VideoItem {
+  return newVideoItem({ mediaId: 'm', start: 0, duration: 4 * S, sourceIn: 0, layout });
+}
+
+describe('speaker layouts', () => {
+  it('stacks two speakers across the canvas', () => {
+    const l = buildLayout('stack', canvas, wide);
+    expect(l.regions).toHaveLength(2);
+    const [a, b] = l.regions;
+    expect(a!.dst).toEqual({ x: 0, y: 0, width: 1, height: 0.5 });
+    expect(b!.dst.y).toBeCloseTo(0.5);
+    expect(a!.dst.height + b!.dst.height).toBeCloseTo(1);
+    // Each source window has the shape of its canvas window, so nothing is stretched.
+    for (const r of l.regions) expect(aspect(r.src, wide)).toBeCloseTo(aspect(r.dst, canvas), 6);
+    // Speakers start at the left and right halves of the source.
+    expect(a!.src.x + a!.src.width / 2).toBeLessThan(0.5);
+    expect(b!.src.x + b!.src.width / 2).toBeGreaterThan(0.5);
+  });
+
+  it('leaves a gap and puts a divider in it', () => {
+    let l = buildLayout('stack', canvas, wide);
+    l = rearrange({ ...l, params: { ...l.params, gap: 20, split: 0.4, divider: { width: 6, color: '#ffffff' } } }, canvas, wide);
+    const [a, b] = l.regions;
+    expect((b!.dst.y - (a!.dst.y + a!.dst.height)) * canvas.height).toBeCloseTo(20 * (canvas.width / 1080), 5);
+    expect(a!.dst.height).toBeLessThan(b!.dst.height);
+    const [line] = layoutDividers(l, l.regions, canvas);
+    expect(line!.height).toBeCloseTo(6);
+    const gapMid = ((a!.dst.y + a!.dst.height + b!.dst.y) / 2) * canvas.height;
+    expect(line!.y + line!.height / 2).toBeCloseTo(gapMid);
+  });
+
+  it('builds every preset inside the canvas', () => {
+    for (const mode of ['single', 'stack', 'side', 'pip', 'grid3', 'grid4'] as const) {
+      const l = buildLayout(mode, canvas, wide);
+      expect(LayoutSchema.safeParse(l).success, mode).toBe(true);
+      for (const r of l.regions) {
+        expect(r.dst.x, mode).toBeGreaterThanOrEqual(-1e-9);
+        expect(r.dst.x + r.dst.width, mode).toBeLessThanOrEqual(1 + 1e-9);
+        expect(r.dst.y + r.dst.height, mode).toBeLessThanOrEqual(1 + 1e-9);
+        expect(r.src.x, mode).toBeGreaterThanOrEqual(-1e-9);
+        expect(r.src.x + r.src.width, mode).toBeLessThanOrEqual(1 + 1e-9);
+        expect(r.src.y + r.src.height, mode).toBeLessThanOrEqual(1 + 1e-9);
+      }
+    }
+    expect(buildLayout('grid3', canvas, wide).regions).toHaveLength(3);
+    expect(buildLayout('grid4', canvas, wide).regions).toHaveLength(4);
+  });
+
+  it('puts the picture-in-picture window in its corner', () => {
+    const l = buildLayout('pip', canvas, wide);
+    const win = l.regions[1]!;
+    expect(win.dst.x + win.dst.width).toBeLessThan(1);
+    expect(win.dst.y + win.dst.height).toBeLessThan(1);
+    expect(win.dst.x).toBeGreaterThan(0.5);
+    expect(win.radius).toBeGreaterThan(0);
+    expect(win.border).not.toBeNull();
+    const tl = rearrange({ ...l, params: { ...l.params, pipCorner: 'top-left' } }, canvas, wide).regions[1]!;
+    expect(tl.dst.x).toBeLessThan(0.1);
+    expect(tl.dst.y).toBeLessThan(0.1);
+  });
+
+  it('keeps the source rectangles you drew when the mode changes', () => {
+    let l = buildLayout('stack', canvas, wide);
+    const drawn = { x: 0.1, y: 0.2, width: 0.3, height: 0.5 };
+    l = { ...l, regions: l.regions.map((r, i) => (i === 0 ? { ...r, src: drawn } : r)) };
+    const side = buildLayout('side', canvas, wide, l);
+    const sameCentre = (r: { x: number; width: number; y: number; height: number }): [number, number] => [
+      r.x + r.width / 2,
+      r.y + r.height / 2,
+    ];
+    expect(sameCentre(side.regions[0]!.src)[0]).toBeCloseTo(sameCentre(drawn)[0], 3);
+    expect(side.regions[0]!.id).toBe(l.regions[0]!.id);
+    expect(side.mode).toBe('side');
+  });
+
+  it('fits a source rectangle to a window without leaving the frame', () => {
+    const r = fitSrcToDst({ x: 0.9, y: 0.9, width: 0.5, height: 0.5 }, { width: 1080, height: 960 }, wide);
+    expect(r.x).toBeGreaterThanOrEqual(0);
+    expect(r.y).toBeGreaterThanOrEqual(0);
+    expect(r.x + r.width).toBeLessThanOrEqual(1 + 1e-9);
+    expect(r.y + r.height).toBeLessThanOrEqual(1 + 1e-9);
+    expect(aspect(r, wide)).toBeCloseTo(1080 / 960, 6);
+    // A rectangle bigger than the frame shrinks to it.
+    const big = fitSrcToDst({ x: 0, y: 0, width: 1, height: 1 }, { width: 1080, height: 1920 }, wide);
+    expect(big.height).toBeCloseTo(1);
+    expect(big.width).toBeLessThan(1);
+  });
+
+  it('adds and removes windows, turning a preset into a custom layout', () => {
+    const l = buildLayout('side', canvas, wide);
+    const more = addRegion(l, canvas, wide);
+    expect(more.mode).toBe('custom');
+    expect(more.regions).toHaveLength(3);
+    expect(new Set(more.regions.map((r) => r.id)).size).toBe(3);
+    expect(removeRegion(more, more.regions[2]!.id).regions).toHaveLength(2);
+    expect(removeRegion(buildLayout('single', canvas, wide), 'r1').regions).toHaveLength(1);
+  });
+
+  it('animates a source rectangle with keyframes (auto-reframing by hand)', () => {
+    let item = clip(buildLayout('single', canvas, wide));
+    const id = item.layout!.regions[0]!.id;
+    const path = regionPath(id, 'src', 'x');
+    const x0 = item.layout!.regions[0]!.src.x;
+    item = setKeyframe(item, path, 0, 0.1);
+    item = setKeyframe(item, path, 2 * S, 0.4);
+    expect(valueAt(item, path, S)).toBeCloseTo(0.25);
+    const mid = resolveLayout(item, S, canvas, wide)!.regions[0]!;
+    expect(mid.src.x).toBeGreaterThan(0.1);
+    expect(mid.src.x).toBeLessThan(0.4);
+    // Still the shape of its window.
+    expect(aspect(mid.src, wide)).toBeCloseTo(aspect(mid.dst, canvas), 6);
+    // Writing a value with no keyframes changes the region itself.
+    const plain = setPropertyValue(clip(buildLayout('single', canvas, wide)), path, 0, 0.3);
+    expect(plain.layout!.regions[0]!.src.x).toBeCloseTo(0.3);
+    expect(x0).not.toBeCloseTo(0.3);
+  });
+
+  it('animates a window on the canvas', () => {
+    let item = clip(buildLayout('pip', canvas, wide));
+    const id = item.layout!.regions[1]!.id;
+    item = setKeyframe(item, regionPath(id, 'dst', 'x'), 0, 0.05);
+    item = setKeyframe(item, regionPath(id, 'dst', 'x'), 2 * S, 0.55);
+    const r = resolveLayout(item, S, canvas, wide)!.regions[1]!;
+    expect(r.dst.x).toBeCloseTo(0.3);
+  });
+
+  it('returns null for a clip without a layout', () => {
+    expect(resolveLayout(newVideoItem({ mediaId: 'm', start: 0, duration: S, sourceIn: 0 }), 0, canvas, wide)).toBeNull();
+  });
+
+  it('survives a project round trip and a split', () => {
+    const item = clip();
+    expect(ItemSchema.parse(JSON.parse(JSON.stringify(item)))).toEqual(item);
+    const [left, right] = splitItem(item, 2 * S, 'right');
+    expect(left.layout).toEqual(item.layout);
+    expect(right.layout).toEqual(item.layout);
+    expect(right.sourceIn).toBe(2 * S);
+  });
+
+  it('rejects a layout with no windows', () => {
+    expect(LayoutSchema.safeParse({ mode: 'custom', regions: [] }).success).toBe(false);
+  });
+});
+
+describe('editing a clip layout', () => {
+  const plain = (): VideoItem => newVideoItem({ mediaId: 'm', start: 0, duration: 4 * S, sourceIn: 0 });
+
+  it('gives a plain clip a layout and takes it away again', () => {
+    const item = setLayoutMode(plain(), 'side', canvas, wide);
+    expect(item.layout?.mode).toBe('side');
+    expect(item.layout?.regions).toHaveLength(2);
+    expect(clearLayout(item).layout).toBeNull();
+  });
+
+  it('keeps source keyframes but drops window keyframes when the mode changes', () => {
+    let item = setLayoutMode(plain(), 'pip', canvas, wide);
+    const id = item.layout!.regions[1]!.id;
+    item = setKeyframe(item, regionPath(id, 'src', 'x'), 0, 0.2);
+    item = setKeyframe(item, regionPath(id, 'dst', 'x'), 0, 0.2);
+    item = setKeyframe(item, 'transform.opacity', 0, 1);
+    const next = setLayoutMode(item, 'stack', canvas, wide);
+    expect(next.keyframes[regionPath(id, 'src', 'x')]).toBeDefined();
+    expect(next.keyframes[regionPath(id, 'dst', 'x')]).toBeUndefined();
+    expect(next.keyframes['transform.opacity']).toBeDefined();
+    // Taking the layout away removes every region keyframe, and only those.
+    const gone = clearLayout(next);
+    expect(gone.keyframes[regionPath(id, 'src', 'x')]).toBeUndefined();
+    expect(gone.keyframes['transform.opacity']).toBeDefined();
+  });
+
+  it('re-arranges the windows when the split or gap changes', () => {
+    const item = setLayoutMode(plain(), 'stack', canvas, wide);
+    const moved = setLayoutParams(item, { split: 0.3, gap: 40 }, canvas, wide);
+    const [a, b] = moved.layout!.regions;
+    expect(a!.dst.height).toBeLessThan(item.layout!.regions[0]!.dst.height);
+    expect(b!.dst.y).toBeGreaterThan(a!.dst.y + a!.dst.height);
+    // Source rectangles stay the shape of their windows.
+    for (const r of moved.layout!.regions) expect(aspect(r.src, wide)).toBeCloseTo(aspect(r.dst, canvas), 6);
+    // A plain clip has nothing to change.
+    expect(setLayoutParams(plain(), { split: 0.3 }, canvas, wide).layout).toBeNull();
+  });
+
+  it('changes the background, a window look and the custom flag', () => {
+    let item = setLayoutMode(plain(), 'pip', canvas, wide);
+    item = setLayoutBackground(item, { type: 'gradient', from: '#000000', to: '#ffffff', angle: 45 });
+    expect(item.layout!.background).toMatchObject({ type: 'gradient', angle: 45 });
+    item = updateRegion(item, 'r2', { radius: 12, shadow: false });
+    expect(item.layout!.regions[1]).toMatchObject({ radius: 12, shadow: false });
+    expect(makeCustom(item).layout!.mode).toBe('custom');
+    // Custom layouts are not re-arranged by presets.
+    const custom = makeCustom(item);
+    expect(rearrange(custom.layout!, canvas, wide)).toBe(custom.layout);
+  });
+
+  it('shows only the clip, whole, on a canvas the shape of its source while rectangles are drawn', () => {
+    const item = setKeyframe(setLayoutMode(plain(), 'stack', canvas, wide), 'transform.opacity', 0, 0.5);
+    const other = newVideoItem({ mediaId: 'n', start: 0, duration: S, sourceIn: 0 });
+    const short = createShort('s');
+    const withTracks = {
+      ...short,
+      tracks: [
+        { ...short.tracks[0]!, items: [item] },
+        { ...short.tracks[0]!, id: 'v2', items: [other] },
+      ],
+    };
+    const view = sourceViewShort(withTracks, item.id, wide);
+    expect(view.canvas).toMatchObject({ width: 1920, height: 1080 });
+    expect(view.tracks[1]!.hidden).toBe(true);
+    const shown = view.tracks[0]!.items[0] as VideoItem;
+    expect(shown).toMatchObject({ layout: null, fit: 'fit', effects: [], keyframes: {} });
+    // The original is untouched.
+    expect((withTracks.tracks[0]!.items[0] as VideoItem).layout).not.toBeNull();
+  });
+});

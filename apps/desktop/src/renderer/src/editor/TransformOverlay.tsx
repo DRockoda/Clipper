@@ -115,7 +115,10 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
   const geometryAt = (item: VisualItem, local: Micros): LayerGeometry => {
     const anim = animatedLayer(item, local, short.canvas);
     let g: LayerGeometry;
-    if (item.type === 'video') {
+    if (item.type === 'video' && item.layout) {
+      // A layout clip is a canvas-sized picture; its windows have their own handles (LayoutWindows).
+      g = layerGeometry(box, box, { transform: anim.transform, crop: anim.crop, fit: 'fill' });
+    } else if (item.type === 'video') {
       g = layerGeometry(box, sourceSize(item), { transform: anim.transform, crop: anim.crop, fit: item.fit });
     } else {
       const k = (width / 1080) * anim.transform.scale;
@@ -140,7 +143,8 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
   const visuals = visibleItems(short, time);
   // The selected layer on top, if any is on screen now.
   const selected = [...visuals].reverse().find((v) => selection.includes(v.id)) ?? null;
-  const g = selected ? geometryAt(selected, time - selected.start) : null;
+  const isLayout = selected?.type === 'video' && !!selected.layout;
+  const g = selected && !isLayout ? geometryAt(selected, time - selected.start) : null;
 
   const pointer = (e: { clientX: number; clientY: number }): { x: number; y: number } => {
     const r = rootRef.current!.getBoundingClientRect();
@@ -170,6 +174,8 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
         return;
       }
       if (!selection.includes(hit.id)) select([hit.id]);
+      // A layout clip fills the frame: its windows are moved on their own, not the clip.
+      if (hit.type === 'video' && hit.layout) return;
       beginGesture();
       drag.current = { kind: 'move', x0: p.x, y0: p.y, item: hit, local: time - hit.start };
     }

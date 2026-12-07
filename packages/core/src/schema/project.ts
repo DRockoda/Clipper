@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
 /**
- * Project file schema, version 2 (docs/SPEC.md §8.3). v2 adds keyframes, effects, transitions,
- * text styling and audio processing; every new field has a default, so v1 files read as v2.
+ * Project file schema, version 3 (docs/SPEC.md §8.3). v2 added keyframes, effects, transitions,
+ * text styling and audio processing; v3 adds speaker layouts on video clips. Every new field has
+ * a default, so older files read as the current version.
  *
  * Fields are added in later stages; any change old files can't satisfy needs a new schema version
  * plus a migration in `../migrations.ts`. Times are integer microseconds on the short's frame grid.
@@ -10,7 +11,7 @@ import { z } from 'zod';
  * media cache by fingerprint.
  */
 
-export const CURRENT_PROJECT_SCHEMA_VERSION = 2;
+export const CURRENT_PROJECT_SCHEMA_VERSION = 3;
 
 export const RationalSchema = z.object({
   num: z.number().int().positive(),
@@ -215,6 +216,72 @@ const SourceFields = {
   speed: z.number().positive().default(1),
 };
 
+// ---------------------------------------------------------------------------------------------
+// Speaker layouts (SPEC §6.6): one source frame drawn as several regions
+// ---------------------------------------------------------------------------------------------
+
+export const LayoutModeSchema = z.enum(['single', 'stack', 'side', 'pip', 'grid3', 'grid4', 'custom']);
+
+/**
+ * One window onto the source. `src` is the part of the source frame shown and `dst` is where it
+ * lands on the canvas; both are fractions (of the source frame, of the canvas), so a layout
+ * survives a change of canvas size. Both can be keyframed, with paths 'layout.<regionId>.src.x',
+ * '…dst.width' and so on (see keyframes.ts).
+ */
+export const RegionSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().default(''),
+  src: RectSchema,
+  dst: RectSchema,
+  /** Corner radius in pixels on a 1080-wide canvas. */
+  radius: z.number().nonnegative().default(0),
+  border: z.object({ width: z.number().nonnegative(), color: z.string() }).nullable().default(null),
+  /** Soft drop shadow behind the region. */
+  shadow: z.boolean().default(false),
+});
+
+/** What fills the canvas behind the regions. */
+export const LayoutBackgroundSchema = z.discriminatedUnion('type', [
+  /** The source frame, enlarged and blurred. */
+  z.object({ type: z.literal('blur'), dim: z.number().min(0).max(1).default(0.25) }),
+  z.object({ type: z.literal('color'), color: z.string().default('#000000') }),
+  z.object({
+    type: z.literal('gradient'),
+    from: z.string().default('#1b1b2f'),
+    to: z.string().default('#6e4fff'),
+    angle: z.number().default(90),
+  }),
+  /** Whatever is on the tracks below shows through. */
+  z.object({ type: z.literal('none') }),
+]);
+
+export const PipCornerSchema = z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
+
+/** The numbers a preset mode builds its destination rectangles from (kept so they can be edited). */
+export const LayoutParamsSchema = z.object({
+  /** Share of the canvas the first region gets in a two-speaker layout (0.2…0.8). */
+  split: z.number().min(0.2).max(0.8).default(0.5),
+  /** Space between regions, pixels on a 1080-wide canvas. */
+  gap: z.number().nonnegative().default(0),
+  /** Line drawn in the gap between regions. */
+  divider: z.object({ width: z.number().nonnegative(), color: z.string() }).nullable().default(null),
+  pipCorner: PipCornerSchema.default('bottom-right'),
+  /** Width of the picture-in-picture window as a fraction of the canvas width. */
+  pipSize: z.number().min(0.1).max(0.9).default(0.38),
+  /** Distance from the canvas edge, pixels on a 1080-wide canvas. */
+  pipMargin: z.number().nonnegative().default(40),
+  pipRadius: z.number().nonnegative().default(28),
+  pipBorder: z.number().nonnegative().default(6),
+  pipShadow: z.boolean().default(true),
+});
+
+export const LayoutSchema = z.object({
+  mode: LayoutModeSchema,
+  regions: z.array(RegionSchema).min(1).max(8),
+  background: LayoutBackgroundSchema.default({ type: 'blur', dim: 0.25 }),
+  params: LayoutParamsSchema.prefault({}),
+});
+
 export const VideoItemSchema = ItemBaseSchema.extend({
   type: z.literal('video'),
   ...SourceFields,
@@ -223,6 +290,8 @@ export const VideoItemSchema = ItemBaseSchema.extend({
   fit: FitModeSchema.default('fill'),
   /** Shows the frame at `sourceIn` for the whole item (freeze frame). */
   freeze: z.boolean().default(false),
+  /** A speaker layout: when set, the clip draws these regions instead of one picture (crop and fit are ignored). */
+  layout: LayoutSchema.nullable().default(null),
   effects: z.array(EffectSchema).default([]),
   keyframes: KeyframesSchema.default({}),
 });
@@ -318,6 +387,12 @@ export type Short = z.infer<typeof ShortSchema>;
 export type Canvas = z.infer<typeof CanvasSchema>;
 export type Track = z.infer<typeof TrackSchema>;
 export type Marker = z.infer<typeof MarkerSchema>;
+export type Layout = z.infer<typeof LayoutSchema>;
+export type LayoutMode = z.infer<typeof LayoutModeSchema>;
+export type LayoutParams = z.infer<typeof LayoutParamsSchema>;
+export type LayoutBackground = z.infer<typeof LayoutBackgroundSchema>;
+export type PipCorner = z.infer<typeof PipCornerSchema>;
+export type Region = z.infer<typeof RegionSchema>;
 export type Item = z.infer<typeof ItemSchema>;
 export type VideoItem = z.infer<typeof VideoItemSchema>;
 export type AudioItem = z.infer<typeof AudioItemSchema>;

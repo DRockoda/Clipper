@@ -5,6 +5,7 @@ import { exportResolver } from '../engine/source-short';
 import * as content from '../state/content';
 import * as editor from '../state/editor';
 import * as exports from '../state/exports';
+import * as layoutEdit from '../state/layout-edit';
 import * as playback from '../state/playback';
 import { renderGoldenFrames } from './golden';
 
@@ -24,6 +25,7 @@ export function exposeTestHooks(): void {
     content,
     editor,
     exports,
+    layoutEdit,
     playback,
     state: () => editor.useEditor.getState(),
     /** Peak level (0..1) of the offline mix in 2 ms windows over its first `ms` milliseconds. */

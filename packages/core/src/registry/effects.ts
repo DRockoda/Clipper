@@ -12,7 +12,7 @@ import { resolveStatic, type ParamDef } from './params';
  * - 'opacity' effects fade the layer.
  */
 
-export type EffectCategory = 'blur' | 'color' | 'motion' | 'stylize' | 'fade';
+export type EffectCategory = 'blur' | 'color' | 'motion' | 'stylize' | 'fade' | 'key';
 export type EffectKind = 'pixel' | 'geometry' | 'opacity';
 
 export interface EffectDef {
@@ -46,6 +46,7 @@ export const EFFECT_CATEGORIES: ReadonlyArray<{ id: EffectCategory; label: strin
   { id: 'blur', label: 'Blur' },
   { id: 'color', label: 'Colour' },
   { id: 'stylize', label: 'Stylize' },
+  { id: 'key', label: 'Keying' },
 ];
 
 /** An effect's parameter values at item-local time `local`: defaults, stored values, then keyframes. */

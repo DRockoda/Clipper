@@ -5,6 +5,8 @@ export * from './migrations';
 export * from './project';
 export * from './timeline';
 export * from './layout';
+export * from './region-paths';
+export * from './speaker-layout';
 export * from './history';
 export * from './keyframes';
 export * from './transitions';

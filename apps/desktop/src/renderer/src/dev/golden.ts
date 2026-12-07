@@ -1,6 +1,7 @@
 import {
   addEffect,
   addTransition,
+  buildLayout,
   createShort,
   defaultTextStyle,
   FILTER_PRESETS,
@@ -9,9 +10,12 @@ import {
   newEffect,
   newTextItem,
   newVideoItem,
+  rearrange,
   setKeyframe,
   visualsAt,
   type Item,
+  type Layout,
+  type LayoutMode,
   type Params,
   type Short,
   type TextItem,
@@ -114,6 +118,49 @@ export function goldenCases(): GoldenCase[] {
   cases.push(effectCase('fx-sharpen', 'sharpen', { amount: 1.6 }));
   cases.push(effectCase('fx-grain', 'grain', { amount: 0.7, size: 2 }));
   cases.push(effectCase('fx-glitch', 'glitch', { split: 24, blocks: 0.7, speed: 10 }));
+  // The colour bars picture has a pure green bar: keyed out, the canvas shows through.
+  cases.push({
+    name: 'fx-chroma-key',
+    time: S,
+    short: withItems([
+      [
+        addEffect(
+          clip('a', 0, 4 * S, { fit: 'fit' }),
+          newEffect('chroma-key', { key: '#00ff00', similarity: 0.35, smoothness: 0.08, spill: 0.3 }),
+        ),
+      ],
+    ]),
+  });
+
+  // ---- speaker layouts (the source is 960×540; the canvas is 9:16)
+  {
+    const canvas = { width: 1080, height: 1920 };
+    const source = { width: 960, height: 540 };
+    const layoutCase = (name: string, mode: LayoutMode, tweak?: (l: Layout) => Layout): GoldenCase => {
+      let layout = buildLayout(mode, canvas, source);
+      if (tweak) layout = tweak(layout);
+      return { name, time: S, short: withItems([[clip('a', 0, 4 * S, { layout })]]) };
+    };
+    cases.push(layoutCase('layout-single', 'single'));
+    cases.push(layoutCase('layout-stack', 'stack'));
+    cases.push(
+      layoutCase('layout-stack-divider', 'stack', (l) =>
+        rearrange(
+          {
+            ...l,
+            background: { type: 'gradient', from: '#1b1b2f', to: '#6e4fff', angle: 90 },
+            params: { ...l.params, gap: 36, split: 0.45, divider: { width: 8, color: '#ffd400' } },
+          },
+          canvas,
+          source,
+        ),
+      ),
+    );
+    cases.push(layoutCase('layout-side', 'side'));
+    cases.push(layoutCase('layout-pip', 'pip'));
+    cases.push(layoutCase('layout-grid3', 'grid3', (l) => ({ ...l, background: { type: 'color', color: '#202020' } })));
+    cases.push(layoutCase('layout-grid4', 'grid4'));
+  }
   {
     let stacked = clip('a', 0, 4 * S);
     for (const [type, params] of [

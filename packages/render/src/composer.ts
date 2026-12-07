@@ -1,7 +1,7 @@
 import { coverUv, type UvRect } from '@clipper/core';
 import type { Compositor, LayerTexture, RGBA, RenderTarget } from './compositor';
 import { gpuEffect, type Values } from './effects';
-import { FULL_UV } from './geometry';
+import { FULL_UV, type Rect } from './geometry';
 import { gpuTransition } from './transitions';
 
 /**
@@ -26,6 +26,11 @@ export interface PreparedLayer {
   opacity: number;
   /** Draw a blurred copy covering the frame behind it. */
   blurFill: boolean;
+  /**
+   * A speaker layout: the texture is drawn as several windows onto a canvas-sized picture first, and
+   * that picture is the layer (the rectangle above is then the canvas, moved and scaled by the transform).
+   */
+  layout?: PreparedLayout;
   /** Pixel effects in stack order, with their values for this frame. */
   effects: ReadonlyArray<{ type: string; values: Values }>;
   /** Seconds since the item's start, and its length. */
@@ -33,11 +38,45 @@ export interface PreparedLayer {
   duration: number;
 }
 
+export type PreparedBackground =
+  | { type: 'blur'; dim: number }
+  | { type: 'color'; color: RGBA }
+  | { type: 'gradient'; from: RGBA; to: RGBA; angle: number }
+  | { type: 'none' };
+
+export interface PreparedLayout {
+  background: PreparedBackground;
+  /** Windows in drawing order, all in canvas pixels. */
+  regions: ReadonlyArray<{
+    /** Part of the source shown, normalized. */
+    crop: UvRect;
+    dst: Rect;
+    radius: number;
+    border: { width: number; color: RGBA } | null;
+    shadow: boolean;
+  }>;
+  dividers: ReadonlyArray<{ rect: Rect; color: RGBA }>;
+}
+
 export interface PreparedTrack {
   layer: PreparedLayer;
   next?: PreparedLayer;
   transition?: { type: string; values: Values; progress: number };
 }
+
+/** Linear gradient across the canvas. u_dir is the direction in image space (y down); 90° runs top to bottom. */
+const GRADIENT_FRAG = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform vec4 u_from;
+uniform vec4 u_to;
+uniform vec2 u_dir;
+out vec4 outColor;
+void main() {
+  vec2 p = vec2(v_uv.x, 1.0 - v_uv.y) - 0.5;
+  float t = clamp(0.5 + dot(p, u_dir) / (abs(u_dir.x) + abs(u_dir.y)), 0.0, 1.0);
+  outColor = mix(u_from, u_to, t);
+}`;
 
 /** Effect buffers are capped at this multiple of the canvas size (a 10× zoom doesn't need a 10× buffer). */
 const MAX_BUFFER_SCALE = 1.5;
@@ -64,6 +103,12 @@ export class FrameComposer {
     let tex = l.texture;
     let crop: UvRect = l.crop;
     let buffer: RenderTarget | null = null;
+    let layoutBuffer: RenderTarget | null = null;
+    if (l.layout) {
+      layoutBuffer = this.drawLayout(l.texture, l.layout);
+      tex = layoutBuffer.layer;
+      crop = FULL_UV;
+    }
 
     const effects = l.effects.flatMap((e) => {
       const impl = gpuEffect(e.type);
@@ -116,6 +161,63 @@ export class FrameComposer {
       opacity: l.opacity,
     });
     if (buffer) c.release(buffer);
+    if (layoutBuffer) c.release(layoutBuffer);
+  }
+
+  /** Renders a speaker layout (background, windows, dividers) into a canvas-sized buffer. */
+  private drawLayout(source: LayerTexture, layout: PreparedLayout): RenderTarget {
+    const c = this.c;
+    const W = c.canvas.width;
+    const H = c.canvas.height;
+    const k = W / 1080;
+    const buf = c.acquire(W, H);
+    c.setTarget(buf);
+    c.clear();
+    const bg = layout.background;
+    const full = { x: 0, y: 0, width: W, height: H };
+    if (bg.type === 'color') c.fillRect(full, bg.color);
+    else if (bg.type === 'gradient') {
+      c.pass(
+        c.passProgram('layout-gradient', GRADIENT_FRAG),
+        [],
+        buf,
+        (u, gl) => {
+          const a = (bg.angle * Math.PI) / 180;
+          gl.uniform4f(u('u_from')!, bg.from[0], bg.from[1], bg.from[2], 1);
+          gl.uniform4f(u('u_to')!, bg.to[0], bg.to[1], bg.to[2], 1);
+          gl.uniform2f(u('u_dir')!, Math.cos(a), Math.sin(a));
+        },
+        false,
+      );
+    } else if (bg.type === 'blur' && source.width > 0) {
+      // The whole source, enlarged to cover the canvas and blurred.
+      const cover = coverUv({ width: W, height: H }, source);
+      c.drawBlurred(source, full, cover, 3, 1);
+      if (bg.dim > 0) c.fillRect(full, [0, 0, 0, bg.dim]);
+    }
+    for (const r of layout.regions) {
+      if (r.dst.width <= 0 || r.dst.height <= 0) continue;
+      if (r.shadow) {
+        // Soft shadow: stacked, growing, faint copies of the window's shape, shifted down a little.
+        for (let i = 1; i <= 8; i++) {
+          const s = i * 3 * k;
+          c.fillRect(
+            { x: r.dst.x - s, y: r.dst.y - s + 8 * k, width: r.dst.width + 2 * s, height: r.dst.height + 2 * s },
+            [0, 0, 0, 0.045],
+            r.radius * k + s,
+          );
+        }
+      }
+      c.draw(source, {
+        dst: r.dst,
+        crop: r.crop,
+        cornerRadius: r.radius * k,
+        borderWidth: r.border ? r.border.width * k : 0,
+        borderColor: r.border?.color,
+      });
+    }
+    for (const d of layout.dividers) c.fillRect(d.rect, d.color);
+    return buf;
   }
 
   private drawTransition(a: PreparedLayer, b: PreparedLayer, t: NonNullable<PreparedTrack['transition']>): void {

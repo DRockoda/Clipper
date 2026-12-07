@@ -17,6 +17,8 @@ const MIGRATIONS: Record<number, Migration> = {
   // v2 adds keyframes, effects, transitions, text styling and audio processing. Every new field
   // has a schema default, so a v1 file only needs its version bumped.
   1: (v1) => ({ ...v1, schemaVersion: 2 }),
+  // v3 adds speaker layouts on video clips (`layout`, null by default).
+  2: (v2) => ({ ...v2, schemaVersion: 3 }),
 };
 
 export class ProjectVersionError extends Error {

@@ -88,13 +88,16 @@ Built; decisions and measurements in [ADR 0005](adr/0005-v0.3-ship.md).
 ## Stage 2: Layouts, masks, templates, profiles (v0.4 → v0.6)
 
 ### v0.4 "Layouts": speaker modes (req #7)
-- **Layout clips:** 1 speaker, 2 speakers (stacked / side by side, split ratio, divider), picture-in-picture (corners, size, rounded, border, shadow), 3/4 grid, custom.
-- Draw **source rectangles** on the source frame; arrange **destination regions** on the canvas.
-- Background fill (blur / colour / gradient / image). Keyframeable regions.
-- **Layout switching** by splitting a layout clip and changing its mode.
-- Chroma key effect (for green-screen layouts).
+Built; decisions in [ADR 0006](adr/0006-v0.4-layouts.md).
+
+- [x] **Layout clips:** 1 speaker, 2 speakers (stacked / side by side, split ratio, divider), picture-in-picture (corners, size, rounded, border, shadow), 3/4 grid, custom.
+- [x] Draw **source rectangles** on the source frame; arrange **destination regions** on the canvas.
+- [x] Background fill (blur / colour / gradient; an image or video goes on a track below with background "None"). Keyframeable regions.
+- [x] **Layout switching** by splitting a layout clip and changing its mode.
+- [x] Chroma key effect (for green-screen layouts).
 
 **Exit:** a two-person podcast short that switches between 2-speaker and 1-speaker layouts at chosen moments.
+- [x] `npm run e2e` does it through the UI: stacks two speakers, drags a rectangle and the divider, splits, switches to one speaker, exports and checks the pixels.
 
 ### v0.5 "Masks" (req #6)
 - Pen (Bézier), rectangle, rounded rectangle, ellipse, polygon, lasso.

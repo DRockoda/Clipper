@@ -3,11 +3,12 @@
 A free Windows desktop app for turning long videos into vertical shorts and reels: layouts for one or two
 speakers, picture-in-picture, masks, text, effects, music, auto captions and fast GPU export.
 
-> **Status: Stage 1, v0.3 "Ship".** Import from files or YouTube, Twitch and Kick links, Source mode, a
+> **Status: Stage 2, v0.4 "Layouts".** Stack two speakers, show one, or put one in a corner (with a rectangle drawn
+> round each speaker, a background, and a chroma key). Import from files or YouTube, Twitch and Kick links, Source mode, a
 > multi-track timeline, styled and animated text, keyframes, effects, transitions, noise reduction and
 > loudness normalization work. Export covers MP4 (H.264/H.265), MOV, WebM (VP9/AV1), GIF and audio-only,
 > with platform presets, a target file size and a batch queue. Presets, looks and safe zones update
-> through content packs. Layouts and captions come next. See [docs/ROADMAP.md](docs/ROADMAP.md) and
+> through content packs. Masks and captions come next. See [docs/ROADMAP.md](docs/ROADMAP.md) and
 > [docs/SPEC.md](docs/SPEC.md).
 
 ## Getting started

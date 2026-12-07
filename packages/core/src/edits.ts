@@ -84,6 +84,7 @@ export function insertFreezeFrame(short: Short, itemId: string, time: Micros, du
     transform: { ...item.transform },
     crop: { ...item.crop },
     fit: item.fit,
+    layout: item.layout,
     effects: item.effects.map((e) => ({ ...e, id: createId('fx'), params: { ...e.params } })),
   });
   const tracks = [...next.tracks];

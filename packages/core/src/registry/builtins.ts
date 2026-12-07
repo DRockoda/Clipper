@@ -233,6 +233,21 @@ export const BUILTIN_EFFECTS: EffectDef[] = [
       n('speed', 'Speed', 0, 30, 10, { unit: 'Hz', step: 0.5 }),
     ],
   },
+  // ---- keying
+  {
+    type: 'chroma-key',
+    name: 'Chroma key',
+    category: 'key',
+    kind: 'pixel',
+    description: 'Makes one colour (a green screen) see-through.',
+    appliesTo: ['video'],
+    params: [
+      color('key', 'Key colour', '#00ff00'),
+      n('similarity', 'Similarity', 0, 1, 0.4, { step: 0.01, unit: 'percent' }),
+      n('smoothness', 'Edge softness', 0, 1, 0.1, { step: 0.01, unit: 'percent' }),
+      n('spill', 'Spill removal', 0, 1, 0.3, { step: 0.01, unit: 'percent' }),
+    ],
+  },
 ];
 
 export const BUILTIN_TRANSITIONS: TransitionDef[] = [

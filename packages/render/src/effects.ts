@@ -144,6 +144,23 @@ void main() {
   outColor = vec4(mix(src.rgb, u_color * src.a, v * u_amount), src.a);
 }`;
 
+/** Chroma key: distance between the pixel's and the key's chroma (Cb, Cr), so brightness barely matters. */
+const CHROMA_KEY = `${HEADER}
+uniform vec3 u_key;
+uniform float u_sim, u_smooth, u_spill;
+vec2 chroma(vec3 c) { return vec2(-0.169 * c.r - 0.331 * c.g + 0.5 * c.b, 0.5 * c.r - 0.419 * c.g - 0.081 * c.b); }
+void main() {
+  vec4 s = texture(u_tex0, v_uv);
+  vec3 rgb = unpremul(s);
+  float d = distance(chroma(rgb), chroma(u_key));
+  float lo = u_sim * 0.5;
+  float a = smoothstep(lo, lo + u_smooth * 0.5 + 0.0001, d);
+  // Spill: the key colour reflecting onto the subject near the edge; pull it back toward grey.
+  float near = 1.0 - smoothstep(lo, lo + 0.3, d);
+  rgb = mix(rgb, vec3(luma(rgb)), u_spill * near);
+  outColor = vec4(rgb * a * s.a, a * s.a);
+}`;
+
 const SHARPEN = `${HEADER}
 uniform float u_amount;
 void main() {
@@ -250,6 +267,16 @@ export function registerBuiltinGpuEffects(): void {
         gl.uniform1f(u('u_radius'), 0.35 + 0.75 * num(v, 'size'));
         gl.uniform1f(u('u_soft'), 0.05 + 0.9 * num(v, 'softness'));
         gl.uniform3f(u('u_color'), ...hexToRgb(str(v, 'color')));
+      }),
+  });
+  registerGpuEffect('chroma-key', {
+    isNoop: (v) => num(v, 'similarity') <= 0 && num(v, 'smoothness') <= 0,
+    apply: (c, src, v) =>
+      filter(c, 'chroma-key', CHROMA_KEY, src, (u, gl) => {
+        gl.uniform3f(u('u_key'), ...hexToRgb(str(v, 'key')));
+        gl.uniform1f(u('u_sim'), num(v, 'similarity'));
+        gl.uniform1f(u('u_smooth'), num(v, 'smoothness'));
+        gl.uniform1f(u('u_spill'), num(v, 'spill'));
       }),
   });
   registerGpuEffect('sharpen', {

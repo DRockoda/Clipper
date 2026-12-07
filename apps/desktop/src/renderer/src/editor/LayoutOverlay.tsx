@@ -1,0 +1,430 @@
+import {
+  DEFAULT_CROP,
+  DEFAULT_TRANSFORM,
+  dstPixels,
+  findItem,
+  layerGeometry,
+  MIN_RECT,
+  regionPath,
+  resolveLayout,
+  setLayoutParams,
+  setPropertyValue,
+  updateItem,
+  makeCustom,
+  type Micros,
+  type ResolvedRegion,
+  type Short,
+  type UvRect,
+  type VideoItem,
+} from '@clipper/core';
+import { Button } from '@clipper/ui';
+import { Check } from 'lucide-react';
+import { useRef } from 'react';
+import { beginGesture, endGesture, previewShortGesture, useEditor } from '../state/editor';
+import { doneEditingSource, selectRegion, useLayoutEdit } from '../state/layout-edit';
+import { usePlayback } from '../state/playback';
+import { REGION_COLORS } from './inspector/LayoutSection';
+
+/** The selected video clip that has a layout, if any. */
+export function useLayoutItem(short: Short | null): VideoItem | null {
+  const selection = useEditor((s) => s.selection);
+  if (!short) return null;
+  for (const id of selection) {
+    const item = findItem(short, id)?.item;
+    if (item?.type === 'video' && item.layout) return item;
+  }
+  return null;
+}
+
+function useSource(item: VideoItem): { width: number; height: number } {
+  const media = useEditor((s) => s.doc?.project.media.find((m) => m.id === item.mediaId));
+  return { width: media?.width || 1920, height: media?.height || 1080 };
+}
+
+/** Item-local time of the playhead, clamped to the clip. */
+function useLocal(item: VideoItem): Micros {
+  const time = usePlayback((s) => s.time);
+  return Math.max(0, Math.min(item.duration, time - item.start));
+}
+
+type Corner = 'nw' | 'ne' | 'sw' | 'se';
+const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
+const CURSOR: Record<Corner, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' };
+
+function writeRect(item: VideoItem, regionId: string, kind: 'src' | 'dst', local: Micros, r: UvRect): VideoItem {
+  let next = item;
+  for (const key of ['x', 'y', 'width', 'height'] as const) next = setPropertyValue(next, regionPath(regionId, kind, key), local, r[key]);
+  return next;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Source frame: one rectangle per speaker
+// ---------------------------------------------------------------------------------------------
+
+type SourceDrag =
+  | { kind: 'move'; region: string; x0: number; y0: number; rect: UvRect; item: VideoItem; local: Micros }
+  | { kind: 'resize'; region: string; corner: Corner; anchor: { x: number; y: number }; ratio: number; item: VideoItem; local: Micros };
+
+/**
+ * While speakers are being picked out, the preview shows the clip's whole source frame and this
+ * draws a rectangle for each window: drag one over a speaker, drag a corner to resize it (the shape
+ * of its window is kept). Where a rectangle is animated the change is a keyframe at the playhead.
+ */
+export function SourceRects({ short, item, width, height }: { short: Short; item: VideoItem; width: number; height: number }) {
+  const source = useSource(item);
+  const local = useLocal(item);
+  const activeId = useLayoutEdit((s) => s.regionId);
+  const drag = useRef<SourceDrag | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const resolved = resolveLayout(item, local, short.canvas, source);
+  if (!resolved) return null;
+
+  const g = layerGeometry({ width, height }, source, { transform: { ...DEFAULT_TRANSFORM }, crop: { ...DEFAULT_CROP }, fit: 'fit' });
+  const left = g.cx - g.width / 2;
+  const top = g.cy - g.height / 2;
+  const toScreen = (r: UvRect): UvRect => ({
+    x: left + r.x * g.width,
+    y: top + r.y * g.height,
+    width: r.width * g.width,
+    height: r.height * g.height,
+  });
+  const pointer = (e: { clientX: number; clientY: number }): { x: number; y: number } => {
+    const b = rootRef.current!.getBoundingClientRect();
+    // Normalized position on the source frame.
+    return { x: (e.clientX - b.left - left) / g.width, y: (e.clientY - b.top - top) / g.height };
+  };
+  const active = resolved.regions.find((r) => r.id === activeId) ?? resolved.regions[0]!;
+
+  const apply = (d: SourceDrag, r: UvRect): void => {
+    previewShortGesture((s) => updateItem<VideoItem>(s, item.id, () => writeRect(d.item, d.region, 'src', d.local, r)));
+  };
+
+  const startMove = (e: React.PointerEvent, r: ResolvedRegion): void => {
+    if (e.button !== 0) return;
+    selectRegion(r.id);
+    const p = pointer(e);
+    beginGesture();
+    drag.current = { kind: 'move', region: r.id, x0: p.x, y0: p.y, rect: r.src, item, local };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    e.stopPropagation();
+    e.preventDefault();
+  };
+
+  const startResize = (e: React.PointerEvent, r: ResolvedRegion, corner: Corner): void => {
+    if (e.button !== 0) return;
+    const dst = dstPixels(r.dst, short.canvas);
+    const ratio = dst.width / dst.height / (source.width / source.height);
+    // The opposite corner stays where it is.
+    const anchor = {
+      x: corner.endsWith('w') ? r.src.x + r.src.width : r.src.x,
+      y: corner.startsWith('n') ? r.src.y + r.src.height : r.src.y,
+    };
+    beginGesture();
+    drag.current = { kind: 'resize', region: r.id, corner, anchor, ratio, item, local };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    e.stopPropagation();
+    e.preventDefault();
+  };
+
+  const onMove = (e: React.PointerEvent): void => {
+    const d = drag.current;
+    if (!d) return;
+    const p = pointer(e);
+    if (d.kind === 'move') {
+      const x = Math.min(1 - d.rect.width, Math.max(0, d.rect.x + p.x - d.x0));
+      const y = Math.min(1 - d.rect.height, Math.max(0, d.rect.y + p.y - d.y0));
+      apply(d, { ...d.rect, x, y });
+      return;
+    }
+    const sx = d.corner.endsWith('e') ? 1 : -1;
+    const sy = d.corner.startsWith('s') ? 1 : -1;
+    const maxW = sx > 0 ? 1 - d.anchor.x : d.anchor.x;
+    const maxH = sy > 0 ? 1 - d.anchor.y : d.anchor.y;
+    let w = Math.min(maxW, Math.max(MIN_RECT, sx * (p.x - d.anchor.x)));
+    let h = w / d.ratio;
+    if (h > maxH) {
+      h = maxH;
+      w = h * d.ratio;
+    }
+    apply(d, { x: sx > 0 ? d.anchor.x : d.anchor.x - w, y: sy > 0 ? d.anchor.y : d.anchor.y - h, width: w, height: h });
+  };
+
+  const onUp = (): void => {
+    if (!drag.current) return;
+    drag.current = null;
+    endGesture('Draw speaker');
+  };
+
+  return (
+    <div
+      ref={rootRef}
+      className="absolute inset-0 overflow-hidden"
+      data-source-rects
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+    >
+      <div className="pointer-events-none absolute inset-0 bg-black/45" />
+      <div
+        className="pointer-events-none absolute"
+        style={{ left, top, width: g.width, height: g.height, boxShadow: '0 0 0 1px rgb(255 255 255 / 0.25)' }}
+      />
+      {resolved.regions.map((r, i) => {
+        const s = toScreen(r.src);
+        const color = REGION_COLORS[i % REGION_COLORS.length]!;
+        const isActive = r.id === active.id;
+        return (
+          <div key={r.id}>
+            <div
+              data-src-rect={r.id}
+              className="absolute cursor-move"
+              style={{
+                left: s.x,
+                top: s.y,
+                width: s.width,
+                height: s.height,
+                border: `${isActive ? 2.5 : 1.5}px solid ${color}`,
+                background: `${color}${isActive ? '2e' : '1a'}`,
+                boxShadow: isActive ? '0 0 0 1px rgb(0 0 0 / 0.5)' : undefined,
+              }}
+              onPointerDown={(e) => startMove(e, r)}
+            >
+              <span
+                className="pointer-events-none absolute top-0 left-0 truncate rounded-br px-1 text-[10px] leading-4 font-medium text-white"
+                style={{ background: color }}
+              >
+                {item.layout?.regions[i]?.name || `Window ${i + 1}`}
+              </span>
+            </div>
+            {isActive &&
+              CORNERS.map((c) => (
+                <div
+                  key={c}
+                  data-src-handle={c}
+                  className="absolute size-2.5 -translate-1/2 rounded-sm border-2 bg-white"
+                  style={{
+                    borderColor: color,
+                    left: c.endsWith('w') ? s.x : s.x + s.width,
+                    top: c.startsWith('n') ? s.y : s.y + s.height,
+                    cursor: CURSOR[c],
+                  }}
+                  onPointerDown={(e) => startResize(e, r, c)}
+                />
+              ))}
+          </div>
+        );
+      })}
+      <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center">
+        <div className="pointer-events-auto flex items-center gap-2 rounded-md bg-black/70 py-1 pr-1 pl-2.5 text-[11px] text-white">
+          Drag a rectangle over each speaker
+          <Button size="sm" variant="primary" icon={<Check size={13} />} onClick={doneEditingSource}>
+            Done
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Canvas: the windows
+// ---------------------------------------------------------------------------------------------
+
+type WindowDrag =
+  | { kind: 'move'; region: string; x0: number; y0: number; rect: UvRect; item: VideoItem; local: Micros }
+  | { kind: 'resize'; region: string; corner: Corner; anchor: { x: number; y: number }; item: VideoItem; local: Micros }
+  | { kind: 'divider'; item: VideoItem };
+
+/** Screen pixels within which a window snaps to the frame's centre and edges. */
+const SNAP = 6;
+
+/**
+ * The windows of the selected layout clip on the canvas: drag a window to move it, a corner to
+ * resize it, the line between two stacked or side-by-side windows to change the split. Moving or
+ * resizing by hand turns a preset into a custom layout (a picture-in-picture window instead snaps
+ * to the nearest corner and keeps its preset).
+ */
+export function LayoutWindows({ short, item, width, height }: { short: Short; item: VideoItem; width: number; height: number }) {
+  const source = useSource(item);
+  const local = useLocal(item);
+  const activeId = useLayoutEdit((s) => s.regionId);
+  const drag = useRef<WindowDrag | null>(null);
+  const live = useRef<UvRect | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const resolved = resolveLayout(item, local, short.canvas, source);
+  const layout = item.layout;
+  if (!resolved || !layout) return null;
+  const active = resolved.regions.find((r) => r.id === activeId) ?? resolved.regions[0]!;
+  const pip = layout.mode === 'pip';
+
+  const toScreen = (r: UvRect): UvRect => ({ x: r.x * width, y: r.y * height, width: r.width * width, height: r.height * height });
+  const pointer = (e: { clientX: number; clientY: number }): { x: number; y: number } => {
+    const b = rootRef.current!.getBoundingClientRect();
+    return { x: (e.clientX - b.left) / width, y: (e.clientY - b.top) / height };
+  };
+  const snap = (v: number, targets: number[], size: number): number => {
+    for (const t of targets) if (Math.abs(t - v) * size <= SNAP) return t;
+    return v;
+  };
+
+  const apply = (d: Exclude<WindowDrag, { kind: 'divider' }>, r: UvRect): void => {
+    live.current = r;
+    // A picture-in-picture window moves freely while dragged and settles into a corner on release.
+    previewShortGesture((s) =>
+      updateItem<VideoItem>(s, item.id, () => writeRect(pip ? d.item : makeCustom(d.item), d.region, 'dst', d.local, r)),
+    );
+  };
+
+  const start = (e: React.PointerEvent, d: WindowDrag): void => {
+    if (e.button !== 0) return;
+    beginGesture();
+    drag.current = d;
+    live.current = null;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    e.stopPropagation();
+    e.preventDefault();
+  };
+
+  const onMove = (e: React.PointerEvent): void => {
+    const d = drag.current;
+    if (!d) return;
+    const p = pointer(e);
+    if (d.kind === 'move') {
+      let x = d.rect.x + p.x - d.x0;
+      let y = d.rect.y + p.y - d.y0;
+      if (!e.altKey) {
+        const w = d.rect.width;
+        const h = d.rect.height;
+        x = snap(snap(snap(x, [0], width), [1 - w], width), [0.5 - w / 2], width);
+        y = snap(snap(snap(y, [0], height), [1 - h], height), [0.5 - h / 2], height);
+      }
+      apply(d, { ...d.rect, x, y });
+    } else if (d.kind === 'resize') {
+      const sx = d.corner.endsWith('e') ? 1 : -1;
+      const sy = d.corner.startsWith('s') ? 1 : -1;
+      const w = Math.max(MIN_RECT, sx * (p.x - d.anchor.x));
+      const h = Math.max(MIN_RECT, sy * (p.y - d.anchor.y));
+      apply(d, { x: sx > 0 ? d.anchor.x : d.anchor.x - w, y: sy > 0 ? d.anchor.y : d.anchor.y - h, width: w, height: h });
+    } else {
+      const along = layout.mode === 'stack' ? p.y * short.canvas.height : p.x * short.canvas.width;
+      const total = layout.mode === 'stack' ? short.canvas.height : short.canvas.width;
+      const gap = layout.params.gap * (short.canvas.width / 1080);
+      const split = Math.min(0.8, Math.max(0.2, (along - gap / 2) / Math.max(1, total - gap)));
+      previewShortGesture((s) => updateItem<VideoItem>(s, item.id, () => setLayoutParams(d.item, { split }, short.canvas, source)));
+    }
+  };
+
+  const onUp = (): void => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d) return;
+    if (d.kind !== 'divider' && pip && live.current) {
+      // Settle the window into its nearest corner, at the size it was given.
+      const r = live.current;
+      const cx = r.x + r.width / 2;
+      const cy = r.y + r.height / 2;
+      const pipCorner = `${cy < 0.5 ? 'top' : 'bottom'}-${cx < 0.5 ? 'left' : 'right'}` as const;
+      const pipSize = Math.min(0.9, Math.max(0.1, r.width));
+      previewShortGesture((s) =>
+        updateItem<VideoItem>(s, item.id, () => setLayoutParams(d.item, { pipCorner, pipSize }, short.canvas, source)),
+      );
+    }
+    live.current = null;
+    endGesture(d.kind === 'divider' ? 'Split' : d.kind === 'move' ? 'Move window' : 'Resize window');
+  };
+
+  // The line between the first two windows.
+  const [a, b] = resolved.regions;
+  const divider =
+    (layout.mode === 'stack' || layout.mode === 'side') && a && b
+      ? layout.mode === 'stack'
+        ? { x: 0, y: ((a.dst.y + a.dst.height + b.dst.y) / 2) * height, w: width, h: 0 }
+        : { x: ((a.dst.x + a.dst.width + b.dst.x) / 2) * width, y: 0, w: 0, h: height }
+      : null;
+
+  return (
+    <div
+      ref={rootRef}
+      className="pointer-events-none absolute inset-0 overflow-hidden"
+      data-layout-windows
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+    >
+      {resolved.regions.map((r, i) => {
+        const s = toScreen(r.dst);
+        const color = REGION_COLORS[i % REGION_COLORS.length]!;
+        const isActive = r.id === active.id;
+        return (
+          <div key={r.id}>
+            <div
+              data-window={r.id}
+              className="pointer-events-auto absolute cursor-move"
+              style={{
+                left: s.x,
+                top: s.y,
+                width: s.width,
+                height: s.height,
+                outline: `${isActive ? 2 : 1}px solid ${color}`,
+                outlineOffset: -1,
+                borderRadius: r.radius * (width / 1080),
+              }}
+              onPointerDown={(e) => {
+                selectRegion(r.id);
+                const p = pointer(e);
+                start(e, { kind: 'move', region: r.id, x0: p.x, y0: p.y, rect: r.dst, item, local });
+              }}
+            >
+              <span
+                className="pointer-events-none absolute top-0 left-0 rounded-br px-1 text-[10px] leading-4 font-medium text-white"
+                style={{ background: color }}
+              >
+                {layout.regions[i]?.name || `Window ${i + 1}`}
+              </span>
+            </div>
+            {isActive &&
+              CORNERS.map((c) => (
+                <div
+                  key={c}
+                  data-window-handle={c}
+                  className="pointer-events-auto absolute size-2.5 -translate-1/2 rounded-sm border-2 bg-white"
+                  style={{
+                    borderColor: color,
+                    left: c.endsWith('w') ? s.x : s.x + s.width,
+                    top: c.startsWith('n') ? s.y : s.y + s.height,
+                    cursor: CURSOR[c],
+                  }}
+                  onPointerDown={(e) =>
+                    start(e, {
+                      kind: 'resize',
+                      region: r.id,
+                      corner: c,
+                      anchor: {
+                        x: c.endsWith('w') ? r.dst.x + r.dst.width : r.dst.x,
+                        y: c.startsWith('n') ? r.dst.y + r.dst.height : r.dst.y,
+                      },
+                      item,
+                      local,
+                    })
+                  }
+                />
+              ))}
+          </div>
+        );
+      })}
+      {divider && (
+        <div
+          data-layout-divider
+          title="Drag to change the split"
+          className="pointer-events-auto absolute rounded-full bg-white shadow ring-1 ring-black/40"
+          style={
+            layout.mode === 'stack'
+              ? { left: width / 2 - 18, top: divider.y - 3, width: 36, height: 6, cursor: 'row-resize' }
+              : { left: divider.x - 3, top: height / 2 - 18, width: 6, height: 36, cursor: 'col-resize' }
+          }
+          onPointerDown={(e) => start(e, { kind: 'divider', item })}
+        />
+      )}
+    </div>
+  );
+}

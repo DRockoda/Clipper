@@ -44,7 +44,7 @@ const MAX_DURATION_ERROR = 0.1; // seconds
 const MAX_PREVIEW_LATE_SHARE = 0.05; // frames shown later than one frame behind the audio clock
 const MAX_CUT_GAP_MS = 4; // the 3 ms edge fades meet at a cut: a brief dip, never a dropout
 
-const media = ['bench_a.mp4', 'rotated_phone.mp4', 'tone.mp3'].map((f) => join(fixtures, f));
+const media = ['bench_a.mp4', 'rotated_phone.mp4', 'tone.mp3', 'podcast_two_speakers.mp4'].map((f) => join(fixtures, f));
 const sync = join(fixtures, 'podcast_1h_sync.mp4');
 const missing = goldenOnly || linkOnly ? [] : [...media, ...(skipSync ? [] : [sync])].filter((f) => !existsSync(f));
 if (missing.length) {
@@ -362,6 +362,33 @@ if (content) {
       `content: ${content.requests.length} request(s) to the test server, User-Agent "${content.requests[0]?.ua}"`,
     );
   } else check(false, 'content: not run');
+}
+
+if (!goldenOnly && !linkOnly) {
+  const l = report.layout;
+  if (l) {
+    // Red = left speaker, blue = right speaker of the fixture. Is a colour mostly that channel?
+    const red = (p) => !!p && p[0] > 150 && p[2] < 110;
+    const blue = (p) => !!p && p[2] > 150 && p[0] < 110;
+    check(
+      l.mode === 'stack' && l.regions === 2 && l.editingSource && l.sourceRects === 2,
+      `layout: 2 stacked picked in the Inspector (${l.mode}, ${l.regions} windows); the preview switched to the source frame with ${l.sourceRects} rectangles`,
+    );
+    check(l.srcDragMoved && l.doneClosedSource, 'layout: dragging a speaker rectangle moved it; Done returned to the canvas');
+    check(l.windows === 2 && l.splitMoved, `layout: ${l.windows} windows on the canvas; dragging the divider changed the split`);
+    check(
+      l.parts === 2 && l.selectedSecond && l.modes?.join(',') === 'stack,single',
+      `layout: split at 5 s into ${l.parts} parts, modes ${l.modes?.join(' then ')}`,
+    );
+    check(
+      red(l.pixelsBefore?.top) && blue(l.pixelsBefore?.bottom),
+      `layout: export at 2 s has the red speaker over the blue one (top ${l.pixelsBefore?.top}, bottom ${l.pixelsBefore?.bottom})`,
+    );
+    check(
+      blue(l.pixelsAfter?.top) && blue(l.pixelsAfter?.bottom),
+      `layout: export at 7.5 s shows the blue speaker alone (top ${l.pixelsAfter?.top}, bottom ${l.pixelsAfter?.bottom})`,
+    );
+  } else check(false, 'layout: not run');
 }
 
 if (!goldenOnly) {
