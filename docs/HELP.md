@@ -30,9 +30,12 @@ A free Windows editor for turning long videos into vertical shorts and reels. Th
 **What the screen is made of**
 
 - **Top bar:** project name, the **profile** switcher, **Export**, theme (dark/light), the shortcut sheet and Settings.
-- **Left panel** with tabs: **Media**, **Shorts**, **Templates**, **Text**, **Effects**, **Transitions** and **Inspector**.
+- **Library** down the left: a column of icons for **Media**, **Shorts**, **Templates**, **Text**, **Effects**, **Transitions** and **Music**. Click one to open it beside the icons.
 - **Preview** in the middle, with the **Source** and **Timeline** switch above it.
-- **Timeline** at the bottom: video tracks on top, audio tracks below.
+- **Inspector** down the right, always there: it shows the settings of whatever is selected, or of the short when nothing is.
+- **Timeline** under the library and the preview: video tracks on top, audio tracks below.
+
+Drag the thin lines between the library, the preview, the Inspector and the timeline to resize them. The app remembers the sizes.
 
 **Two modes.**
 
@@ -234,7 +237,7 @@ To add **music** from your own files, import an audio file and drag it to an aud
 
 ### Music and sound effects (the Music tab)
 
-The **Music** tab in the right-hand panel searches a free library (Openverse) for tracks you can use in your shorts. It needs an internet connection but no account.
+The **Music** tab in the library on the left searches a free library (Openverse) for tracks you can use in your shorts. It needs an internet connection but no account.
 
 1. Choose **Music** or **Sound effects**, type what you want ("upbeat piano", "whoosh") and wait a moment, or press a **mood** (Upbeat, Chill, Lo-fi, Cinematic, Dramatic, Funny…) or an effect set (Whoosh, Pop, Ding, Riser, Boom…) to search for it.
 2. **Licence** starts at *Safe to monetize*: only tracks you may use in a video that earns money and may cut and mix (CC0, public domain, CC BY, CC BY-SA). *Commercial use* also shows CC BY-ND (no cutting or mixing). *Any licence* adds non-commercial tracks, marked in orange, with a warning: do not use those in videos that earn money. **Length** filters by Under 30 s, 30 s to 2 min or Over 2 min.

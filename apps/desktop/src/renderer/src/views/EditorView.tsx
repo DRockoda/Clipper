@@ -7,6 +7,7 @@ import { ExportDialog } from '../editor/ExportDialog';
 import { ExportQueue } from '../editor/ExportQueue';
 import { LinkImportDialog } from '../editor/LinkImportDialog';
 import { PreviewPanel } from '../editor/PreviewPanel';
+import { Inspector } from '../editor/Inspector';
 import { SidePanel } from '../editor/SidePanel';
 import { handleShortcut, registerExportShortcut } from '../editor/shortcuts';
 import { TemplateDialogs } from '../editor/templates/TemplateDialogs';
@@ -16,12 +17,23 @@ import { useApp } from '../store';
 import { WelcomeView } from './WelcomeView';
 
 const TIMELINE_KEY = 'clipper.timelineHeight';
+const LEFT_KEY = 'clipper.libraryWidth';
+const RIGHT_KEY = 'clipper.inspectorWidth';
 const MIN_TIMELINE = 160;
 const MIN_TOP = 260;
-/** The right-hand tabbed panel (media, shorts, text, effects, transitions, inspector). */
-const SIDE_WIDTH = 400;
+/** The library on the left (its icon rail included) and the Inspector on the right. */
+const LEFT = { min: 300, def: 372, max: 600 };
+const RIGHT = { min: 260, def: 320, max: 520 };
+/** The preview in the middle never gets narrower than this. */
+const MIN_PREVIEW = 340;
 
-/** The editor: welcome screen without a project, else the preview over the timeline on the left and one tabbed panel on the right. */
+const clamp = (v: number, min: number, max: number): number => Math.round(Math.min(max, Math.max(min, v)));
+const saved = (key: string, fallback: number): number => Number(localStorage.getItem(key)) || fallback;
+
+/**
+ * The editor: welcome screen without a project, else the library on the left, the preview in the middle and the
+ * Inspector on the right (full height), with the timeline under the library and the preview.
+ */
 export function EditorView() {
   const hasDoc = useEditor((s) => s.doc !== null);
   const dialog = useApp((s) => s.dialog);
@@ -64,52 +76,107 @@ export function EditorView() {
 
 function Workspace() {
   const container = useRef<HTMLDivElement>(null);
-  const [timelineHeight, setTimelineHeight] = useState(() => Number(localStorage.getItem(TIMELINE_KEY)) || 340);
+  const [timelineHeight, setTimelineHeight] = useState(() => saved(TIMELINE_KEY, 340));
+  const [leftWidth, setLeftWidth] = useState(() => saved(LEFT_KEY, LEFT.def));
+  const [rightWidth, setRightWidth] = useState(() => saved(RIGHT_KEY, RIGHT.def));
+  const [boxWidth, setBoxWidth] = useState(() => window.innerWidth);
 
-  const startResize = (e: ReactPointerEvent<HTMLDivElement>): void => {
-    const box = container.current?.getBoundingClientRect();
-    if (!box) return;
-    e.preventDefault();
-    const handle = e.currentTarget;
-    handle.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent): void => {
-      const height = Math.round(Math.min(box.height - MIN_TOP, Math.max(MIN_TIMELINE, box.bottom - ev.clientY)));
-      setTimelineHeight(height);
-      localStorage.setItem(TIMELINE_KEY, String(height));
-    };
-    const up = (): void => {
-      handle.removeEventListener('pointermove', move);
-      handle.removeEventListener('pointerup', up);
-      handle.removeEventListener('pointercancel', up);
-    };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', up);
-    handle.addEventListener('pointercancel', up);
-  };
+  useEffect(() => {
+    const el = container.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setBoxWidth(el.clientWidth));
+    observer.observe(el);
+    setBoxWidth(el.clientWidth);
+    return () => observer.disconnect();
+  }, []);
 
+  // A narrow window gives the columns up before the preview in the middle.
+  const room = Math.max(0, boxWidth - MIN_PREVIEW);
+  const left = clamp(leftWidth, LEFT.min, Math.max(LEFT.min, Math.min(LEFT.max, room - RIGHT.min)));
+  const right = clamp(rightWidth, RIGHT.min, Math.max(RIGHT.min, Math.min(RIGHT.max, room - left)));
+
+  /** Starts dragging a separator; `apply` turns the pointer position into the new size and keeps it. */
+  const startDrag =
+    (apply: (ev: PointerEvent, box: DOMRect) => void) =>
+    (e: ReactPointerEvent<HTMLDivElement>): void => {
+      const box = container.current?.getBoundingClientRect();
+      if (!box) return;
+      e.preventDefault();
+      const handle = e.currentTarget;
+      handle.setPointerCapture(e.pointerId);
+      const move = (ev: PointerEvent): void => apply(ev, box);
+      const up = (): void => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        handle.removeEventListener('pointercancel', up);
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+      handle.addEventListener('pointercancel', up);
+    };
+
+  const dragTimeline = startDrag((ev, box) => {
+    const height = clamp(box.bottom - ev.clientY, MIN_TIMELINE, box.height - MIN_TOP);
+    setTimelineHeight(height);
+    localStorage.setItem(TIMELINE_KEY, String(height));
+  });
+  const dragLeft = startDrag((ev, box) => {
+    const width = clamp(ev.clientX - box.left, LEFT.min, Math.min(LEFT.max, box.width - right - MIN_PREVIEW));
+    setLeftWidth(width);
+    localStorage.setItem(LEFT_KEY, String(width));
+  });
+  const dragRight = startDrag((ev, box) => {
+    const width = clamp(box.right - ev.clientX, RIGHT.min, Math.min(RIGHT.max, box.width - left - MIN_PREVIEW));
+    setRightWidth(width);
+    localStorage.setItem(RIGHT_KEY, String(width));
+  });
+
+  const grip = 'absolute z-10 hover:bg-accent/40';
   return (
     <div ref={container} className="relative h-full">
       <div
         className="grid h-full gap-px bg-border"
-        style={{ gridTemplateColumns: `minmax(0,1fr) ${SIDE_WIDTH}px`, gridTemplateRows: `minmax(0,1fr) ${timelineHeight}px` }}
+        style={{
+          gridTemplateColumns: `${left}px minmax(0,1fr) ${right}px`,
+          gridTemplateRows: `minmax(0,1fr) ${timelineHeight}px`,
+        }}
       >
         <div className="col-start-1 row-start-1 grid min-h-0 min-w-0">
+          <SidePanel />
+        </div>
+        <div className="col-start-2 row-start-1 grid min-h-0 min-w-0">
           <PreviewPanel />
         </div>
-        <div className="col-start-1 row-start-2 grid min-h-0 min-w-0">
+        <div className="col-span-2 col-start-1 row-start-2 grid min-h-0 min-w-0">
           <Timeline />
         </div>
-        <div className="col-start-2 row-span-2 row-start-1 grid min-h-0 min-w-0">
-          <SidePanel />
+        <div className="col-start-3 row-span-2 row-start-1 grid min-h-0 min-w-0">
+          <Inspector />
         </div>
       </div>
       <div
         role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize library"
+        onPointerDown={dragLeft}
+        className={`${grip} top-0 w-1.5 cursor-col-resize`}
+        style={{ left: left - 3, bottom: timelineHeight }}
+      />
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize inspector"
+        onPointerDown={dragRight}
+        className={`${grip} top-0 bottom-0 w-1.5 cursor-col-resize`}
+        style={{ right: right - 3 }}
+      />
+      <div
+        role="separator"
         aria-orientation="horizontal"
         aria-label="Resize timeline"
-        onPointerDown={startResize}
-        className="absolute left-0 z-10 h-1.5 cursor-row-resize hover:bg-accent/40"
-        style={{ bottom: timelineHeight - 3, right: SIDE_WIDTH }}
+        onPointerDown={dragTimeline}
+        className={`${grip} left-0 h-1.5 cursor-row-resize`}
+        style={{ bottom: timelineHeight - 3, right }}
       />
     </div>
   );

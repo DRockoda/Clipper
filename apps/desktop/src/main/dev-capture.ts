@@ -632,7 +632,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await waitFor('template cards', `document.querySelectorAll('[aria-label^="Use template"]').length >= 20`, 15_000);
     await waitFor(
       'template thumbnails',
-      `(() => { const imgs = [...document.querySelectorAll('[aria-label^="Use template"] img')]; return imgs.length >= 20 && imgs.every((i) => i.complete && i.naturalWidth > 0); })()`,
+      `(() => { const cards = document.querySelectorAll('[aria-label^="Use template"]'); const imgs = [...document.querySelectorAll('[aria-label^="Use template"] img')]; return imgs.length >= 20 && imgs.length === cards.length && imgs.every((i) => i.complete && i.naturalWidth > 0); })()`,
       120_000,
     );
     await sleep(500);
