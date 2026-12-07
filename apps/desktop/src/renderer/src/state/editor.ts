@@ -861,6 +861,70 @@ export async function importFiles(paths?: string[]): Promise<void> {
   await startIngest(picked.map((path) => ({ type: 'new', key: '', path })));
 }
 
+const normPath = (p: string): string => p.replaceAll('\\', '/').toLowerCase();
+const samePath = (a: string, b: string): boolean => normPath(a) === normPath(b);
+
+/** Files that turned out to be copies of media already in a project (same fingerprint): path → that media's id. */
+const pathAliases = new Map<string, string>();
+
+/** The project's asset for a file on disk, if it was imported. */
+export function assetForPath(path: string, s: EditorState = get()): MediaAsset | null {
+  const media = s.doc?.project.media ?? [];
+  const alias = pathAliases.get(normPath(path));
+  return (
+    media.find((m) => {
+      const file = mediaFilePath(m.origin);
+      return !!file && samePath(file, path);
+    }) ??
+    media.find((m) => m.id === alias) ??
+    null
+  );
+}
+
+/**
+ * Imports files and resolves once they are in the project (or failed). Files already imported are
+ * reused. Used for a profile's logo, intro, outro and music, which must be project media before
+ * they can go on the timeline.
+ */
+export async function importPaths(paths: string[]): Promise<MediaAsset[]> {
+  if (!get().doc) return [];
+  const missing = paths.filter((p) => !assetForPath(p));
+  if (missing.length) {
+    await startIngest(missing.map((path) => ({ type: 'new', key: '', path })));
+    await new Promise<void>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let unsub: () => void = () => undefined;
+      const finish = (): void => {
+        if (timer) clearTimeout(timer);
+        unsub();
+        resolve();
+      };
+      const check = (): void => {
+        if (missing.every((p) => assetForPath(p))) return finish();
+        // Nothing left importing but a file is still missing: it failed. Give a last update a moment to land.
+        if (!get().pending.length) setTimeout(() => finish(), 150);
+      };
+      unsub = useEditor.subscribe(check);
+      timer = setTimeout(finish, 180_000);
+      check();
+    });
+  }
+  return paths.flatMap((p) => {
+    const a = assetForPath(p);
+    return a ? [a] : [];
+  });
+}
+
+/** Adds a ready-made short (from a template) to the project and opens it. */
+export function addBuiltShort(short: Short, label: string): void {
+  commitProject(label, (p) => ({ ...p, shorts: [...p.shorts, short] }), {
+    activeShortId: short.id,
+    selection: [],
+    selectedMarkerId: null,
+    mode: 'timeline',
+  });
+}
+
 /** Finished link downloads already added to a project this session. */
 const importedDownloads = new Set<string>();
 
@@ -967,6 +1031,7 @@ function addImportedMedia(summary: IngestSummary, path: string, link?: LinkJob):
   }
   const existing = doc.project.media.find((m) => m.fingerprint === summary.fingerprint);
   if (existing) {
+    pathAliases.set(normPath(path), existing.id);
     updateRuntime(existing.id, readyRuntime(summary));
     if (!get().selectedMediaId) selectMedia(existing.id);
     return;

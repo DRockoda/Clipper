@@ -1,4 +1,5 @@
 import {
+  cardDef,
   CANVAS_PRESETS,
   DEFAULT_CROP,
   DEFAULT_TRANSFORM,
@@ -9,6 +10,7 @@ import {
   frameDurationMicros,
   insertFreezeFrame,
   listTransitions,
+  liveSlots,
   MAX_SPEED,
   maxTransitionDuration,
   MIN_SPEED,
@@ -35,10 +37,14 @@ import type { ReactNode } from 'react';
 import { FlipHorizontal2, FlipVertical2, RotateCcw, Snowflake, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { activeShort, commitShort, mediaAsset, select, updateShort, useEditor } from '../state/editor';
 import { seek, shortTime } from '../state/playback';
+import { applyProfile, useActiveProfile } from '../state/profiles';
+import { openReplaceMedia } from '../state/replace';
+import { openTemplateDialog, useAllTemplates } from '../state/templates';
 import { NumberField, SectionTitle, Segmented } from './common';
 import { SITE_NAME } from './LinkImportDialog';
 import { EffectsSection } from './inspector/EffectsSection';
 import { EaseControl, KeyedNumber, KeyedSlider, ParamField, useItemEdit, useLocalTime, useShortEdit } from './inspector/fields';
+import { CardSection } from './inspector/CardSection';
 import { LayoutSection } from './inspector/LayoutSection';
 import { TextSection } from './inspector/TextSection';
 
@@ -64,7 +70,7 @@ export function Inspector({ title = 'Inspector' }: { title?: ReactNode }) {
             count={new Set(refs.map((r) => r.item.linkGroupId ?? r.item.id)).size}
           />
         )}
-        {text && <TextSection key={`x-${text.id}`} item={text} />}
+        {text && (text.card ? <CardSection key={`x-${text.id}`} item={text} /> : <TextSection key={`x-${text.id}`} item={text} />)}
         {video && !text && <LayoutSection key={`l-${video.id}`} item={video} />}
         {visual && <TransformSection key={`t-${visual.id}`} item={visual} />}
         {video && !text && !video.layout && <CropSection key={`c-${video.id}`} item={video} />}
@@ -85,7 +91,7 @@ export function Inspector({ title = 'Inspector' }: { title?: ReactNode }) {
 
 function ClipHeader({ item, count }: { item: Item; count: number }) {
   const media = useEditor((s) => mediaAsset(item.type === 'text' ? null : item.mediaId, s));
-  const name = item.type === 'text' ? 'Text' : (media?.name ?? 'Clip');
+  const name = item.type === 'text' ? (item.card ? (cardDef(item.card.kind)?.name ?? 'Card') : 'Text') : (media?.name ?? 'Clip');
   return (
     <div>
       <div className="truncate text-[13px] font-medium" title={name}>
@@ -96,6 +102,11 @@ function ClipHeader({ item, count }: { item: Item; count: number }) {
         {item.type !== 'text' &&
           (item.type === 'video' && item.freeze ? ' · frozen frame' : ` · from ${(item.sourceIn / 1e6).toFixed(2)} s`)}
       </div>
+      {item.type !== 'text' && count === 1 && (
+        <Button size="sm" variant="secondary" className="mt-2" onClick={() => openReplaceMedia(item.id)}>
+          Replace media…
+        </Button>
+      )}
     </div>
   );
 }
@@ -586,6 +597,7 @@ function ShortSection({ short }: { short: Short }) {
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
         />
       </div>
+      <TemplateBlock short={short} />
       <div>
         <SectionTitle>Frame</SectionTitle>
         <div className="grid grid-cols-2 gap-1">
@@ -631,6 +643,49 @@ function ShortSection({ short }: { short: Short }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** Where a short came from: change the template's slots again, put the profile on it, or keep it as a template. */
+function TemplateBlock({ short }: { short: Short }) {
+  const templates = useAllTemplates();
+  const profile = useActiveProfile();
+  const template = templates.find((t) => t.id === short.templateRef?.id);
+  const live = template ? liveSlots(short, template) : [];
+  return (
+    <div>
+      <SectionTitle>Template</SectionTitle>
+      {short.templateRef && (
+        <p className="mb-2 text-xs text-muted">
+          {template ? (
+            <>
+              Made from <span className="font-medium text-text">{template.name}</span>.
+            </>
+          ) : (
+            'Made from a template that isn’t installed on this computer.'
+          )}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {template && live.length > 0 && (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => openTemplateDialog({ mode: 'edit', templateId: template.id, shortId: short.id })}
+          >
+            Change {template.name} slots…
+          </Button>
+        )}
+        {profile && (
+          <Button size="sm" variant="secondary" onClick={() => void applyProfile(profile, short.id)}>
+            Apply “{profile.name}”
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={() => openTemplateDialog({ mode: 'save', shortId: short.id })}>
+          Save as template…
+        </Button>
+      </div>
+    </div>
   );
 }
 

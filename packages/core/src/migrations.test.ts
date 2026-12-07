@@ -51,7 +51,7 @@ describe('migrateProject', () => {
       ],
     };
     const project = migrateProject(JSON.parse(JSON.stringify(v1)));
-    expect(project.schemaVersion).toBe(3);
+    expect(project.schemaVersion).toBe(4);
     const [video, audio] = project.shorts[0]!.tracks;
     expect(video!.transitions).toEqual([]);
     const clip = video!.items[0]!;
@@ -59,11 +59,39 @@ describe('migrateProject', () => {
     const sound = audio!.items[0]!;
     if (clip.type !== 'video' || text.type !== 'text' || sound.type !== 'audio') throw new Error('item types');
     expect(clip).toMatchObject({ speed: 1, freeze: false, layout: null, effects: [], keyframes: {} });
+    expect(clip.slotId).toBeUndefined();
+    expect(text.card).toBeNull();
     expect(text.style).toMatchObject({ font: 'Montserrat', weight: 800, size: 96, strokes: [], highlightWords: [] });
     expect(text.style.highlight.color).toBe('#ffd400');
     expect(text.animation).toEqual({ in: null, out: null, loop: null });
     expect(sound).toMatchObject({ volumeDb: 0, pan: 0, fadeIn: 0, fadeOut: 0, denoise: 'off', keyframes: {} });
     expect(sound.duck).toMatchObject({ enabled: false, amountDb: -12 });
+  });
+
+  it('upgrades a v3 project: slots, cards and template refs are optional', () => {
+    const v3 = {
+      ...createProject('Layouts', new Date('2026-12-05T10:00:00Z')),
+      schemaVersion: 3,
+      shorts: [
+        {
+          id: 's1',
+          name: 'Short 1',
+          canvas: { width: 1080, height: 1920, fps: { num: 30, den: 1 } },
+          tracks: [
+            { id: 'v1', kind: 'video', name: 'V1', items: [{ id: 't', type: 'text', start: 0, duration: 1_000_000, content: 'Hi' }] },
+          ],
+        },
+      ],
+    };
+    const project = migrateProject(JSON.parse(JSON.stringify(v3)));
+    expect(project.schemaVersion).toBe(4);
+    const short = project.shorts[0]!;
+    expect(short.templateRef).toBeUndefined();
+    expect(short.profileRef).toBeUndefined();
+    const item = short.tracks[0]!.items[0]!;
+    if (item.type !== 'text') throw new Error('item type');
+    expect(item.card).toBeNull();
+    expect(item.slotId).toBeUndefined();
   });
 
   it('rejects invalid content after migration', () => {

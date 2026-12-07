@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { parseBenchArgs } from './bench';
 import { captureRequest, runCapture } from './dev-capture';
 import { registerIpc } from './ipc';
+import { registerProfileIpc } from './ipc-profiles';
 import { registerServices } from './ipc-services';
 import { attachCloseGuard, registerProjectIpc } from './ipc-projects';
 import { log, setupLogging } from './logging';
@@ -50,6 +51,7 @@ if (!bench && !process.env['CLIPPER_CAPTURE'] && !app.requestSingleInstanceLock(
     const { derived } = registerIpc({ getWindow: () => mainWindow, registry, bench });
     registerProjectIpc({ getWindow: () => mainWindow, registry });
     const services = registerServices({ getWindow: () => mainWindow, registry });
+    registerProfileIpc({ getWindow: () => mainWindow, registry });
     app.on('before-quit', () => {
       derived.cancelAll();
       services.links.stopAll();

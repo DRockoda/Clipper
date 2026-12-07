@@ -1,0 +1,380 @@
+import type { Card, CardValue } from './schema/project';
+
+/**
+ * Card kinds (SPEC §6.10): the faces a text item can have besides plain text — post cards, chat
+ * stories, quiz timers, rankings, audiograms. This registry says what each kind is made of (its
+ * fields, which drive the Inspector and the template slots); the drawing lives in @clipper/render
+ * (cards.ts), which registers a drawer per kind.
+ */
+
+export type CardFieldType = 'text' | 'longtext' | 'lines' | 'number' | 'select' | 'color' | 'toggle' | 'hidden';
+
+export interface CardField {
+  key: string;
+  label: string;
+  type: CardFieldType;
+  default: CardValue;
+  options?: ReadonlyArray<{ value: string; label: string }>;
+  min?: number;
+  max?: number;
+  step?: number;
+  hint?: string;
+}
+
+export interface CardDef {
+  kind: string;
+  name: string;
+  description: string;
+  fields: readonly CardField[];
+  /** The picture changes with time (messages appear, a timer runs): it is drawn again as time passes. */
+  dynamic: boolean;
+  /** Natural width on a 1080-wide canvas, pixels. */
+  width: number;
+}
+
+const THEMES = [
+  { value: 'dark', label: 'Dark' },
+  { value: 'light', label: 'Light' },
+] as const;
+
+const f = {
+  text: (key: string, label: string, def: string, hint?: string): CardField => ({ key, label, type: 'text', default: def, hint }),
+  long: (key: string, label: string, def: string, hint?: string): CardField => ({ key, label, type: 'longtext', default: def, hint }),
+  lines: (key: string, label: string, def: string[], hint?: string): CardField => ({ key, label, type: 'lines', default: def, hint }),
+  num: (key: string, label: string, def: number, min: number, max: number, step = 1, hint?: string): CardField => ({
+    key,
+    label,
+    type: 'number',
+    default: def,
+    min,
+    max,
+    step,
+    hint,
+  }),
+  select: (key: string, label: string, def: string, options: ReadonlyArray<{ value: string; label: string }>): CardField => ({
+    key,
+    label,
+    type: 'select',
+    default: def,
+    options,
+  }),
+  color: (key: string, label: string, def: string): CardField => ({ key, label, type: 'color', default: def }),
+  toggle: (key: string, label: string, def: boolean): CardField => ({ key, label, type: 'toggle', default: def }),
+};
+
+export const CARD_DEFS: readonly CardDef[] = [
+  {
+    kind: 'tweet',
+    name: 'Tweet / X post',
+    description: 'A post with name, handle, text and counts.',
+    dynamic: false,
+    width: 940,
+    fields: [
+      f.text('name', 'Name', 'Alex Rivers'),
+      f.text('handle', 'Handle', '@alexrivers'),
+      f.long('text', 'Post', 'Nobody told me that editing shorts could be this fast.'),
+      f.toggle('verified', 'Verified badge', true),
+      f.text('time', 'Time', '10:24 AM · Dec 6, 2026'),
+      f.toggle('stats', 'Show counts', true),
+      f.text('replies', 'Replies', '1.2K'),
+      f.text('reposts', 'Reposts', '4.8K'),
+      f.text('likes', 'Likes', '32K'),
+      f.select('theme', 'Theme', 'dark', [...THEMES, { value: 'dim', label: 'Dim' }]),
+      f.color('accent', 'Avatar colour', '#6e4fff'),
+    ],
+  },
+  {
+    kind: 'reddit',
+    name: 'Reddit post',
+    description: 'A post with subreddit, title, body and votes.',
+    dynamic: false,
+    width: 940,
+    fields: [
+      f.text('subreddit', 'Subreddit', 'r/AmItheAsshole'),
+      f.text('user', 'User', 'u/throwaway_8841'),
+      f.text('age', 'Age', '5h'),
+      f.long('title', 'Title', 'AITA for refusing to move my wedding for my cousin?'),
+      f.long('body', 'Body', ''),
+      f.text('upvotes', 'Upvotes', '24.6K'),
+      f.text('comments', 'Comments', '3.1K'),
+      f.select('theme', 'Theme', 'dark', THEMES),
+      f.color('accent', 'Accent', '#ff4500'),
+    ],
+  },
+  {
+    kind: 'comment',
+    name: 'Comment reply',
+    description: 'A comment bubble in TikTok, YouTube or Instagram style.',
+    dynamic: false,
+    width: 880,
+    fields: [
+      f.select('style', 'Style', 'tiktok', [
+        { value: 'tiktok', label: 'TikTok' },
+        { value: 'youtube', label: 'YouTube' },
+        { value: 'instagram', label: 'Instagram' },
+      ]),
+      f.text('name', 'Name', 'sam.edits'),
+      f.long('text', 'Comment', 'wait until the end 😂'),
+      f.text('likes', 'Likes', '8,412'),
+      f.text('age', 'Age', '2d'),
+      f.select('theme', 'Theme', 'light', THEMES),
+      f.color('accent', 'Avatar colour', '#ff2d6a'),
+    ],
+  },
+  {
+    kind: 'chat',
+    name: 'Chat story',
+    description: 'Text messages that appear one after another.',
+    dynamic: true,
+    width: 900,
+    fields: [
+      f.select('style', 'Style', 'imessage', [
+        { value: 'imessage', label: 'iMessage' },
+        { value: 'whatsapp', label: 'WhatsApp' },
+        { value: 'messenger', label: 'Messenger' },
+        { value: 'dialogue', label: 'Two characters' },
+      ]),
+      f.text('contact', 'Contact name', 'Jamie'),
+      f.lines(
+        'messages',
+        'Messages',
+        [
+          'hey are you up?',
+          '>yeah, what happened?',
+          'you will not believe this',
+          '>tell me everything',
+          'so… I found out who has been taking my lunch',
+        ],
+        'One message per line. Start a line with > for messages you send.',
+      ),
+      f.toggle('typing', 'Typing dots before replies', true),
+      f.select('theme', 'Theme', 'dark', THEMES),
+      f.color('accent', 'Your bubble colour', '#2f7bff'),
+    ],
+  },
+  {
+    kind: 'quiz',
+    name: 'Quiz with timer',
+    description: 'A question, answers and a countdown that reveals the right one.',
+    dynamic: true,
+    width: 940,
+    fields: [
+      f.long('question', 'Question', 'Which planet has the most moons?'),
+      f.lines('options', 'Answers', ['Jupiter', 'Saturn', 'Uranus', 'Neptune'], 'One answer per line, up to four.'),
+      f.num('correct', 'Right answer (1–4)', 2, 1, 4),
+      f.num('reveal', 'Reveal at (% of the time)', 75, 20, 95),
+      f.color('accent', 'Accent', '#ffb020'),
+      f.select('theme', 'Theme', 'dark', THEMES),
+    ],
+  },
+  {
+    kind: 'ranking',
+    name: 'Ranking / Top N',
+    description: 'A list that builds up one entry at a time, counting down or up.',
+    dynamic: true,
+    width: 940,
+    fields: [
+      f.text('title', 'Title', 'Top 5 snacks'),
+      f.lines('items', 'Entries', ['Popcorn', 'Pretzels', 'Nachos', 'Chocolate', 'Chips'], 'First line is #1.'),
+      f.select('order', 'Reveal', 'countdown', [
+        { value: 'countdown', label: 'From the last to #1' },
+        { value: 'down', label: 'From #1 down' },
+      ]),
+      f.color('accent', 'Accent', '#ff3d71'),
+      f.select('theme', 'Theme', 'dark', THEMES),
+    ],
+  },
+  {
+    kind: 'tier',
+    name: 'Tier list',
+    description: 'Rows S to D filled one by one.',
+    dynamic: true,
+    width: 940,
+    fields: [
+      f.text('title', 'Title', 'Pizza toppings tier list'),
+      f.lines(
+        'tiers',
+        'Tiers',
+        ['S: Pepperoni, Mushroom', 'A: Sausage, Onion', 'B: Peppers', 'C: Olives', 'D: Pineapple'],
+        'Letter, colon, then the entries.',
+      ),
+      f.select('theme', 'Theme', 'dark', THEMES),
+    ],
+  },
+  {
+    kind: 'versus',
+    name: 'Would you rather',
+    description: 'Two options with the votes shown at the end.',
+    dynamic: true,
+    width: 940,
+    fields: [
+      f.text('question', 'Question', 'Would you rather…'),
+      f.long('a', 'Option A', 'Never use social media again'),
+      f.long('b', 'Option B', 'Never watch another video'),
+      f.num('aPercent', 'Votes for A (%)', 62, 0, 100),
+      f.num('reveal', 'Reveal at (% of the time)', 55, 20, 95),
+      f.color('colorA', 'Colour A', '#3f83f8'),
+      f.color('colorB', 'Colour B', '#f0527a'),
+    ],
+  },
+  {
+    kind: 'waveform',
+    name: 'Audio waveform',
+    description: 'Moving bars that follow the sound.',
+    dynamic: true,
+    width: 900,
+    fields: [
+      f.select('style', 'Style', 'bars', [
+        { value: 'bars', label: 'Bars' },
+        { value: 'mirror', label: 'Mirrored bars' },
+        { value: 'line', label: 'Line' },
+      ]),
+      f.num('count', 'Bars', 48, 12, 120),
+      f.color('color', 'Colour', '#ffffff'),
+      f.color('dim', 'Colour behind the playhead', '#ffffff55'),
+      f.num('height', 'Height', 260, 80, 600),
+      { key: 'peaks', label: 'Peaks', type: 'hidden', default: [] },
+    ],
+  },
+  {
+    kind: 'slides',
+    name: 'Text slides',
+    description: 'Lines of text shown one at a time.',
+    dynamic: true,
+    width: 900,
+    fields: [
+      f.text('heading', 'Heading', ''),
+      f.lines(
+        'lines',
+        'Lines',
+        ['Did you know?', 'Octopuses have three hearts.', 'Two pump blood to the gills.', 'The third feeds the body.'],
+        'Each line gets an equal share of the time.',
+      ),
+      f.select('mode', 'Show', 'one', [
+        { value: 'one', label: 'One line at a time' },
+        { value: 'build', label: 'Build up line by line' },
+      ]),
+      f.num('size', 'Text size', 70, 30, 160),
+      f.color('color', 'Text colour', '#ffffff'),
+      f.color('accent', 'Heading colour', '#ffd400'),
+      f.toggle('box', 'Dark box behind', false),
+    ],
+  },
+  {
+    kind: 'karaoke',
+    name: 'Lyrics / karaoke',
+    description: 'Lines with the current word lit up.',
+    dynamic: true,
+    width: 940,
+    fields: [
+      f.lines(
+        'lines',
+        'Lyrics',
+        ['We were never meant to stay', 'but the night kept pulling us back', 'singing every word out loud', 'until the morning came'],
+        'Each line gets an equal share of the time.',
+      ),
+      f.num('size', 'Text size', 78, 30, 160),
+      f.color('color', 'Colour', '#ffffff'),
+      f.color('accent', 'Lit-up colour', '#ffd400'),
+      f.num('shown', 'Lines on screen', 3, 1, 5),
+    ],
+  },
+  {
+    kind: 'quote',
+    name: 'Quote / fact card',
+    description: 'A big quote or fact with an author line.',
+    dynamic: false,
+    width: 900,
+    fields: [
+      f.text('heading', 'Heading', ''),
+      f.long('text', 'Text', 'The best way to predict the future is to invent it.'),
+      f.text('author', 'Author', 'Alan Kay'),
+      f.select('theme', 'Theme', 'dark', [...THEMES, { value: 'accent', label: 'Accent colour' }]),
+      f.color('accent', 'Accent', '#7c5cff'),
+    ],
+  },
+];
+
+const BY_KIND = new Map(CARD_DEFS.map((d) => [d.kind, d]));
+
+export function cardDef(kind: string): CardDef | undefined {
+  return BY_KIND.get(kind);
+}
+
+export function defaultCardData(kind: string): Record<string, CardValue> {
+  const def = cardDef(kind);
+  const data: Record<string, CardValue> = {};
+  for (const field of def?.fields ?? []) data[field.key] = (Array.isArray(field.default) ? [...field.default] : field.default) as CardValue;
+  return data;
+}
+
+/** Card data with every field present and of the right type (unknown keys dropped, bad values reset). */
+export function cardData(card: Card): Record<string, CardValue> {
+  const def = cardDef(card.kind);
+  if (!def) return { ...card.data };
+  const out = defaultCardData(card.kind);
+  for (const field of def.fields) {
+    const v = card.data[field.key];
+    if (v === undefined) continue;
+    switch (field.type) {
+      case 'number':
+        if (typeof v === 'number' && Number.isFinite(v))
+          out[field.key] = Math.min(field.max ?? Infinity, Math.max(field.min ?? -Infinity, v));
+        break;
+      case 'toggle':
+        if (typeof v === 'boolean') out[field.key] = v;
+        break;
+      case 'lines':
+        if (Array.isArray(v) && v.every((x) => typeof x === 'string')) out[field.key] = v;
+        else if (typeof v === 'string') out[field.key] = v.split('\n');
+        break;
+      case 'hidden':
+        if (Array.isArray(v)) out[field.key] = v;
+        break;
+      case 'select':
+        if (typeof v === 'string' && field.options?.some((o) => o.value === v)) out[field.key] = v;
+        break;
+      default:
+        if (typeof v === 'string') out[field.key] = v;
+        else if (typeof v === 'number') out[field.key] = String(v);
+    }
+  }
+  return out;
+}
+
+/** A short label for a card (timeline, list): its first filled text field. */
+export function cardSummary(card: Card): string {
+  const def = cardDef(card.kind);
+  const data = cardData(card);
+  for (const field of def?.fields ?? []) {
+    if (field.type !== 'text' && field.type !== 'longtext') continue;
+    const v = data[field.key];
+    if (typeof v === 'string' && v.trim()) return v.trim().replace(/\s+/g, ' ');
+  }
+  for (const field of def?.fields ?? []) {
+    if (field.type !== 'lines') continue;
+    const v = data[field.key];
+    if (Array.isArray(v) && typeof v[0] === 'string' && v[0].trim()) return v[0].trim();
+  }
+  return def?.name ?? card.kind;
+}
+
+/** Splits a chat line into who sent it and the text ("> hi" is sent by you). */
+export function parseChatLine(line: string): { sent: boolean; text: string } {
+  const m = /^\s*>\s?(.*)$/.exec(line);
+  return m ? { sent: true, text: m[1]! } : { sent: false, text: line.trim() };
+}
+
+/** "S: a, b" → { tier: 'S', entries: ['a','b'] }. */
+export function parseTierLine(line: string): { tier: string; entries: string[] } {
+  const i = line.indexOf(':');
+  if (i < 0) return { tier: line.trim().slice(0, 2), entries: [] };
+  return {
+    tier: line.slice(0, i).trim().slice(0, 3),
+    entries: line
+      .slice(i + 1)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  };
+}

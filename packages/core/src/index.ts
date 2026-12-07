@@ -18,3 +18,7 @@ export * from './registry';
 export * from './text-presets';
 export * from './export';
 export * from './content';
+export * from './cards';
+export * from './template';
+export * from './profile';
+export * from './replace-media';

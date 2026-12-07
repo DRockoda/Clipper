@@ -15,7 +15,10 @@
  *   Bunny, CC BY), downloads a 20-second section at 720p and checks it lands in the project;
  *   --link-only runs just that.
  *
- * Usage: node scripts/run-e2e.mjs [--skip-build] [--skip-sync] [--golden-only] [--update-golden] [--link[=<url>]] [--link-only]
+ * - templates (v0.6): --templates-only runs just the template gallery, profile, three-shorts-by-swapping-media,
+ *   replace media, .clipprofile round trip and shortcut remap checks.
+ *
+ * Usage: node scripts/run-e2e.mjs [--skip-build] [--templates-only] [--skip-sync] [--golden-only] [--update-golden] [--link[=<url>]] [--link-only]
  * Screenshots and the report go to bench-results/e2e/.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -33,9 +36,10 @@ const outDir = join(root, 'bench-results', 'e2e');
 const fixtures = join(root, 'fixtures');
 const goldenOnly = process.argv.includes('--golden-only');
 const linkOnly = process.argv.includes('--link-only');
+const templatesOnly = process.argv.includes('--templates-only');
 const linkArg = process.argv.find((a) => a === '--link' || a.startsWith('--link='));
 const link = linkArg || linkOnly ? linkArg?.split('=').slice(1).join('=') || 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' : null;
-const skipSync = goldenOnly || linkOnly || process.argv.includes('--skip-sync');
+const skipSync = goldenOnly || linkOnly || templatesOnly || process.argv.includes('--skip-sync');
 
 /** Thresholds. */
 const MAX_GOLDEN_DIFF = 6; // mean absolute difference, 0..255, at 64 px wide
@@ -67,6 +71,7 @@ const env = {
 if (process.argv.includes('--update-golden')) env.CLIPPER_GOLDEN_UPDATE = '1';
 if (goldenOnly) env.CLIPPER_CAPTURE_ONLY = 'golden';
 if (linkOnly) env.CLIPPER_CAPTURE_ONLY = 'link';
+if (templatesOnly) env.CLIPPER_CAPTURE_ONLY = 'templates';
 if (link) env.CLIPPER_CAPTURE_LINK = link;
 else delete env.CLIPPER_CAPTURE_LINK;
 if (!skipSync) env.CLIPPER_CAPTURE_SYNC = sync;
@@ -150,6 +155,51 @@ const check = (ok, text) => {
   if (!ok) failures.push(text);
 };
 
+/** v0.6: template gallery, profile, three shorts by swapping media, replace media, .clipprofile, shortcuts. */
+function checkTemplates() {
+  const t = report.templates;
+  if (!t) return check(false, 'templates: not run');
+  const gallery = t.gallery;
+  check(
+    gallery?.cards >= 20 && gallery.blank.length === 0,
+    `templates: ${gallery?.cards} templates in the gallery, every thumbnail drawn${gallery?.blank?.length ? `; blank: ${gallery.blank.join(', ')}` : ''}`,
+  );
+  check(t.searchTier >= 1 && t.searchTier < gallery?.cards, `templates: search "tier" shows ${t.searchTier} of ${gallery?.cards}`);
+  check(t.favourites?.includes('tier-list'), `templates: a starred template is remembered (${t.favourites?.join(', ')})`);
+  check(t.fillTitleDefault === 'Made with The Clipper', `profile: the fill form starts with the profile's text ("${t.fillTitleDefault}")`);
+  const shorts = t.shorts ?? [];
+  check(
+    shorts.length === 3 &&
+      shorts.every((s) => s.template === 'blur-fill' && s.profile && s.logo === 1 && s.music >= 1 && s.title === 'Made with The Clipper') &&
+      new Set(shorts.map((s) => s.media.join())).size === 3,
+    `profile: three shorts from three videos (${shorts.map((s) => s.media.join()).join(', ')}), each with the logo and music`,
+  );
+  check(t.sameShape, 'profile: the three shorts differ only in their media (same tracks, clips, text, logo, effects)');
+  check(
+    t.logoPixels?.count > 200 && t.logoPixels.box?.[0] > 0.6 && t.logoPixels.box?.[3] < 0.3,
+    `profile: the logo is drawn in the top-right corner (${t.logoPixels?.count} pixels, box ${t.logoPixels?.box?.map((v) => v.toFixed(2)).join(', ')})`,
+  );
+  const e = t.export;
+  check(
+    !!e && e.streams.some((x) => x.startsWith('video')) && e.streams.some((x) => x.startsWith('audio')) && e.durationSec > 0.5,
+    `profile: export has video and audio (${e?.streams?.join(', ')}; ${e?.durationSec?.toFixed(2)} s)`,
+  );
+  const r = t.replace;
+  check(
+    r?.ok && r.mediaChanged && r.effects >= 1 && r.fit === 'blur-fill' && r.sameLength,
+    `replace media: the clip shows the new file and keeps its effect and fit (${JSON.stringify(r)})`,
+  );
+  const rt = t.roundTrip;
+  check(
+    rt?.sameProfile && rt.newId && rt.sameLogo && rt.sameMusic,
+    `profile file: ${t.exportedTo} imports back identical, with the same logo and music (${JSON.stringify(rt)})`,
+  );
+  check(
+    t.shortcut?.afterOld === 'select' && t.shortcut.afterNew === 'razor',
+    `shortcuts: Razor moved to X; C does nothing now, X picks the razor (${JSON.stringify(t.shortcut)})`,
+  );
+}
+
 check(report.ok, `capture run finished${report.error ? `: ${report.error}` : ''}`);
 
 if (link) {
@@ -179,6 +229,11 @@ if (link) {
       `link import: ${l.fromLink} shorts cut from the section and batch-exported (${batch.map((f) => `${f.short} ${f.durationSec?.toFixed(2)} s`).join(', ')})`,
     );
   } else check(false, 'link import: not run');
+}
+if (templatesOnly) {
+  checkTemplates();
+  console.log(`\n${lines.join('\n')}\n\nScreenshots and report: ${outDir}`);
+  process.exit(failures.length ? 1 : 0);
 }
 if (linkOnly) {
   console.log(`\n${lines.join('\n')}\n\nScreenshots and report: ${outDir}`);
@@ -390,6 +445,8 @@ if (!goldenOnly && !linkOnly) {
     );
   } else check(false, 'layout: not run');
 }
+
+if (!goldenOnly && !linkOnly) checkTemplates();
 
 if (!goldenOnly) {
   const s = report.settings;

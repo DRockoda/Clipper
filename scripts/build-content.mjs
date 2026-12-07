@@ -1,6 +1,6 @@
 /**
  * Builds the content packs (SPEC §9.4) from content/src/<pack>/pack.json:
- * - inlines each look's .cube file, writes content/packs/<id>.json (one file per pack),
+ * - builds generated packs (pack.mjs, the templates) and inlines each look's .cube file, writes content/packs/<id>.json (one file per pack),
  * - writes content/content-manifest.json with each pack's version, size and SHA-256.
  *
  * content/packs ships inside the installer as the built-in packs, and the manifest on the main
@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const srcDir = join(root, 'content', 'src');
@@ -22,9 +22,13 @@ const check = process.argv.includes('--check');
 const outputs = new Map();
 const entries = [];
 for (const name of readdirSync(srcDir).sort()) {
+  // A pack is written as pack.json, or as pack.mjs when it is generated (the templates).
   const file = join(srcDir, name, 'pack.json');
-  if (!existsSync(file)) continue;
-  const pack = JSON.parse(readFileSync(file, 'utf8'));
+  const script = join(srcDir, name, 'pack.mjs');
+  if (!existsSync(file) && !existsSync(script)) continue;
+  const pack = existsSync(file)
+    ? JSON.parse(readFileSync(file, 'utf8'))
+    : structuredClone((await import(pathToFileURL(script).href)).default);
   if (pack.id !== name) throw new Error(`${file}: id "${pack.id}" should match its folder "${name}"`);
   pack.looks = (pack.looks ?? []).map(({ file: cubeFile, ...look }) => ({
     ...look,

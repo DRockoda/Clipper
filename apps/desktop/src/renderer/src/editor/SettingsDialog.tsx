@@ -10,7 +10,8 @@ import { setQuality, usePlayback, type PlaybackQuality } from '../state/playback
 import { updateSettings, useServices } from '../state/services';
 import { useApp } from '../store';
 import { Modal, Segmented } from './common';
-import { SHORTCUT_GROUPS } from './shortcut-list';
+import { DEFAULT_COMBOS, SHORTCUT_GROUPS } from './shortcut-list';
+import { comboOfEvent, normalizeCombo } from './shortcut-map';
 
 type Section = 'general' | 'performance' | 'tools' | 'updates' | 'shortcuts' | 'about';
 
@@ -63,7 +64,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           {section === 'performance' && <Performance />}
           {section === 'tools' && <Tools />}
           {section === 'updates' && <Updates />}
-          {section === 'shortcuts' && <ShortcutList />}
+          {section === 'shortcuts' && <ShortcutList editable />}
           {section === 'about' && <About />}
         </div>
       </div>
@@ -522,32 +523,136 @@ export function ShortcutSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** The keyboard shortcut reference (Settings → Shortcuts and the sheet). */
-export function ShortcutList({ columns = 1 }: { columns?: 1 | 2 }) {
+/**
+ * The keyboard shortcut reference (Settings → Shortcuts and the sheet). In Settings a shortcut with
+ * a single key combination can be changed: click it, then press the new keys.
+ */
+export function ShortcutList({ columns = 1, editable = false }: { columns?: 1 | 2; editable?: boolean }) {
+  const overrides = useServices((s) => s.settings.shortcuts);
+  const [capturing, setCapturing] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const effective = (e: { id?: string; keys: string[][] }): string[][] => {
+    const chosen = e.id ? overrides[e.id] : undefined;
+    return chosen ? [chosen.split('+')] : e.keys;
+  };
+
+  // Every combination in use, to refuse a key that already does something else.
+  const taken = new Map<string, string>();
+  for (const g of SHORTCUT_GROUPS)
+    for (const e of g.entries) for (const combo of effective(e)) taken.set(normalizeCombo(combo.join('+')) ?? combo.join('+'), e.label);
+
+  const save = (next: Record<string, string>): void => void updateSettings({ shortcuts: next });
+
+  useEffect(() => {
+    if (!capturing) return;
+    const id = capturing;
+    const onKey = (ev: KeyboardEvent): void => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.code === 'Escape') {
+        setCapturing(null);
+        setMessage(null);
+        return;
+      }
+      const combo = comboOfEvent(ev);
+      if (!combo) return; // a modifier on its own: wait for the key
+      const owner = taken.get(combo);
+      const mine = SHORTCUT_GROUPS.flatMap((g) => g.entries).find((x) => x.id === id)?.label;
+      if (owner && owner !== mine) {
+        setMessage(`${combo} is already used for “${owner}”.`);
+        return;
+      }
+      const own = DEFAULT_COMBOS.get(id) === combo;
+      const next = { ...overrides };
+      if (own) delete next[id];
+      else next[id] = combo;
+      save(next);
+      setCapturing(null);
+      setMessage(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [capturing, overrides]);
+
+  const changed = Object.keys(overrides).length;
   return (
-    <div className={cn('gap-x-6', columns === 2 && 'columns-2')}>
-      {SHORTCUT_GROUPS.map((g) => (
-        <section key={g.title} className="mb-5 break-inside-avoid">
-          <h3 className="mb-1.5 text-[11px] font-semibold tracking-wide text-subtle uppercase">{g.title}</h3>
-          <dl className="space-y-1">
-            {g.entries.map((e) => (
-              <div key={e.label} className="flex items-center gap-3 text-xs">
-                <dt className="min-w-0 flex-1 text-muted">{e.label}</dt>
-                <dd className="flex shrink-0 items-center gap-1">
-                  {e.keys.map((combo, i) => (
-                    <span key={i} className="flex items-center gap-0.5">
-                      {i > 0 && <span className="px-0.5 text-[10px] text-subtle">or</span>}
-                      {combo.map((key) => (
-                        <Kbd key={key}>{key}</Kbd>
-                      ))}
-                    </span>
-                  ))}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      ))}
+    <div>
+      {editable && (
+        <div className="mb-3 flex items-center gap-3 text-xs text-muted">
+          <span className="min-w-0 flex-1">
+            {message ?? (capturing ? 'Press the new keys, or Esc to cancel.' : 'Click a shortcut to change it.')}
+          </span>
+          <Button size="sm" variant="secondary" disabled={changed === 0} onClick={() => save({})}>
+            Reset all
+          </Button>
+        </div>
+      )}
+      <div className={cn('gap-x-6', columns === 2 && 'columns-2')}>
+        {SHORTCUT_GROUPS.map((g) => (
+          <section key={g.title} className="mb-5 break-inside-avoid">
+            <h3 className="mb-1.5 text-[11px] font-semibold tracking-wide text-subtle uppercase">{g.title}</h3>
+            <dl className="space-y-1">
+              {g.entries.map((e) => {
+                const keys = effective(e);
+                const custom = !!e.id && !!overrides[e.id];
+                const canEdit = editable && !!e.id;
+                return (
+                  <div key={e.label} className="flex items-center gap-3 text-xs">
+                    <dt className="min-w-0 flex-1 text-muted">{e.label}</dt>
+                    <dd className="flex shrink-0 items-center gap-1">
+                      {canEdit ? (
+                        <button
+                          type="button"
+                          aria-label={`Change the shortcut for ${e.label}`}
+                          onClick={() => {
+                            setMessage(null);
+                            setCapturing(capturing === e.id ? null : e.id!);
+                          }}
+                          className={cn(
+                            'flex items-center gap-0.5 rounded-md border px-1 py-0.5',
+                            capturing === e.id ? 'border-accent bg-accent-soft' : 'border-transparent hover:border-border',
+                          )}
+                        >
+                          {capturing === e.id ? (
+                            <span className="px-1 text-[11px] text-accent-text">Press keys…</span>
+                          ) : (
+                            keys[0]!.map((key) => <Kbd key={key}>{key}</Kbd>)
+                          )}
+                        </button>
+                      ) : (
+                        keys.map((combo, i) => (
+                          <span key={i} className="flex items-center gap-0.5">
+                            {i > 0 && <span className="px-0.5 text-[10px] text-subtle">or</span>}
+                            {combo.map((key) => (
+                              <Kbd key={key}>{key}</Kbd>
+                            ))}
+                          </span>
+                        ))
+                      )}
+                      {canEdit && custom && (
+                        <button
+                          type="button"
+                          aria-label={`Reset the shortcut for ${e.label}`}
+                          onClick={() => {
+                            const next = { ...overrides };
+                            delete next[e.id!];
+                            save(next);
+                          }}
+                          className="px-1 text-[10px] text-subtle hover:text-text"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </section>
+        ))}
+      </div>
     </div>
   );
 }

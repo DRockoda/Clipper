@@ -1,9 +1,22 @@
 import { Badge, Button, cn, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from '@clipper/ui';
-import { Download, FlaskConical, Keyboard, Monitor, Moon, RefreshCw, Scissors, Settings, Share, Sun } from 'lucide-react';
+import { ChevronDown, Download, FlaskConical, Keyboard, Monitor, Moon, RefreshCw, Scissors, Settings, Share, Sun } from 'lucide-react';
 import type { ThemeSource } from '../../../shared/ipc';
 import { queueSummary } from '../editor/ExportQueue';
-import { closeProject, importFiles, isDirty, newProject, openProject, redo, saveProject, undo, useEditor } from '../state/editor';
+import {
+  closeProject,
+  errorText,
+  importFiles,
+  isDirty,
+  newProject,
+  notify,
+  openProject,
+  redo,
+  saveProject,
+  undo,
+  useEditor,
+} from '../state/editor';
 import { useExports } from '../state/exports';
+import { applyProfile, openProfileManager, setActiveProfile, useActiveProfile, useProfiles } from '../state/profiles';
 import { useApp, type View } from '../store';
 
 /** Width reserved on the right for the native minimise/maximise/close buttons. */
@@ -63,6 +76,7 @@ export function TopBar() {
       <div className="flex-1" />
 
       <div className="no-drag flex items-center gap-1">
+        {view === 'editor' && <ProfileSwitcher />}
         {view === 'editor' && <ExportButton />}
         <UpdateChip />
         <IconButton label={`${THEME_LABEL[theme]} (click to change)`} onClick={() => setTheme(NEXT_THEME[theme])}>
@@ -204,6 +218,61 @@ function HelpMenu() {
         </MenuItem>
         <MenuItem onSelect={() => void window.clipper.updater.check()}>Check for updates</MenuItem>
         <MenuItem onSelect={() => void window.clipper.app.openLogs()}>Open logs folder</MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+/** The profile new shorts start from (SPEC §6.11): pick one, edit it, or bring in a friend's file. */
+function ProfileSwitcher() {
+  const list = useProfiles((s) => s.list);
+  const active = useActiveProfile();
+  const short = useEditor((s) => (s.doc ? s.doc.project.shorts.find((x) => x.id === s.activeShortId) : undefined));
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button size="sm" variant="ghost" className="max-w-40 gap-1.5 px-2" aria-label={`Profile: ${active?.name ?? 'none'}`}>
+          <span
+            className="size-2.5 shrink-0 rounded-full border border-border-strong"
+            style={{ background: active?.color ?? 'transparent' }}
+          />
+          <span className="truncate">{active?.name ?? 'No profile'}</span>
+          <ChevronDown size={12} className="shrink-0 text-subtle" />
+        </Button>
+      </MenuTrigger>
+      <MenuContent align="end">
+        <MenuLabel>Profile</MenuLabel>
+        <MenuItem onSelect={() => void setActiveProfile(null)}>No profile{active ? '' : '  ✓'}</MenuItem>
+        {list.map((p) => (
+          <MenuItem key={p.id} onSelect={() => void setActiveProfile(p.id)}>
+            <span className="mr-1.5 inline-block size-2 rounded-full align-middle" style={{ background: p.color }} />
+            {p.name}
+            {active?.id === p.id ? '  ✓' : ''}
+          </MenuItem>
+        ))}
+        <MenuSeparator />
+        <MenuItem disabled={!active || !short} onSelect={() => active && void applyProfile(active)}>
+          Apply to this short
+        </MenuItem>
+        <MenuItem disabled={!active} onSelect={() => active && openProfileManager(active.id)}>
+          Edit profile…
+        </MenuItem>
+        <MenuItem onSelect={() => openProfileManager(null)}>Manage profiles…</MenuItem>
+        <MenuItem
+          onSelect={() =>
+            void window.clipper.profiles.importFile().then(
+              (p) => {
+                if (p) {
+                  void setActiveProfile(p.id);
+                  notify(`Imported “${p.name}”.`);
+                }
+              },
+              (err: unknown) => notify(errorText(err), 'error'),
+            )
+          }
+        >
+          Import profile…
+        </MenuItem>
       </MenuContent>
     </Menu>
   );

@@ -480,7 +480,7 @@ function LookSection({
 const NONE = '';
 
 /** In, out and loop animations from the registry. */
-function AnimationSection({ item, edit }: { item: TextItem; edit: ItemEdit<TextItem> }) {
+export function AnimationSection({ item, edit }: { item: TextItem; edit: ItemEdit<TextItem> }) {
   const a = item.animation;
   const set = (label: string, patch: Partial<TextAnimation>, final = true): void =>
     edit.change(label, (it) => ({ ...it, animation: { ...it.animation, ...patch } }), final);
@@ -564,7 +564,7 @@ function AnimationSection({ item, edit }: { item: TextItem; edit: ItemEdit<TextI
 }
 
 /** One-click positions inside the platform safe area (keyframe-aware like the transform fields). */
-function PlacementSection({ item, edit }: { item: TextItem; edit: ItemEdit<TextItem> }) {
+export function PlacementSection({ item, edit }: { item: TextItem; edit: ItemEdit<TextItem> }) {
   const { local } = useLocalTime(item);
   const canvas = activeShort()?.canvas;
   if (!canvas) return null;

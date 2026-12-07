@@ -1,3 +1,4 @@
+import type { Profile } from '@clipper/core';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import {
   IPC,
@@ -101,6 +102,25 @@ const api: ClipperApi = {
     get: () => ipcRenderer.invoke(IPC.contentGet),
     check: () => ipcRenderer.invoke(IPC.contentCheck),
     onChange: (listener) => subscribe<ContentState>(IPC.contentEvent, listener),
+  },
+  profiles: {
+    list: () => ipcRenderer.invoke(IPC.profilesList),
+    create: (name) => ipcRenderer.invoke(IPC.profilesCreate, name),
+    save: (profile) => ipcRenderer.invoke(IPC.profilesSave, profile),
+    duplicate: (id) => ipcRenderer.invoke(IPC.profilesDuplicate, id),
+    remove: (id) => ipcRenderer.invoke(IPC.profilesRemove, id),
+    addAsset: (id, kind) => ipcRenderer.invoke(IPC.profilesAddAsset, id, kind),
+    assetPath: (id, rel) => ipcRenderer.invoke(IPC.profilesAssetPath, id, rel),
+    readAsset: (id, rel) => ipcRenderer.invoke(IPC.profilesReadAsset, id, rel),
+    prune: (id) => ipcRenderer.invoke(IPC.profilesPrune, id),
+    exportFile: (id) => ipcRenderer.invoke(IPC.profilesExport, id),
+    importFile: () => ipcRenderer.invoke(IPC.profilesImport),
+    onChange: (listener) => subscribe<Profile[]>(IPC.profilesEvent, listener),
+  },
+  templates: {
+    list: () => ipcRenderer.invoke(IPC.templatesList),
+    save: (template) => ipcRenderer.invoke(IPC.templatesSave, template),
+    remove: (id) => ipcRenderer.invoke(IPC.templatesRemove, id),
   },
   exportWorker: {
     ready: () => ipcRenderer.invoke(IPC.exportWorkerReady),

@@ -3,6 +3,7 @@ import type { BenchConfig } from '../../shared/ipc';
 import { BenchRunner } from './bench/BenchRunner';
 import { TopBar } from './components/TopBar';
 import { isTyping } from './editor/common';
+import { ProfileDialog } from './editor/ProfileDialog';
 import { SettingsDialog, ShortcutSheet } from './editor/SettingsDialog';
 import { useApp } from './store';
 import { EditorView } from './views/EditorView';
@@ -46,6 +47,7 @@ export function App() {
     <div className="flex h-full flex-col">
       <TopBar />
       <main className="min-h-0 flex-1">{view === 'editor' ? <EditorView /> : <LabView />}</main>
+      <ProfileDialog />
       {dialog === 'settings' && <SettingsDialog onClose={() => openDialog(null)} />}
       {dialog === 'shortcuts' && <ShortcutSheet onClose={() => openDialog(null)} />}
     </div>

@@ -4,7 +4,7 @@
  *
  * Type-only imports, so it's safe to bundle into main, preload and renderer alike.
  */
-import type { ContentPack, ExportFormat, ExportOptions, PresetsFile, Project, Rational, Short } from '@clipper/core';
+import type { ContentPack, ExportFormat, ExportOptions, PresetsFile, Profile, Project, Rational, Short, Template } from '@clipper/core';
 import type { Settings } from './settings';
 
 export const IPC = {
@@ -68,9 +68,26 @@ export const IPC = {
   contentGet: 'content:get',
   contentCheck: 'content:check',
   contentEvent: 'content:event',
+  profilesList: 'profiles:list',
+  profilesCreate: 'profiles:create',
+  profilesSave: 'profiles:save',
+  profilesDuplicate: 'profiles:duplicate',
+  profilesRemove: 'profiles:remove',
+  profilesAddAsset: 'profiles:add-asset',
+  profilesAssetPath: 'profiles:asset-path',
+  profilesReadAsset: 'profiles:read-asset',
+  profilesPrune: 'profiles:prune',
+  profilesExport: 'profiles:export',
+  profilesImport: 'profiles:import',
+  profilesEvent: 'profiles:event',
+  templatesList: 'templates:list',
+  templatesSave: 'templates:save',
+  templatesRemove: 'templates:remove',
   benchConfig: 'bench:config',
   benchReport: 'bench:report',
 } as const;
+
+export type ProfileAssetKind = 'image' | 'video' | 'audio' | 'font';
 
 export type ThemeSource = 'system' | 'dark' | 'light';
 
@@ -534,6 +551,31 @@ export interface ClipperApi {
     /** Checks for new packs now (Settings → "Check now"). */
     check(): Promise<ContentState>;
     onChange(listener: (state: ContentState) => void): () => void;
+  };
+  profiles: {
+    list(): Promise<Profile[]>;
+    create(name: string): Promise<Profile>;
+    save(profile: Profile): Promise<Profile>;
+    duplicate(id: string): Promise<Profile>;
+    remove(id: string): Promise<void>;
+    /** Opens a file dialog and copies the chosen file into the profile; its relative path, or null if cancelled. */
+    addAsset(id: string, kind: ProfileAssetKind): Promise<string | null>;
+    /** Absolute path of one of the profile's files, allowed for import into a project. */
+    assetPath(id: string, rel: string): Promise<string>;
+    readAsset(id: string, rel: string): Promise<ArrayBuffer>;
+    /** Deletes the profile's files it no longer uses. */
+    prune(id: string): Promise<void>;
+    /** Saves the profile as a .clipprofile (asks where); the file path, or null if cancelled. */
+    exportFile(id: string): Promise<string | null>;
+    /** Asks for a .clipprofile and installs it; the new profile, or null if cancelled. */
+    importFile(): Promise<Profile | null>;
+    onChange(listener: (profiles: Profile[]) => void): () => void;
+  };
+  /** Templates the user saved from their own shorts. */
+  templates: {
+    list(): Promise<Template[]>;
+    save(template: Template): Promise<Template>;
+    remove(id: string): Promise<void>;
   };
   /** Only for the hidden export window. */
   exportWorker: {

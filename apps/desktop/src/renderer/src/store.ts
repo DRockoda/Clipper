@@ -3,7 +3,9 @@ import type { ThemeSource, UpdaterStatus } from '../../shared/ipc';
 import { initEditor } from './state/editor';
 import { initContent } from './state/content';
 import { initExports } from './state/exports';
+import { initProfiles } from './state/profiles';
 import { initServices } from './state/services';
+import { initTemplates } from './state/templates';
 
 export type View = 'editor' | 'lab';
 export type AppDialog = 'export' | 'link' | 'settings' | 'shortcuts' | null;
@@ -72,6 +74,8 @@ export function initStore(): void {
   void window.clipper.updater.getStatus().then((updater) => useApp.setState({ updater }));
   initServices();
   void initContent();
+  initProfiles();
+  initTemplates();
   initExports();
   initEditor();
 }

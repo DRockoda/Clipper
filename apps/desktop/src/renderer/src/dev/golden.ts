@@ -2,6 +2,8 @@ import {
   addEffect,
   addTransition,
   buildLayout,
+  CARD_DEFS,
+  defaultCardData,
   createShort,
   defaultTextStyle,
   FILTER_PRESETS,
@@ -259,6 +261,19 @@ export function goldenCases(): GoldenCase[] {
   cases.push(textCase('text-out-fade', 'Big hook here', HOOK, 2.8 * S, anim('fade', 'out')));
   for (const type of ['pop', 'bounce', 'wave'])
     cases.push(textCase(`text-loop-${type}`, 'Big hook here', HOOK, 1.3 * S, anim(type, 'loop')));
+  // ---- cards (social posts, chat, quiz, tier list ...): each kind with its default content, part way through
+  for (const def of CARD_DEFS) {
+    const text = newTextItem({
+      start: 0,
+      duration: 4 * S,
+      content: def.name,
+      style: { ...defaultTextStyle() },
+      transform: { x: 0.5, y: 0.5, scale: 1, rotation: 0, opacity: 1, flipH: false, flipV: false },
+      animation: { in: null, out: null, loop: null },
+      card: { kind: def.kind, data: defaultCardData(def.kind) },
+    });
+    cases.push({ name: `card-${def.kind}`, time: Math.round(2.6 * S), short: withItems([[clip('a', 0, 4 * S)], [text]]) });
+  }
   return cases;
 }
 
