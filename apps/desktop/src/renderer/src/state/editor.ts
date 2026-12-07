@@ -89,9 +89,16 @@ export interface DenoisedCopy {
 /** A file being imported that isn't in the project yet. */
 export interface PendingImport {
   key: string;
+  /** The import this file belongs to, and its place in it (what cancelling needs). */
+  jobId: string;
+  index: number;
   name: string;
   stage: string;
   fraction: number;
+  /** How far the whole import of this file has got, 0..1. */
+  overall: number;
+  /** Cancel was pressed and the import is stopping. */
+  cancelling: boolean;
   error: string | null;
 }
 
@@ -851,6 +858,8 @@ export async function discardRecovery(projectId: string): Promise<void> {
 type JobEntry = { type: 'new'; key: string; path: string; link?: LinkJob } | { type: 'existing'; mediaId: string; path: string };
 
 const jobs = new Map<string, JobEntry[]>();
+/** Which files of each job have reported a result (done, failed or cancelled); a job is forgotten once all have. */
+const finishedInJob = new Map<string, Set<number>>();
 /** Events that arrived before ingest() returned their job id. */
 const earlyEvents = new Map<string, IngestEvent[]>();
 
@@ -970,7 +979,20 @@ async function startIngest(entries: JobEntry[]): Promise<void> {
   const newOnes = keyed.filter((e): e is Extract<JobEntry, { type: 'new' }> => e.type === 'new');
   if (newOnes.length) {
     set((s) => ({
-      pending: [...s.pending, ...newOnes.map((e) => ({ key: e.key, name: baseName(e.path), stage: 'queued', fraction: 0, error: null }))],
+      pending: [
+        ...s.pending,
+        ...newOnes.map((e) => ({
+          key: e.key,
+          jobId,
+          index: Number(e.key.split(':')[1]),
+          name: baseName(e.path),
+          stage: 'queued',
+          fraction: 0,
+          overall: 0,
+          cancelling: false,
+          error: null,
+        })),
+      ],
     }));
   }
   for (const e of earlyEvents.get(jobId) ?? []) onIngestEvent(e);
@@ -988,20 +1010,36 @@ function onIngestEvent(e: IngestEvent): void {
   if (entry.type === 'existing') {
     if (e.type === 'progress') updateRuntime(entry.mediaId, { stage: e.stage, fraction: e.fraction });
     else if (e.type === 'error') updateRuntime(entry.mediaId, { status: 'error', error: e.message });
+    else if (e.type === 'cancelled') updateRuntime(entry.mediaId, { status: 'error', error: 'Import cancelled' });
     else {
       const asset = mediaAsset(entry.mediaId);
       if (asset && asset.fingerprint !== e.result.fingerprint) notify(`${asset.name} changed on disk since it was added.`);
       updateRuntime(entry.mediaId, readyRuntime(e.result));
     }
   } else if (e.type === 'progress') {
-    set((s) => ({ pending: s.pending.map((p) => (p.key === entry.key ? { ...p, stage: e.stage, fraction: e.fraction } : p)) }));
+    set((s) => ({
+      pending: s.pending.map((p) =>
+        p.key === entry.key ? { ...p, stage: e.stage, fraction: e.fraction, overall: Math.max(p.overall, e.overall) } : p,
+      ),
+    }));
+  } else if (e.type === 'cancelled') {
+    set((s) => ({ pending: s.pending.filter((p) => p.key !== entry.key) }));
+    notify(`Cancelled importing ${baseName(entry.path)}.`);
   } else if (e.type === 'error') {
     set((s) => ({ pending: s.pending.map((p) => (p.key === entry.key ? { ...p, error: e.message } : p)) }));
   } else {
     set((s) => ({ pending: s.pending.filter((p) => p.key !== entry.key) }));
     addImportedMedia(e.result, entry.path, entry.link);
   }
-  if (e.type !== 'progress' && e.index === entries.length - 1) jobs.delete(e.jobId);
+  if (e.type !== 'progress') {
+    const finished = finishedInJob.get(e.jobId) ?? new Set<number>();
+    finished.add(e.index);
+    finishedInJob.set(e.jobId, finished);
+    if (finished.size >= entries.length) {
+      jobs.delete(e.jobId);
+      finishedInJob.delete(e.jobId);
+    }
+  }
 }
 
 /** Where an imported file came from: a local file, or a link download with its details. */
@@ -1070,6 +1108,19 @@ function updateRuntime(mediaId: string, patch: Partial<MediaRuntime>): void {
     };
     return { media: { ...s.media, [mediaId]: { ...current, ...patch } } };
   });
+}
+
+/**
+ * Stops importing a file (or, with no key, every file still being imported). The row shows "Cancelling…" until the
+ * main process has stopped the work and deleted what it had made, which takes a moment for a big conversion.
+ */
+export function cancelImport(key?: string): void {
+  const targets = get().pending.filter((p) => !p.error && !p.cancelling && (key === undefined || p.key === key));
+  if (!targets.length) return;
+  const keys = new Set(targets.map((p) => p.key));
+  set((s) => ({ pending: s.pending.map((p) => (keys.has(p.key) ? { ...p, cancelling: true } : p)) }));
+  // One request per file, so cancelling a file does not touch the others of its import.
+  for (const p of targets) void window.clipper.media.cancelIngest(p.jobId, p.index).catch(() => undefined);
 }
 
 export function dismissPending(key: string): void {

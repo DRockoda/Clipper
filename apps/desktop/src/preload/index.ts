@@ -42,6 +42,7 @@ const api: ClipperApi = {
     },
     ingest: (paths) => ipcRenderer.invoke(IPC.ingest, paths),
     onIngestEvent: (listener) => subscribe<IngestEvent>(IPC.ingestEvent, listener),
+    cancelIngest: (jobId, index) => ipcRenderer.invoke(IPC.cancelIngest, jobId, index),
     onDerivedEvent: (listener) => subscribe<DerivedEvent>(IPC.derivedEvent, listener),
     denoise: (fingerprint, level) => ipcRenderer.invoke(IPC.denoise, fingerprint, level),
     saveExport: (request) => ipcRenderer.invoke(IPC.saveExport, request),

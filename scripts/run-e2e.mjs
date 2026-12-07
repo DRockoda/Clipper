@@ -25,6 +25,9 @@
  *   by an edge, rounded with the round handle up to a circle, Shape buttons, background fills), text templates added straight to the
  *   timeline without video and dragged on the preview, and custom text in a bundled font, italic and underlined.
  *
+ * - import (progress and cancel): --import-only runs just the import checks: a percentage that only goes up, cancelling a waiting
+ *   file, the running one and all that are left, and that cancelled files leave nothing in the project or the cache.
+ *
  * Usage: node scripts/run-e2e.mjs [--skip-build] [--templates-only] [--masks-only] [--music-only] [--frames-only] [--skip-sync] [--golden-only] [--update-golden] [--link[=<url>]] [--link-only]
  * Screenshots and the report go to bench-results/e2e/.
  */
@@ -47,9 +50,11 @@ const templatesOnly = process.argv.includes('--templates-only');
 const masksOnly = process.argv.includes('--masks-only');
 const musicOnly = process.argv.includes('--music-only');
 const framesOnly = process.argv.includes('--frames-only');
+const importOnly = process.argv.includes('--import-only');
 const linkArg = process.argv.find((a) => a === '--link' || a.startsWith('--link='));
 const link = linkArg || linkOnly ? linkArg?.split('=').slice(1).join('=') || 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' : null;
-const skipSync = goldenOnly || linkOnly || templatesOnly || masksOnly || musicOnly || framesOnly || process.argv.includes('--skip-sync');
+const skipSync =
+  goldenOnly || linkOnly || templatesOnly || masksOnly || musicOnly || framesOnly || importOnly || process.argv.includes('--skip-sync');
 
 /** Thresholds. */
 const MAX_GOLDEN_DIFF = 6; // mean absolute difference, 0..255, at 64 px wide
@@ -85,6 +90,7 @@ if (templatesOnly) env.CLIPPER_CAPTURE_ONLY = 'templates';
 if (masksOnly) env.CLIPPER_CAPTURE_ONLY = 'masks';
 if (musicOnly) env.CLIPPER_CAPTURE_ONLY = 'music';
 if (framesOnly) env.CLIPPER_CAPTURE_ONLY = 'frames';
+if (importOnly) env.CLIPPER_CAPTURE_ONLY = 'import';
 if (link) env.CLIPPER_CAPTURE_LINK = link;
 else delete env.CLIPPER_CAPTURE_LINK;
 if (!skipSync) env.CLIPPER_CAPTURE_SYNC = sync;
@@ -325,6 +331,41 @@ function checkMasks() {
   check(
     x?.clips === 2 && Math.abs((x.durationSec ?? 0) - 6) <= MAX_DURATION_ERROR && x.streams.some((s) => s.startsWith('video')),
     `masks: the short exports with both layers (${x?.durationSec?.toFixed(2)} s)`,
+  );
+}
+
+/** Importing: a percentage that only goes up, and cancelling. */
+function checkImport() {
+  const m = report.import;
+  if (!m) return check(false, 'import: not run');
+  const p = m.progress;
+  check(
+    p?.samples >= 3 && p.increasing && p.last >= 40 && /%/.test(p.status ?? ''),
+    `import: a converting file shows a percentage that only goes up (${p?.samples} readings, ${p?.first}% to ${p?.last}%; "${p?.status}")`,
+  );
+  check(
+    p?.waiting?.length === 2 && p.waiting.every((t) => t === 'Waiting') && /3 files/.test(p.summary ?? ''),
+    `import: the files behind it say Waiting and a summary counts them ("${p?.summary}")`,
+  );
+  check(
+    JSON.stringify(m.cancelWaiting?.rowsLeft) === JSON.stringify(['slow-a.mpg', 'slow-b.mpg']),
+    'import: a file that is waiting can be cancelled and leaves the list',
+  );
+  const r = m.cancelRunning;
+  check(
+    r?.cancellingText === 'Cancelling…' || r?.cancellingText === undefined,
+    `import: the file being converted shows that it is stopping ("${r?.cancellingText}") and leaves the list`,
+  );
+  check(/%/.test(r?.next ?? ''), `import: the next file carries on after a cancel (${r?.next})`);
+  const a = m.afterFirst;
+  check(
+    JSON.stringify(a?.added) === JSON.stringify(['slow-b.mpg']) && a.cacheFoldersAdded === 1,
+    `import: only the file that finished is in the project and the cache (${a?.added?.join(', ')}; ${a?.cacheFoldersAdded} cache folder)`,
+  );
+  const c = m.cancelAll;
+  check(
+    c?.added?.length === 0 && c.pendingLeft === 0 && c.cacheFoldersAdded === 1,
+    `import: "Cancel all" adds nothing and leaves nothing behind (${c?.added?.length} added, ${c?.cacheFoldersAdded} cache folder total)`,
   );
 }
 
@@ -640,6 +681,11 @@ if (link) {
       `link import: ${l.fromLink} shorts cut from the section and batch-exported (${batch.map((f) => `${f.short} ${f.durationSec?.toFixed(2)} s`).join(', ')})`,
     );
   } else check(false, 'link import: not run');
+}
+if (importOnly) {
+  checkImport();
+  console.log(`\n${lines.join('\n')}\n\nScreenshots and report: ${outDir}`);
+  process.exit(failures.length ? 1 : 0);
 }
 if (framesOnly) {
   checkFrames();

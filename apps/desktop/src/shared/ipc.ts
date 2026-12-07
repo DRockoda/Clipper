@@ -31,6 +31,7 @@ export const IPC = {
   allowDropped: 'media:allow-dropped',
   ingest: 'media:ingest',
   ingestEvent: 'media:ingest-event',
+  cancelIngest: 'media:cancel-ingest',
   saveExport: 'media:save-export',
   pickExportPath: 'media:pick-export-path',
   derivedEvent: 'media:derived-event',
@@ -249,9 +250,12 @@ interface IngestEventBase {
 }
 
 export type IngestEvent =
-  | (IngestEventBase & { type: 'progress'; stage: string; fraction: number })
+  /** `overall` is how far the whole import has got, 0..1, and never goes backwards. */
+  | (IngestEventBase & { type: 'progress'; stage: string; fraction: number; overall: number })
   | (IngestEventBase & { type: 'done'; result: IngestSummary })
-  | (IngestEventBase & { type: 'error'; message: string });
+  | (IngestEventBase & { type: 'error'; message: string })
+  /** The import was stopped by the user; nothing was added and nothing is left in the cache. */
+  | (IngestEventBase & { type: 'cancelled' });
 
 export interface UpdaterStatus {
   state: 'disabled' | 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error';
@@ -553,6 +557,8 @@ export interface ClipperApi {
     droppedPaths(files: File[]): Promise<string[]>;
     ingest(paths: string[]): Promise<string>;
     onIngestEvent(listener: (event: IngestEvent) => void): () => void;
+    /** Stops an import: one file of it (by its index) or, with no index, every file that has not finished. */
+    cancelIngest(jobId: string, index?: number): Promise<void>;
     onDerivedEvent(listener: (event: DerivedEvent) => void): () => void;
     /** Makes a noise-reduced copy of an imported file's sound in the background (see DerivedEvent). */
     denoise(fingerprint: string, level: DenoiseLevel): Promise<void>;

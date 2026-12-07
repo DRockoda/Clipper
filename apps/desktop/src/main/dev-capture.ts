@@ -8,7 +8,7 @@ import { beepOnsets, flashTimes, frameMeans, meanAbsDiff, pairSync, type SyncRep
 import { devDialogs } from './dev-dialogs';
 import { log } from './logging';
 import type { MediaRegistry } from './media-registry';
-import { ffmpegPath, ffprobePath, localDataDir } from './paths';
+import { cacheDir, ffmpegPath, ffprobePath, localDataDir } from './paths';
 
 /**
  * Development-only end-to-end run. With CLIPPER_CAPTURE=<dir> an unpackaged build walks the main
@@ -41,6 +41,7 @@ export interface CaptureRequest {
   masksOnly: boolean;
   musicOnly: boolean;
   framesOnly: boolean;
+  importOnly: boolean;
 }
 
 export function captureRequest(): CaptureRequest | null {
@@ -67,6 +68,7 @@ export function captureRequest(): CaptureRequest | null {
     masksOnly: only === 'masks',
     musicOnly: only === 'music',
     framesOnly: only === 'frames',
+    importOnly: only === 'import',
   };
 }
 
@@ -838,6 +840,138 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
   };
 
   /**
+   * The import check: files that take a while to convert show a percentage that only goes up; a file that is waiting
+   * for its turn can be cancelled, so can the one being converted (its half-made cache folder is deleted and the next
+   * file carries on), and "Cancel all" stops everything left. Cancelled files are never added to the project.
+   */
+  const importFlow = async (): Promise<Record<string, unknown>> => {
+    const out: Record<string, unknown> = {};
+    const make = async (name: string): Promise<string> => {
+      const file = join(request.dir, name);
+      await runProcess(ffmpegPath(), [
+        '-v',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=1280x720:rate=30',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440',
+        '-t',
+        '90',
+        '-c:v',
+        'mpeg2video',
+        '-q:v',
+        '8',
+        '-c:a',
+        'mp2',
+        file,
+      ]);
+      return file;
+    };
+    const files = {
+      a: await make('slow-a.mpg'),
+      b: await make('slow-b.mpg'),
+      c: await make('slow-c.mpg'),
+      d: await make('slow-d.mpg'),
+      e: await make('slow-e.mpg'),
+    };
+    const cacheFolders = async (): Promise<number> => (await readdir(cacheDir()).catch(() => [])).length;
+    const rows = (): Promise<Array<{ name: string; status: string; value: number | null; cancelling: boolean }>> =>
+      exec(`[...document.querySelectorAll('[data-import]')].map((li) => ({ name: li.getAttribute('data-import'), status: li.querySelector('[data-import-status]')?.textContent ?? '',
+        value: li.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') == null ? null : Number(li.querySelector('[role=progressbar]').getAttribute('aria-valuenow')),
+        cancelling: !!li.querySelector('button[disabled]') }))`);
+    const names = (): Promise<string[]> => exec(`${T}.state().doc.project.media.map((m) => m.name)`);
+    const start = async (paths: string[]): Promise<void> => {
+      // What the Import button does: the file dialog answers with these files.
+      devDialogs.nextPick = paths;
+      await exec(`${T}.editor.importFiles()`);
+      await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Media')?.click()`);
+    };
+    const baseFolders = await cacheFolders();
+    const baseNames = await names();
+
+    // 1. Three files at once: the first converts with a percentage, the others wait.
+    await start([files.a, files.b, files.c]);
+    await waitFor('three import rows', `document.querySelectorAll('[data-import]').length === 3`, 15_000);
+    const seen: number[] = [];
+    const until = Date.now() + 40_000;
+    while (Date.now() < until) {
+      const r = (await rows()).find((x) => x.name === 'slow-a.mpg');
+      if (r?.value !== null && r?.value !== undefined) seen.push(r.value);
+      if ((r?.value ?? 0) >= 40) break;
+      await sleep(120);
+    }
+    const early = await rows();
+    out['progress'] = {
+      samples: seen.length,
+      first: seen[0],
+      last: seen[seen.length - 1],
+      increasing: seen.every((v, i) => i === 0 || v >= seen[i - 1]!),
+      status: early.find((x) => x.name === 'slow-a.mpg')?.status,
+      waiting: early.filter((x) => x.name !== 'slow-a.mpg').map((x) => x.status),
+      summary: await exec<string>(`document.querySelector('[data-import-summary]')?.textContent ?? ''`),
+    };
+    await shot('20a-import-progress-dark');
+
+    // 2. A file that is waiting is cancelled: it disappears and nothing is made for it.
+    await clickButton('Cancel importing slow-c.mpg');
+    await waitFor(
+      'waiting file gone',
+      `![...document.querySelectorAll('[data-import]')].some((li) => li.getAttribute('data-import') === 'slow-c.mpg')`,
+      5000,
+    );
+    out['cancelWaiting'] = { rowsLeft: (await rows()).map((x) => x.name) };
+
+    // 3. The running one is cancelled: its row goes, ffmpeg stops and the next file carries on.
+    const folderDuring = await cacheFolders();
+    await clickButton('Cancel importing slow-a.mpg');
+    const cancelling = (await rows()).find((x) => x.name === 'slow-a.mpg')?.status;
+    await waitFor(
+      'running file gone',
+      `![...document.querySelectorAll('[data-import]')].some((li) => li.getAttribute('data-import') === 'slow-a.mpg')`,
+      15_000,
+    );
+    await waitFor(
+      'next file running',
+      `[...document.querySelectorAll('[data-import]')].some((li) => li.getAttribute('data-import') === 'slow-b.mpg' && /%/.test(li.textContent))`,
+      20_000,
+    );
+    out['cancelRunning'] = { cancellingText: cancelling, folderDuring, next: (await rows()).find((x) => x.name === 'slow-b.mpg')?.status };
+    await shot('20b-import-cancelled-dark');
+    await waitFor(
+      'slow-b ready',
+      `${T}.state().doc.project.media.some((m) => m.name === 'slow-b.mpg') && ${T}.state().pending.length === 0`,
+      120_000,
+    );
+    const afterB = await names();
+    out['afterFirst'] = {
+      added: afterB.filter((n) => !baseNames.includes(n)),
+      cacheFoldersAdded: (await cacheFolders()) - baseFolders,
+    };
+
+    // 4. Cancel all stops every file that is left.
+    await start([files.d, files.e]);
+    await waitFor('two import rows', `document.querySelectorAll('[data-import]').length === 2`, 15_000);
+    await waitFor('importing summary', `document.querySelector('[data-import-summary]')`, 5000);
+    await sleep(800);
+    await clickButton('Cancel all');
+    await waitFor('all rows gone', `document.querySelectorAll('[data-import]').length === 0`, 20_000);
+    await sleep(500);
+    const finalNames = await names();
+    out['cancelAll'] = {
+      added: finalNames.filter((n) => !afterB.includes(n)),
+      pendingLeft: await exec<number>(`${T}.state().pending.length`),
+      cacheFoldersAdded: (await cacheFolders()) - baseFolders,
+      notices: await exec<string[]>(`[...document.querySelectorAll('[role=status], [role=alert]')].map((x) => x.textContent)`),
+    };
+    return out;
+  };
+
+  /**
    * The frames and text check: a picture-in-picture window is moved anywhere, stretched by an edge to a rectangle, its
    * corners rounded with the round handle (all the way) and made a circle with the Shape buttons; the rest of the
    * canvas is filled by blur, colour or gradient; a window of a preset layout shaped by hand becomes custom. Then a text
@@ -1478,7 +1612,14 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(600);
     await shot('01-welcome-dark');
 
-    if (!request.linkOnly && !request.templatesOnly && !request.masksOnly && !request.musicOnly && !request.framesOnly)
+    if (
+      !request.linkOnly &&
+      !request.templatesOnly &&
+      !request.masksOnly &&
+      !request.musicOnly &&
+      !request.framesOnly &&
+      !request.importOnly
+    )
       report['goldenFrames'] = await goldenFrames(exec, request);
     if (request.goldenOnly) {
       report['ok'] = true;
@@ -1509,6 +1650,11 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       if (request.masksOnly) {
         if (!video) throw new Error('No video was imported');
         report['masks'] = await masksFlow(video.id);
+        report['ok'] = true;
+        return;
+      }
+      if (request.importOnly) {
+        report['import'] = await importFlow();
         report['ok'] = true;
         return;
       }

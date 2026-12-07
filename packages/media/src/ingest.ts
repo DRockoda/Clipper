@@ -41,7 +41,47 @@ export interface IngestProgress {
   stage: IngestStage;
   /** 0..1 within the current stage (only meaningful for "process"). */
   fraction: number;
+  /** 0..1 over the whole import, never going backwards. */
+  overall: number;
 }
+
+/** What share of the whole import each stage takes (the three before the plan is known, then the rest of what is left). */
+const STAGE_WEIGHTS: Record<IngestStage, { copy: number; plain: number }> = {
+  fingerprint: { copy: 0.02, plain: 0.02 },
+  probe: { copy: 0.05, plain: 0.05 },
+  timing: { copy: 0.1, plain: 0.1 },
+  process: { copy: 0.55, plain: 0 },
+  peaks: { copy: 0.15, plain: 0.45 },
+  thumbnails: { copy: 0.13, plain: 0.38 },
+  done: { copy: 0, plain: 0 },
+};
+const STAGE_ORDER: IngestStage[] = ['fingerprint', 'probe', 'timing', 'process', 'peaks', 'thumbnails'];
+
+/**
+ * How far an import has got, 0..1: the stages are weighted by how long they usually take. `converts` is whether the
+ * file is being remuxed or re-encoded (a long stage that reports its own progress); until that is known it is false.
+ */
+export function ingestOverall(stage: IngestStage, fraction: number, converts: boolean): number {
+  if (stage === 'done') return 1;
+  const key = converts ? 'copy' : 'plain';
+  let done = 0;
+  for (const s of STAGE_ORDER) {
+    if (s === stage) break;
+    done += STAGE_WEIGHTS[s][key];
+  }
+  const within = stage === 'process' ? Math.min(1, Math.max(0, fraction)) : 0;
+  return Math.min(1, done + STAGE_WEIGHTS[stage][key] * within);
+}
+
+/** Thrown when an import is stopped by its AbortSignal. */
+export class IngestCancelledError extends Error {
+  constructor() {
+    super('Import cancelled');
+    this.name = 'IngestCancelledError';
+  }
+}
+
+export const isIngestCancelled = (err: unknown): boolean => err instanceof IngestCancelledError;
 
 export interface FilmstripInfo extends FilmstripLayout {
   path: string;
@@ -81,15 +121,39 @@ export interface IngestOptions {
 const PEAKS_SAMPLE_RATE = 8000;
 const PEAKS_PER_SECOND = 100;
 
+/**
+ * Prepares a file for the editor (see the stages above). Passing a `signal` makes it cancellable: a running ffmpeg or
+ * ffprobe is stopped, whatever was half made is deleted from the cache and IngestCancelledError is thrown.
+ */
 export async function ingestFile(
   source: string,
   tools: IngestTools,
   cacheRoot: string,
   options: IngestOptions = {},
 ): Promise<IngestResult> {
+  let partialDir: string | null = null;
+  try {
+    return await ingestSteps(source, tools, cacheRoot, options, (dir) => (partialDir = dir));
+  } catch (err) {
+    if (!options.signal?.aborted) throw err;
+    if (partialDir) await rm(partialDir, { recursive: true, force: true }).catch(() => undefined);
+    throw new IngestCancelledError();
+  }
+}
+
+async function ingestSteps(
+  source: string,
+  tools: IngestTools,
+  cacheRoot: string,
+  options: IngestOptions,
+  startedFresh: (dir: string) => void,
+): Promise<IngestResult> {
   const timingsMs: IngestResult['timingsMs'] = {};
-  const report = (stage: IngestStage, fraction = 0): void => options.onProgress?.({ stage, fraction });
+  let converts = false;
+  const report = (stage: IngestStage, fraction = 0): void =>
+    options.onProgress?.({ stage, fraction, overall: ingestOverall(stage, fraction, converts) });
   const timed = async <T>(stage: IngestStage, fn: () => Promise<T>): Promise<T> => {
+    if (options.signal?.aborted) throw new IngestCancelledError();
     report(stage);
     const t0 = performance.now();
     try {
@@ -113,6 +177,14 @@ export async function ingestFile(
       return { ...cached, fromCache: true };
     }
   }
+  // A folder that held no finished import is deleted again if this one is cancelled.
+  if (
+    !(await stat(manifestPath).then(
+      () => true,
+      () => false,
+    ))
+  )
+    startedFresh(dir);
   await mkdir(dir, { recursive: true });
 
   const probe = await timed('probe', async () => {
@@ -135,6 +207,7 @@ export async function ingestFile(
   const plan = classifyMedia(probe, timing, extname(source));
 
   let playablePath = source;
+  converts = plan.action !== 'use-original';
   if (plan.action !== 'use-original') {
     const ext = plan.kind === 'audio' ? '.flac' : '.mp4';
     const output = join(dir, `${plan.action}${ext}`);
@@ -178,6 +251,9 @@ export async function ingestFile(
       }
     });
   }
+
+  // Thumbnails never fail an import, so a cancel during them is only noticed here.
+  if (options.signal?.aborted) throw new IngestCancelledError();
 
   const kf = keyframes as KeyframeStats | null;
   const seekCopyRecommended = plan.kind === 'video' && plan.action !== 'optimize' && !!kf && kf.maxSec > SEEK_COPY_GOP_SEC;

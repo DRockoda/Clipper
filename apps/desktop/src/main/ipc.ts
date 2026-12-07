@@ -1,5 +1,6 @@
 import {
   ingestFile,
+  isIngestCancelled,
   loudnessFilter,
   measureLoudness,
   parseFfprobeJson,
@@ -58,6 +59,11 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): { derived:
 
   /** Imported files this session, by fingerprint (derived jobs need their paths). */
   const ingested = new Map<string, IngestResult>();
+  /** Running imports: one AbortController per file, so a file (or all) can be cancelled. */
+  const ingestJobs = new Map<
+    string,
+    { controllers: AbortController[]; started: boolean[]; names: string[]; send: (e: IngestEvent) => void }
+  >();
 
   // ---------------------------------------------------------------- app
   handle(IPC.appInfo, async (): Promise<AppInfo> => ({
@@ -140,24 +146,57 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): { derived:
     const send = (e: IngestEvent): void => {
       if (!sender.isDestroyed()) sender.send(IPC.ingestEvent, e);
     };
+    const controllers = list.map(() => new AbortController());
+    const started = list.map(() => false);
+    ingestJobs.set(jobId, { controllers, started, names: list.map((p) => basename(p)), send });
     void (async () => {
       for (const [index, path] of list.entries()) {
         const name = basename(path);
+        const signal = controllers[index]!.signal;
+        // Cancelled while it was waiting its turn: the cancel request already said so.
+        if (signal.aborted) continue;
+        started[index] = true;
         try {
           const result = await ingestFile(path, tools(), cacheDir(), {
-            onProgress: (p) => send({ jobId, index, name, type: 'progress', stage: p.stage, fraction: p.fraction }),
+            signal,
+            onProgress: (p) => send({ jobId, index, name, type: 'progress', stage: p.stage, fraction: p.fraction, overall: p.overall }),
           });
           ingested.set(result.fingerprint, result);
           const seekPending = derived.enqueue(result);
           send({ jobId, index, name, type: 'done', result: summarize(result, registry, seekPending) });
           log.info(`ingest ${name}: ${result.plan.action}${result.fromCache ? ' (cached)' : ''}`);
         } catch (err) {
+          if (isIngestCancelled(err)) {
+            log.info(`ingest ${name}: cancelled`);
+            send({ jobId, index, name, type: 'cancelled' });
+            continue;
+          }
           log.warn(`ingest failed for ${name}`, err);
           send({ jobId, index, name, type: 'error', message: err instanceof Error ? err.message : String(err) });
         }
       }
+      ingestJobs.delete(jobId);
     })();
     return jobId;
+  });
+
+  handle(IPC.cancelIngest, (_e, jobId: unknown, index: unknown) => {
+    const id = z.string().min(1).max(100).parse(jobId);
+    const which = z
+      .number()
+      .int()
+      .min(0)
+      .max(199)
+      .optional()
+      .parse(index ?? undefined);
+    const job = ingestJobs.get(id);
+    if (!job) return;
+    for (const [i, c] of job.controllers.entries()) {
+      if ((which !== undefined && which !== i) || c.signal.aborted) continue;
+      c.abort();
+      // A file that has not started has nothing to stop: it is gone at once instead of when its turn would have come.
+      if (!job.started[i]) job.send({ jobId: id, index: i, name: job.names[i]!, type: 'cancelled' });
+    }
   });
 
   handle(IPC.denoise, (_e, fingerprint: unknown, level: unknown) => {

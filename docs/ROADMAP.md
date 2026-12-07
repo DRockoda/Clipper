@@ -47,7 +47,7 @@ No calendar dates on purpose. Each milestone has **exit criteria** instead. It's
 ### v0.1 "Cut": make and export a basic short
 Built; decisions and measurements in [ADR 0003](adr/0003-v0.1-editor.md). `npm run e2e` checks the main flow end to end.
 - [x] Projects: new / open / save / recent, **autosave + crash recovery**, `.clipper` file with schema version.
-- [x] **Local import** with the ingest pipeline (status badges, background optimizing, thumbnails, waveforms, cache management). Also drag and drop from Explorer.
+- [x] **Local import** with the ingest pipeline (status badges, background optimizing, thumbnails, waveforms, cache management). Also drag and drop from Explorer. Each file shows a real percentage and can be cancelled on its own (or **Cancel all**); a cancelled import leaves nothing in the cache. `npm run e2e -- --import-only` covers it.
 - [x] Media library; **Shorts list** (multiple shorts per project; any short uses any source).
 - [x] **Source mode:** scrub, In/Out, *Create short from selection*, *Add to current short* (req #9).
 - [x] **Timeline:** video/audio tracks, move/trim/split (`Ctrl+K`), razor, delete/ripple delete, **link/unlink** (`Ctrl+L`), snapping (`S`), zoom, multi-select, copy/paste, undo/redo (req #3). *(drag interactions still need hands-on testing; the e2e run doesn't drag)*

@@ -53,6 +53,8 @@ A free Windows editor for turning long videos into vertical shorts and reels. Th
 
 **From files.** `Ctrl+I`, the Import button, or drag files from Explorer onto the window. Imported files show a status badge while the app checks them. Awkward files (variable frame rate, long-GOP, phone rotation) are converted in the background so that seeking is fast and exact. Thumbnails and waveforms are made for you.
 
+**Progress and cancel.** While files come in, each one shows a row at the top of the Media tab with a percentage and the current step (Checking, Converting, Waveform, Thumbnails). Files wait their turn and say **Waiting**. Click the **×** on a row to cancel that file: it stops at once, and anything half-made is cleaned up so nothing is left in the cache. With several files importing, **Cancel all** at the top stops the lot. Files that already finished stay in your project.
+
 **From a link.** `Ctrl+U` opens **Import from a link** for YouTube, Twitch and Kick.
 
 1. Paste the link. The app looks it up and shows the title and length.

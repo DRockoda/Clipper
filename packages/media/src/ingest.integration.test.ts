@@ -5,12 +5,12 @@
  * Run with `npm run spike:ingest` after `npm run fetch:ffmpeg` and `npm run fixtures`.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { packetTimingArgs, probeArgs } from './ffmpeg-args';
-import { ingestFile, makeSeekCopy, type IngestResult } from './ingest';
+import { IngestCancelledError, ingestFile, makeSeekCopy, type IngestResult } from './ingest';
 import { parseFfprobeJson } from './probe';
 import { runProcess } from './run';
 import { analyzeFrameTiming, keyframeStats, parseKeyframeTimes, parsePacketTimes } from './timing';
@@ -156,5 +156,27 @@ describe.skipIf(!ready)('ingest spike (real ffmpeg)', () => {
         'thumbs ms': (r.stagesMs as IngestResult['timingsMs']).thumbnails,
       })),
     );
+  });
+});
+
+describe('cancelling a conversion', () => {
+  it('stops ffmpeg part way, deletes what it had made and reports progress before that', async () => {
+    const source = join(FIXTURES, 'prores_pcm.mov');
+    if (!existsSync(source)) return;
+    const cache = join(CACHE, 'cancel');
+    await rm(cache, { recursive: true, force: true });
+    const controller = new AbortController();
+    const seen: number[] = [];
+    const run = ingestFile(source, tools, cache, {
+      signal: controller.signal,
+      onProgress: (p) => {
+        seen.push(p.overall);
+        if (p.stage === 'process' && p.fraction > 0) controller.abort();
+      },
+    });
+    await expect(run).rejects.toBeInstanceOf(IngestCancelledError);
+    expect(seen.length).toBeGreaterThan(2);
+    expect(seen.every((v, i) => i === 0 || v >= seen[i - 1]!)).toBe(true);
+    expect(await readdir(cache)).toEqual([]);
   });
 });

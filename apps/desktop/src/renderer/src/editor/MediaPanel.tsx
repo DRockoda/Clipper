@@ -2,7 +2,16 @@ import { Badge, Button, cn, EmptyState, IconButton, Panel, ProgressBar, Tooltip 
 import { AlertTriangle, FolderOpen, Globe, HardDrive, ImageIcon, Link, Link2, Music, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { CacheInfo } from '../../../shared/ipc';
-import { dismissPending, importFiles, relinkMedia, removeMedia, selectMedia, useEditor, type MediaRuntime } from '../state/editor';
+import {
+  cancelImport,
+  dismissPending,
+  importFiles,
+  relinkMedia,
+  removeMedia,
+  selectMedia,
+  useEditor,
+  type MediaRuntime,
+} from '../state/editor';
 import type { MediaAsset } from '@clipper/core';
 import { useApp } from '../store';
 import { formatDuration } from './common';
@@ -25,6 +34,7 @@ const STAGE_LABEL: Record<string, string> = {
 export function MediaPanel({ title = 'Media' }: { title?: ReactNode }) {
   const media = useEditor((s) => s.doc?.project.media ?? EMPTY);
   const pending = useEditor((s) => s.pending);
+  const importing = pending.filter((p) => !p.error);
   const runtime = useEditor((s) => s.media);
   const selected = useEditor((s) => s.selectedMediaId);
   const downloads = useVisibleDownloads();
@@ -67,8 +77,16 @@ export function MediaPanel({ title = 'Media' }: { title?: ReactNode }) {
             {downloads.map((job) => (
               <DownloadRow key={job.id} job={job} />
             ))}
+            {importing.length > 1 && (
+              <li className="flex items-center gap-2 px-1 text-[11px] text-subtle" data-import-summary>
+                <span className="flex-1">Importing {importing.length} files</span>
+                <Button size="sm" variant="ghost" onClick={() => cancelImport()}>
+                  Cancel all
+                </Button>
+              </li>
+            )}
             {pending.map((p) => (
-              <li key={p.key} className="rounded-md border border-border bg-surface-2 p-2">
+              <li key={p.key} data-import={p.name} className="rounded-md border border-border bg-surface-2 p-2">
                 <div className="flex items-center gap-2 text-xs">
                   <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
                   {p.error ? (
@@ -76,13 +94,33 @@ export function MediaPanel({ title = 'Media' }: { title?: ReactNode }) {
                       <X size={13} />
                     </IconButton>
                   ) : (
-                    <span className="text-[11px] text-subtle">{STAGE_LABEL[p.stage] ?? p.stage}</span>
+                    <>
+                      <span className="tabular text-[11px] text-subtle" data-import-status>
+                        {p.cancelling
+                          ? 'Cancelling…'
+                          : p.stage === 'queued'
+                            ? 'Waiting'
+                            : `${STAGE_LABEL[p.stage] ?? p.stage} · ${Math.round(p.overall * 100)}%`}
+                      </span>
+                      <IconButton
+                        label={`Cancel importing ${p.name}`}
+                        size="sm"
+                        disabled={p.cancelling}
+                        onClick={() => cancelImport(p.key)}
+                      >
+                        <X size={13} />
+                      </IconButton>
+                    </>
                   )}
                 </div>
                 {p.error ? (
                   <p className="mt-1 text-[11px] text-danger">{p.error}</p>
                 ) : (
-                  <ProgressBar className="mt-1.5" value={p.stage === 'process' ? p.fraction : -1} label={`Importing ${p.name}`} />
+                  <ProgressBar
+                    className="mt-1.5"
+                    value={p.stage === 'queued' || p.cancelling ? -1 : p.overall}
+                    label={`Importing ${p.name}`}
+                  />
                 )}
               </li>
             ))}
