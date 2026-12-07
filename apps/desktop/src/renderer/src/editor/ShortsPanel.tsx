@@ -2,10 +2,13 @@ import { CANVAS_PRESETS, shortDuration, type Short } from '@clipper/core';
 import { Button, cn, IconButton, Tooltip } from '@clipper/ui';
 import { Copy, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { addShort, deleteShort, duplicateShort, setActiveShort, updateShort, useEditor } from '../state/editor';
+import { deleteShort, duplicateShort, setActiveShort, updateShort, useEditor } from '../state/editor';
+import { useActiveProfile } from '../state/profiles';
+import { addShortWithProfile, newShortFromProfile } from '../state/templates';
 import { formatDuration } from './common';
 
 export function ShortsPanel() {
+  const profile = useActiveProfile();
   const shorts = useEditor((s) => s.doc?.project.shorts ?? EMPTY);
   const active = useEditor((s) => s.activeShortId ?? s.doc?.project.shorts[0]?.id);
   const mode = useEditor((s) => s.mode);
@@ -18,6 +21,17 @@ export function ShortsPanel() {
         ))}
       </ul>
       <div className="border-t border-border p-2">
+        {profile && (
+          <Button
+            size="sm"
+            variant="primary"
+            className="mb-2 w-full"
+            icon={<Plus size={12} />}
+            onClick={() => void newShortFromProfile(profile)}
+          >
+            New short from “{profile.name}”
+          </Button>
+        )}
         <div className="mb-1.5 text-[11px] text-subtle">New short</div>
         <div className="grid grid-cols-4 gap-1">
           {CANVAS_PRESETS.map((p) => (
@@ -26,7 +40,9 @@ export function ShortsPanel() {
                 size="sm"
                 className="px-1"
                 icon={<Plus size={12} />}
-                onClick={() => addShort({ width: p.width, height: p.height, fps: { num: 30, den: 1 }, background: '#000000' })}
+                onClick={() =>
+                  void addShortWithProfile({ width: p.width, height: p.height, fps: { num: 30, den: 1 }, background: '#000000' })
+                }
               >
                 {p.id}
               </Button>

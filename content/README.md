@@ -1,6 +1,6 @@
 # Content packs
 
-Text presets, effect presets, looks (LUTs) and safe-zone overlays that installed copies of The
+Text presets, effect presets, looks (LUTs), safe-zone overlays and templates that installed copies of The
 Clipper update without a new app release (SPEC §9.4, [ADR 0005](../docs/adr/0005-v0.3-ship.md)).
 
 ```
@@ -27,6 +27,13 @@ version is newer than the one they have.
    Settings → Updates → Check now.
 
 A new pack is a new folder under `content/src` whose name matches its `id`.
+
+### Templates
+
+A pack's `templates` list holds templates (see [ADR 0007](../docs/adr/0007-v0.6-templates-profiles.md)). The built-in
+`templates` pack is **generated**: edit `content/src/templates/pack.mjs` (a folder with a `pack.mjs` instead of a
+`pack.json`) and run `npm run content`. `npm test` fills every template with stand-in media and checks the result,
+so a broken slot or an overlapping item is caught before it ships.
 
 ## Rules the app enforces
 

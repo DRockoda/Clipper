@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TextAnimationSchema, TextStyleSchema } from './schema/project';
+import { TemplateSchema, type Template } from './template';
 import {
   EffectStackPresetSchema,
   SAFE_AREA_OTHER,
@@ -11,8 +12,8 @@ import {
 } from './text-presets';
 
 /**
- * Content packs (SPEC §9.4): text presets, effect presets, colour looks (.cube LUTs) and safe-zone
- * overlays that update without an app release. A pack is one JSON file. Built-in packs ship with
+ * Content packs (SPEC §9.4): text presets, effect presets, colour looks (.cube LUTs), safe-zone
+ * overlays and templates that update without an app release. A pack is one JSON file. Built-in packs ship with
  * the installer; newer versions listed in the hosted manifest are downloaded, checked against
  * their SHA-256 and cached for offline use. Later packs override earlier items with the same id,
  * so a pack can also fix a built-in preset.
@@ -85,6 +86,7 @@ export const ContentPackSchema = z.object({
   effectPresets: z.array(EffectStackPresetSchema).max(200).default([]),
   looks: z.array(PackLookSchema).max(50).default([]),
   safeZones: z.array(SafeZoneSchema).max(20).default([]),
+  templates: z.array(TemplateSchema).max(200).default([]),
 });
 
 export const ContentManifestSchema = z.object({
@@ -299,6 +301,7 @@ export interface ContentLook {
 }
 
 export type PackEffectPreset = EffectStackPreset & { packId: string };
+export type PackTemplate = Template & { packId: string };
 
 /** Everything the packs add, merged (later packs win on equal ids), with problems found on the way. */
 export interface ContentLibrary {
@@ -306,6 +309,7 @@ export interface ContentLibrary {
   effectPresets: PackEffectPreset[];
   looks: ContentLook[];
   safeZones: SafeZone[];
+  templates: PackTemplate[];
   problems: string[];
 }
 
@@ -329,6 +333,7 @@ export function buildLibrary(packs: readonly ContentPack[], options: { hasEffect
   let effectPresets: PackEffectPreset[] = [];
   let looks: ContentLook[] = [];
   let safeZones: SafeZone[] = [...BUILTIN_SAFE_ZONES];
+  let templates: PackTemplate[] = [];
   for (const pack of packs) {
     textPresets = mergeById(textPresets, pack.textPresets);
     const usable = pack.effectPresets.filter((p) => {
@@ -350,8 +355,12 @@ export function buildLibrary(packs: readonly ContentPack[], options: { hasEffect
     }
     looks = mergeById(looks, parsed);
     safeZones = mergeById(safeZones, pack.safeZones);
+    templates = mergeById(
+      templates,
+      pack.templates.map((t) => ({ ...t, packId: pack.id })),
+    );
   }
-  return { textPresets, effectPresets, looks, safeZones, problems };
+  return { textPresets, effectPresets, looks, safeZones, templates, problems };
 }
 
 /** Checks a downloaded pack fully (schema and every look) before it is installed. */

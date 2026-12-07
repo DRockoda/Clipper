@@ -28,7 +28,10 @@ import {
 import { currentTime, pause, seek, shortTime, stepFrames, togglePlay } from '../state/playback';
 import { sourceShort } from '../engine/source-short';
 import { useApp } from '../store';
+import { settings } from '../state/services';
 import { isTyping } from './common';
+import { buildRemap, remapEvent, type Combo, type Remap } from './shortcut-map';
+import { DEFAULT_COMBOS } from './shortcut-list';
 import { zoomBy, zoomToFit } from './timeline/Timeline';
 
 /** Opens the export dialog (registered by the editor view). */
@@ -41,8 +44,10 @@ export function registerExportShortcut(fn: (() => void) | null): void {
  * Global keyboard shortcuts (SPEC §6.3). Premiere-like where it matters: Space, I/O, Ctrl+K, V/C/B/N
  * tools, S for snapping, Ctrl+L to link/unlink, M for markers, Ctrl+D for the default transition.
  */
-export function handleShortcut(e: KeyboardEvent): void {
-  if (isTyping(e.target) || e.defaultPrevented) return;
+export function handleShortcut(pressed: KeyboardEvent): void {
+  if (isTyping(pressed.target) || pressed.defaultPrevented) return;
+  const e = translate(pressed);
+  if (!e) return;
   // A dialog is open: it handles its own keys.
   if (document.querySelector('[aria-modal="true"]')) return;
   const s = useEditor.getState();
@@ -182,6 +187,34 @@ export function handleShortcut(e: KeyboardEvent): void {
       if (inTimeline) return act(e, () => (s.selectedMarkerId ? selectMarker(null) : select([])));
       return;
   }
+}
+
+let remapCache: { source: Record<string, string>; remap: Remap } | null = null;
+
+/**
+ * Keys the user changed in Settings: a key bound to a command is handled as that command's default
+ * key, and the default key of a moved command does nothing. Null = ignore this key press.
+ */
+function translate(e: KeyboardEvent): KeyboardEvent | null {
+  const overrides = settings().shortcuts;
+  if (Object.keys(overrides).length === 0) return e;
+  if (remapCache?.source !== overrides) remapCache = { source: overrides, remap: buildRemap(overrides, DEFAULT_COMBOS) };
+  const hit = remapEvent(remapCache.remap, e);
+  if (hit === null) return e;
+  if (hit === 'ignore') return null;
+  return asKey(e, hit.combo);
+}
+
+/** The same event, seen as if the default combination had been pressed. */
+function asKey(e: KeyboardEvent, c: Combo): KeyboardEvent {
+  const over: Record<string, unknown> = { code: c.code, ctrlKey: c.ctrl, metaKey: false, altKey: c.alt, shiftKey: c.shift };
+  return new Proxy(e, {
+    get(target, prop) {
+      if (typeof prop === 'string' && prop in over) return over[prop];
+      const value = Reflect.get(target, prop, target) as unknown;
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
 }
 
 function act(e: KeyboardEvent, fn: () => void): void {

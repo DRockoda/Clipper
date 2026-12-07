@@ -7,6 +7,9 @@ import * as editor from '../state/editor';
 import * as exports from '../state/exports';
 import * as layoutEdit from '../state/layout-edit';
 import * as playback from '../state/playback';
+import * as profiles from '../state/profiles';
+import * as replace from '../state/replace';
+import * as templates from '../state/templates';
 import { renderGoldenFrames } from './golden';
 
 /**
@@ -27,6 +30,9 @@ export function exposeTestHooks(): void {
     exports,
     layoutEdit,
     playback,
+    profiles,
+    replace,
+    templates,
     state: () => editor.useEditor.getState(),
     /** Peak level (0..1) of the offline mix in 2 ms windows over its first `ms` milliseconds. */
     async mixStartPeaks(shortId: string, ms = 40): Promise<number[]> {
@@ -65,6 +71,44 @@ export function exposeTestHooks(): void {
       const sum = [0, 0, 0];
       for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) sum[c]! += d[i + c]!;
       return sum.map((v) => Math.round((v / (d.length / 4)) * 10) / 10);
+    },
+    /** Magenta pixels (the test logo) in one 180×320 frame rendered the way exports render it: count and bounding box (0..1). */
+    async stillMagenta(shortId: string, timeMicros: number): Promise<{ count: number; box: number[] | null }> {
+      const short = findShort(shortId);
+      const png = await renderStill(short, exportResolver(editor.useEditor.getState().media), { width: 180, height: 320 }, timeMicros);
+      const bmp = await createImageBitmap(new Blob([png]));
+      const g = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
+      g.drawImage(bmp, 0, 0);
+      const d = g.getImageData(0, 0, bmp.width, bmp.height).data;
+      let count = 0;
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -1;
+      let y1 = -1;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i]! > 180 && d[i + 2]! > 180 && d[i + 1]! < 110) {
+          const p = i / 4;
+          const x = p % bmp.width;
+          const y = Math.floor(p / bmp.width);
+          count++;
+          x0 = Math.min(x0, x);
+          y0 = Math.min(y0, y);
+          x1 = Math.max(x1, x);
+          y1 = Math.max(y1, y);
+        }
+      }
+      return { count, box: count ? [x0 / bmp.width, y0 / bmp.height, (x1 + 1) / bmp.width, (y1 + 1) / bmp.height] : null };
+    },
+    /** A solid magenta PNG (base64), for a test logo. */
+    async magentaLogoPng(size = 128): Promise<string> {
+      const c = new OffscreenCanvas(size, size);
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#ff00ff';
+      g.fillRect(0, 0, size, size);
+      const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(s);
     },
     encodeWav,
     renderGoldenFrames,

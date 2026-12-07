@@ -89,6 +89,14 @@ export async function loadFontsFor(short: Short): Promise<void> {
   for (const track of short.tracks)
     for (const item of track.items) {
       if (item.type !== 'text') continue;
+      if (item.card) {
+        // Cards are drawn in Inter and Montserrat.
+        loads.push(
+          document.fonts.load('400 64px "Inter"', 'A').catch(() => undefined),
+          document.fonts.load('800 64px "Montserrat"', 'A').catch(() => undefined),
+        );
+        continue;
+      }
       const style: Pick<TextStyle, 'font' | 'weight'> = item.style;
       loads.push(document.fonts.load(textFont(style, 64), item.content || 'A').catch(() => undefined));
     }

@@ -27,6 +27,12 @@ export const SettingsSchema = z.object({
   /** The one-time "only download content you may use" notice was accepted. */
   linkRightsAccepted: z.boolean().default(false),
   linkQuality: z.enum(['best', '1080', '720', 'audio']).default('1080'),
+  /** Profile (id) in the top bar; null = none. */
+  activeProfile: z.string().max(60).nullable().default(null),
+  /** Templates starred in the gallery (ids). */
+  favouriteTemplates: z.array(z.string().max(60)).max(500).default([]),
+  /** Keyboard shortcuts the user changed: shortcut id → key combination ("Ctrl+B"). */
+  shortcuts: z.record(z.string().max(60), z.string().max(40)).default({}),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;

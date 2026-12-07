@@ -1,6 +1,7 @@
 import {
   activeEffects,
   animatedLayer,
+  cardDef,
   effectValues,
   layerGeometry,
   resolveLayout,
@@ -16,6 +17,8 @@ import {
 import {
   Compositor,
   FrameComposer,
+  cardFrameKey,
+  rasterizeCard,
   rasterizeStyledText,
   type LayerTexture,
   type PreparedLayer,
@@ -215,7 +218,54 @@ export class ShortRenderer {
     };
   }
 
+  /** A card face: drawn into a texture like text, again whenever its picture would differ. */
+  private prepareCard(item: TextItem, state: LayerState, n: number): PreparedLayer | null {
+    const card = item.card!;
+    const c = this.compositor;
+    const W = c.width;
+    const H = c.height;
+    const anim = animatedLayer(item, state.local, { width: W, height: H });
+    const ta = textAnimationFrame(item, state.local);
+    const scale = anim.transform.scale * ta.block.scale;
+    if (scale <= 0.001) return null;
+    const rasterScale = Math.min(4, Math.max(0.25, 2 ** (Math.round(Math.log2(scale) * 4) / 4)));
+    const pxScale = (W / 1080) * rasterScale;
+    const entry = this.entry(item.id, n);
+    const time = state.local / 1e6;
+    const duration = item.duration / 1e6;
+    const key = `${cardFrameKey(card, time, duration)}|${pxScale.toFixed(4)}`;
+    if (key !== entry.textKey || entry.tex.width === 0) {
+      const raster = rasterizeCard({ card, pxScale, time, duration });
+      c.upload(entry.tex, raster.canvas, raster.width, raster.height, 0, true);
+      entry.textKey = key;
+      this.lastUploads++;
+    }
+    const k = scale / rasterScale;
+    const em = 60 * (W / 1080) * scale;
+    const rotation = ((anim.transform.rotation + ta.block.rotation) * Math.PI) / 180;
+    const width = entry.tex.width * k;
+    const height = entry.tex.height * k;
+    const base = shifted(anim.transform.x * W, anim.transform.y * H, anim.shift.x * width, anim.shift.y * height, rotation);
+    return {
+      texture: entry.tex,
+      crop: { x: 0, y: 0, width: 1, height: 1 },
+      cx: base.cx + ta.block.dx * em,
+      cy: base.cy + ta.block.dy * em,
+      width,
+      height,
+      rotation,
+      flipH: anim.transform.flipH,
+      flipV: anim.transform.flipV,
+      opacity: anim.transform.opacity * ta.block.opacity,
+      blurFill: false,
+      effects: pixelEffects(item, state.local),
+      time,
+      duration,
+    };
+  }
+
   private prepareText(item: TextItem, state: LayerState, n: number): PreparedLayer | null {
+    if (item.card) return this.prepareCard(item, state, n);
     const c = this.compositor;
     const W = c.width;
     const H = c.height;
@@ -302,7 +352,9 @@ export function isAnimated(v: TrackVisual): boolean {
   if (v.transition) return true;
   const item = v.layer.item;
   if (Object.keys(item.keyframes).length || item.effects.some((e) => e.enabled)) return true;
-  return item.type === 'text' && !!(item.animation.in || item.animation.out || item.animation.loop);
+  if (item.type !== 'text') return false;
+  if (item.card && cardDef(item.card.kind)?.dynamic) return true;
+  return !!(item.animation.in || item.animation.out || item.animation.loop);
 }
 
 /** '#rrggbb' or '#rgb' → premultiplied-ready RGBA (0..1). */

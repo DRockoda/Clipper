@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
 /**
- * Project file schema, version 3 (docs/SPEC.md §8.3). v2 added keyframes, effects, transitions,
- * text styling and audio processing; v3 adds speaker layouts on video clips. Every new field has
+ * Project file schema, version 4 (docs/SPEC.md §8.3). v2 added keyframes, effects, transitions,
+ * text styling and audio processing; v3 added speaker layouts on video clips; v4 adds slot tags,
+ * card faces on text items and the template / profile a short came from. Every new field has
  * a default, so older files read as the current version.
  *
  * Fields are added in later stages; any change old files can't satisfy needs a new schema version
@@ -11,7 +12,7 @@ import { z } from 'zod';
  * media cache by fingerprint.
  */
 
-export const CURRENT_PROJECT_SCHEMA_VERSION = 3;
+export const CURRENT_PROJECT_SCHEMA_VERSION = 4;
 
 export const RationalSchema = z.object({
   num: z.number().int().positive(),
@@ -207,6 +208,8 @@ const ItemBaseSchema = z.object({
   duration: z.number().int().positive(),
   /** Items sharing a link group move and trim together (a clip's video and its audio). */
   linkGroupId: z.string().optional(),
+  /** Template slot handle: slots fill the items that carry their handle (SPEC §6.10). */
+  slotId: z.string().min(1).max(60).optional(),
 });
 
 const SourceFields = {
@@ -322,9 +325,23 @@ export const AudioItemSchema = ItemBaseSchema.extend({
   keyframes: KeyframesSchema.default({}),
 });
 
+/** What a card shows: numbers, text, switches, lines of text, or a list of numbers (audio peaks). */
+export const CardValueSchema = z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.array(z.number())]);
+
+/**
+ * A card face (SPEC §6.10): a tweet, a chat, a quiz timer… drawn instead of the text. `kind` is a
+ * card registry key (cards.ts); `data` holds that kind's fields. A text item with a card behaves
+ * like any text item: it moves, scales, animates in and out and takes effects.
+ */
+export const CardSchema = z.object({
+  kind: z.string().min(1),
+  data: z.record(z.string(), CardValueSchema).default({}),
+});
+
 export const TextItemSchema = ItemBaseSchema.extend({
   type: z.literal('text'),
   content: z.string(),
+  card: CardSchema.nullable().default(null),
   transform: TransformSchema.default({ ...DEFAULT_TRANSFORM }),
   style: TextStyleSchema.prefault({}),
   animation: TextAnimationSchema.prefault({}),
@@ -360,6 +377,22 @@ export const CanvasSchema = z.object({
   background: z.string().default('#000000'),
 });
 
+/** A value a template slot can hold: text, a number, a switch, lines, or a chosen media file. */
+export const SlotValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.array(z.string()),
+  z.object({ mediaId: z.string().min(1), sourceIn: z.number().int().nonnegative().default(0) }),
+]);
+
+/** Where a short came from, so its slots can be edited again. */
+export const TemplateRefSchema = z.object({
+  id: z.string().min(1),
+  version: z.number().int().min(1),
+  values: z.record(z.string(), SlotValueSchema).default({}),
+});
+
 export const ShortSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
@@ -368,6 +401,9 @@ export const ShortSchema = z.object({
   /** Video tracks listed bottom (V1) to top; audio tracks A1 first. */
   tracks: z.array(TrackSchema).default([]),
   markers: z.array(MarkerSchema).default([]),
+  templateRef: TemplateRefSchema.optional(),
+  /** Profile (by id) the short was made with. */
+  profileRef: z.string().min(1).optional(),
 });
 
 export const ProjectSchema = z.object({
@@ -394,6 +430,10 @@ export type LayoutBackground = z.infer<typeof LayoutBackgroundSchema>;
 export type PipCorner = z.infer<typeof PipCornerSchema>;
 export type Region = z.infer<typeof RegionSchema>;
 export type Item = z.infer<typeof ItemSchema>;
+export type Card = z.infer<typeof CardSchema>;
+export type CardValue = z.infer<typeof CardValueSchema>;
+export type SlotValue = z.infer<typeof SlotValueSchema>;
+export type TemplateRef = z.infer<typeof TemplateRefSchema>;
 export type VideoItem = z.infer<typeof VideoItemSchema>;
 export type AudioItem = z.infer<typeof AudioItemSchema>;
 export type TextItem = z.infer<typeof TextItemSchema>;

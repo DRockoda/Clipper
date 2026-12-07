@@ -77,6 +77,8 @@ import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, TRANSITION_DRAG_TYPE } from 
 import { useContent } from '../../state/content';
 import { usePresets } from '../../state/presets';
 import { MEDIA_DRAG_TYPE } from '../MediaPanel';
+import { openContextMenu } from '../ContextMenu';
+import { canReplaceClip, openReplaceMedia, replaceClipMedia } from '../../state/replace';
 import { rulerLabel, rulerTicks } from './ruler';
 import { TimelineItemView } from './TimelineItem';
 
@@ -623,6 +625,15 @@ function TimelineBody({ short }: { short: Short }) {
     const range = mediaId ? sourceSelection(mediaId) : null;
     if (!asset || !range) return;
     e.preventDefault();
+    if (e.altKey) {
+      // Alt+drop onto a clip swaps its file instead of adding a new clip.
+      const target = (e.target as HTMLElement).closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
+      if (target && canReplaceClip(target)) {
+        setMode('timeline');
+        if (replaceClipMedia(target, asset, range.sourceIn)) select([target]);
+        return;
+      }
+    }
     const p = toContent(e);
     let at = snapFrame(timeAt(p.x));
     if (snapping) {
@@ -640,6 +651,17 @@ function TimelineBody({ short }: { short: Short }) {
       const r = insertClip(s, { media: asset, ...range, at, videoTrackIndex, audioTrackIndex, mode: insertMode ? 'insert' : 'overwrite' });
       return { short: r.short, select: r.ids };
     });
+  };
+
+  const onContextMenu = (e: React.MouseEvent): void => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
+    if (!id) return;
+    e.preventDefault();
+    setMode('timeline');
+    if (!selection.includes(id)) select([id]);
+    openContextMenu(e.clientX, e.clientY, [
+      { label: 'Replace media…', disabled: !canReplaceClip(id), onSelect: () => openReplaceMedia(id) },
+    ]);
   };
 
   // ---------------------------------------------------------------- render
@@ -676,6 +698,7 @@ function TimelineBody({ short }: { short: Short }) {
           setDropClip(null);
         }}
         onDrop={onDrop}
+        onContextMenu={onContextMenu}
       >
         <div className="relative" style={{ width: HEADER_W + contentWidth, height: RULER_H + lanesHeight + 24 }}>
           {/* Ruler */}

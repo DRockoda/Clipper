@@ -6,6 +6,8 @@ export interface ShortcutEntry {
   /** Alternatives, each a list of keys pressed together, e.g. [['Ctrl', 'Y'], ['Ctrl', 'Shift', 'Z']]. */
   keys: string[][];
   label: string;
+  /** Set for entries with a single key combination: those can be changed in Settings. */
+  id?: string;
 }
 
 export interface ShortcutGroup {
@@ -15,7 +17,7 @@ export interface ShortcutGroup {
 
 const k = (...combos: string[]): string[][] => combos.map((c) => c.split('+'));
 
-export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
+const RAW_GROUPS: readonly ShortcutGroup[] = [
   {
     title: 'Project',
     entries: [
@@ -94,3 +96,22 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     ],
   },
 ];
+
+// Entries with one combination can be remapped (Settings has no way to split "Previous / next frame" in two).
+// Ctrl+, is handled by the app shell, not the editor, so it stays put.
+const FIXED_LABELS = new Set(['Settings']);
+const slug = (label: string): string =>
+  label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = RAW_GROUPS.map((g) => ({
+  ...g,
+  entries: g.entries.map((e) => (e.keys.length === 1 && !FIXED_LABELS.has(e.label) ? { ...e, id: slug(e.label) } : e)),
+}));
+
+/** Command id → default combination, for the entries that can be changed. */
+export const DEFAULT_COMBOS: ReadonlyMap<string, string> = new Map(
+  SHORTCUT_GROUPS.flatMap((g) => g.entries.flatMap((e) => (e.id ? [[e.id, e.keys[0]!.join('+')] as [string, string]] : []))),
+);

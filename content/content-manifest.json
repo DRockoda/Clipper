@@ -9,6 +9,15 @@
       "size": 328798,
       "sha256": "59935ae7c4a26b7b9ace0e338d57cfc2ce0c4c1343f1a3636937825fa9104522",
       "url": "packs/essentials.json"
+    },
+    {
+      "id": "templates",
+      "name": "Templates",
+      "version": 1,
+      "minAppVersion": "0.6.0",
+      "size": 74655,
+      "sha256": "4cd40cf4182069c62769a95a72be15012ce620ad3f248234862012478052e046",
+      "url": "packs/templates.json"
     }
   ]
 }

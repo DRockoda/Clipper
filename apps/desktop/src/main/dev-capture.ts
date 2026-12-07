@@ -37,6 +37,7 @@ export interface CaptureRequest {
   goldenOnly: boolean;
   link: string | null;
   linkOnly: boolean;
+  templatesOnly: boolean;
 }
 
 export function captureRequest(): CaptureRequest | null {
@@ -59,6 +60,7 @@ export function captureRequest(): CaptureRequest | null {
     goldenOnly: only === 'golden',
     link: process.env['CLIPPER_CAPTURE_LINK'] || null,
     linkOnly,
+    templatesOnly: only === 'templates',
   };
 }
 
@@ -161,6 +163,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
 
   const importViaButton = async (paths: string[], expectTotal: number): Promise<void> => {
     devDialogs.nextPick = paths;
+    // The side panel remembers its tab between runs; the import button lives on Media.
+    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Media')?.click()`);
+    await sleep(200);
     await clickButton('Import media');
     await waitFor('media import', mediaReady(expectTotal), 180_000);
   };
@@ -601,6 +606,205 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     };
   };
 
+  /**
+   * The v0.6 exit check, through the real app: the template gallery draws its thumbnails; a profile
+   * (logo, music, brand colour, default texts) is set up once; three new shorts are made from three
+   * new videos by only choosing the media; every short has the profile's logo and music and they all
+   * share the same structure; the profile exported to a .clipprofile file imports back identical;
+   * Replace media keeps a clip's effects; a remapped shortcut works.
+   */
+  const templatesFlow = async (): Promise<Record<string, unknown>> => {
+    const out: Record<string, unknown> = {};
+    const find = (needle: string): string => `${T}.state().doc.project.media.find((a) => a.name.includes(${JSON.stringify(needle)}))`;
+    const tab = (name: string): Promise<unknown> =>
+      exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(name)})?.click()`);
+
+    // 1. Gallery: every template has a picture that isn't blank.
+    await tab('Templates');
+    await waitFor('template cards', `document.querySelectorAll('[aria-label^="Use template"]').length >= 20`, 15_000);
+    await waitFor(
+      'template thumbnails',
+      `(() => { const imgs = [...document.querySelectorAll('[aria-label^="Use template"] img')]; return imgs.length >= 20 && imgs.every((i) => i.complete && i.naturalWidth > 0); })()`,
+      120_000,
+    );
+    await sleep(500);
+    await shot('17a-templates-gallery-dark');
+    out['gallery'] = await exec(`(() => {
+      const cards = [...document.querySelectorAll('[aria-label^="Use template"]')];
+      const blank = [];
+      for (const card of cards) {
+        const img = card.querySelector('img');
+        const c = new OffscreenCanvas(24, 24);
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0, 24, 24);
+        const d = g.getImageData(0, 0, 24, 24).data;
+        let sum = 0, sq = 0, n = 0;
+        for (let i = 0; i < d.length; i += 4) { const v = (d[i] + d[i + 1] + d[i + 2]) / 3; sum += v; sq += v * v; n++; }
+        const mean = sum / n;
+        if (Math.sqrt(sq / n - mean * mean) < 3) blank.push(card.getAttribute('aria-label'));
+      }
+      return { cards: cards.length, categories: [...document.querySelectorAll('button[aria-pressed]')].map((b) => b.textContent).filter((t) => t && t.length < 24).slice(0, 8), blank };
+    })()`);
+    // Hover starts the animated preview.
+    await exec(
+      `document.querySelector('[aria-label^="Use template"]').parentElement.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`,
+    );
+    await waitFor(
+      'animated thumbnail',
+      `document.querySelector('[aria-label^="Use template"]').querySelector('canvas').style.opacity === '1'`,
+      15_000,
+    );
+    await sleep(400);
+    await shot('17b-template-hover-dark');
+    await exec(
+      `document.querySelector('[aria-label^="Use template"]').parentElement.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))`,
+    );
+    // Search and favourites.
+    await exec(
+      `(() => { const i = document.querySelector('input[aria-label="Search templates"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'tier'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+    );
+    await sleep(300);
+    out['searchTier'] = await exec<number>(`document.querySelectorAll('[aria-label^="Use template"]').length`);
+    await exec(`document.querySelector('button[aria-label^="Add Tier list to favourites"]')?.click()`);
+    await sleep(500);
+    out['favourites'] = await exec<string[]>(`window.clipper.settings.get().then((s) => s.favouriteTemplates)`);
+    await exec(
+      `(() => { const i = document.querySelector('input[aria-label="Search templates"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, ''); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+    );
+
+    // 2. The profile, set up once.
+    const logoPng = await exec<string>(`${T}.magentaLogoPng(128)`);
+    const logoFile = join(request.dir, 'test-logo.png');
+    await writeFile(logoFile, Buffer.from(logoPng, 'base64'));
+    const tone = await exec<{ path: string } | null>(`(() => { const a = ${find('tone')}; return a ? { path: a.origin.path } : null; })()`);
+    if (!tone) throw new Error('tone.mp3 is not in the project');
+    await exec(`${T}.profiles.createProfile('Brand')`);
+    const profileId = await exec<string>(`${T}.profiles.activeProfile().id`);
+    devDialogs.profileAsset = logoFile;
+    const logoRel = await exec<string>(`window.clipper.profiles.addAsset(${JSON.stringify(profileId)}, 'image')`);
+    devDialogs.profileAsset = tone.path;
+    const musicRel = await exec<string>(`window.clipper.profiles.addAsset(${JSON.stringify(profileId)}, 'audio')`);
+    await exec(`(async () => {
+      const p = ${T}.profiles.activeProfile();
+      await ${T}.profiles.saveProfile({ ...p, color: '#ff00ff', brandColors: ['#ff3366'], aspect: '9:16', templateId: 'blur-fill',
+        slotDefaults: { title: 'Made with The Clipper' },
+        logo: { file: ${JSON.stringify(logoRel)}, position: 'top-right', size: 0.2, opacity: 1, margin: 48 },
+        music: { file: ${JSON.stringify(musicRel)}, volumeDb: -20, duck: true },
+        defaultTransition: { type: 'cross-dissolve', duration: 400000 } });
+    })()`);
+    await waitFor('profile saved', `${T}.profiles.activeProfile()?.logo`, 5000);
+    await tab('Shorts');
+    await sleep(500);
+    await shot('17c-shorts-with-profile-dark');
+    await exec(`${T}.profiles.openProfileManager(${JSON.stringify(profileId)})`);
+    await waitFor('profile dialog', `document.querySelector('[role=dialog][aria-label="Profiles"]')`, 5000);
+    await sleep(500);
+    await shot('17d-profile-dialog-dark');
+    await exec(`${T}.profiles.closeProfileManager()`);
+    await sleep(300);
+
+    // 3. Three new shorts from three new videos, only the media chosen.
+    const videos = ['bench_a', 'rotated_phone', 'podcast_two_speakers'];
+    const made: string[] = [];
+    await exec(`${T}.templates.openTemplateDialog({ mode: 'new', templateId: 'blur-fill' })`);
+    await waitFor('fill dialog', `document.querySelector('[role=dialog]')`, 5000);
+    await sleep(800);
+    await shot('17e-template-fill-dark');
+    out['fillTitleDefault'] = await exec<string>(`document.querySelector('[role=dialog] input[aria-label="Headline"]')?.value ?? ''`);
+    await exec(`${T}.templates.openTemplateDialog(null)`);
+    for (const name of videos) {
+      const id = await exec<string>(
+        `(async () => {
+          const t = ${T}.templates.findTemplate('blur-fill');
+          const media = ${find(name)};
+          const values = { ...${T}.templates.startingValues(t), main: { mediaId: media.id, sourceIn: 0 } };
+          await ${T}.templates.createShortFromTemplate(t, values);
+          return ${T}.state().activeShortId;
+        })()`,
+      );
+      made.push(id);
+    }
+    await sleep(800);
+    await shot('17f-three-shorts-dark');
+    const shapes = await exec<Array<Record<string, unknown>>>(`(() => {
+      const ids = ${JSON.stringify(made)};
+      const norm = (s) => JSON.stringify(s.tracks.map((t) => ({ kind: t.kind, name: t.name, items: t.items.filter((i) => i.slotId !== 'profile-music').map((i) => { const { id, mediaId, start, duration, sourceIn, linkGroupId, fadeIn, fadeOut, ...rest } = i; return rest; }) })));
+      return ids.map((id) => {
+        const s = ${T}.state().doc.project.shorts.find((x) => x.id === id);
+        const items = s.tracks.flatMap((t) => t.items);
+        const names = Object.fromEntries(${T}.state().doc.project.media.map((m) => [m.id, m.name]));
+        return {
+          template: s.templateRef?.id, profile: s.profileRef,
+          media: [...new Set(items.filter((i) => i.slotId === 'main').map((i) => names[i.mediaId]))],
+          logo: items.filter((i) => i.slotId === 'profile-logo').length,
+          music: items.filter((i) => i.slotId === 'profile-music').length,
+          title: items.find((i) => i.type === 'text')?.content,
+          seconds: ${T}.core.shortDuration(s) / 1e6,
+          shape: norm(s),
+        };
+      });
+    })()`);
+    out['shorts'] = shapes.map((s) => ({ ...s, shape: undefined }));
+    out['sameShape'] = shapes.every((s) => s['shape'] === shapes[0]!['shape']);
+    // The exported frame shows the logo in the top-right corner.
+    out['logoPixels'] = await exec(`${T}.stillMagenta(${JSON.stringify(made[2])}, 1e6)`);
+    const before = await jobIds();
+    await exec(
+      `${T}.exports.exportShorts([${JSON.stringify(made[2])}], { ...${T}.core.DEFAULT_EXPORT_OPTIONS, resolution: '720', normalizeLoudness: false })`,
+    );
+    const [job] = await waitForExports(before, 1);
+    out['export'] = await probeExport(job!.path);
+
+    // 4. Replace media keeps what the clip had.
+    await exec(`${T}.editor.setActiveShort(${JSON.stringify(made[0])})`);
+    const replaced = await exec<Record<string, unknown>>(`(async () => {
+      const s = ${T}.editor.activeShort();
+      const clip = s.tracks.flatMap((t) => t.items).find((i) => i.type === 'video' && i.slotId === 'main');
+      ${T}.editor.addEffectTo('punch-in', clip.id);
+      const other = ${find('rotated_phone')};
+      const ok = ${T}.replace.replaceClipMedia(clip.id, other, 0);
+      const after = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => i.id === clip.id);
+      return { ok, mediaChanged: after.mediaId === other.id, effects: after.effects.length, fit: after.fit, sameLength: after.duration <= clip.duration };
+    })()`);
+    out['replace'] = replaced;
+    await exec(`${T}.editor.undo(); ${T}.editor.undo()`);
+
+    // 5. The profile file round-trips.
+    const file = join(request.dir, 'brand.clipprofile');
+    devDialogs.profileExport = file;
+    out['exportedTo'] = baseName((await exec<string | null>(`window.clipper.profiles.exportFile(${JSON.stringify(profileId)})`)) ?? '');
+    devDialogs.profileImport = file;
+    out['roundTrip'] = await exec(`(async () => {
+      const a = ${T}.profiles.activeProfile();
+      const b = await window.clipper.profiles.importFile();
+      const hash = async (id, rel) => { const buf = await window.clipper.profiles.readAsset(id, rel); const d = await crypto.subtle.digest('SHA-256', buf); return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join(''); };
+      const strip = (p) => JSON.stringify({ ...p, id: 'x', name: 'x' });
+      return {
+        sameProfile: strip(a) === strip(b),
+        newId: a.id !== b.id,
+        sameLogo: (await hash(a.id, a.logo.file)) === (await hash(b.id, b.logo.file)),
+        sameMusic: (await hash(a.id, a.music.file)) === (await hash(b.id, b.music.file)),
+      };
+    })()`);
+
+    // 6. A remapped shortcut: Razor moves from C to X.
+    out['shortcut'] = await exec(`(async () => {
+      const send = (key, code) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
+      await window.clipper.settings.update({ shortcuts: { razor: 'X' } });
+      await new Promise((r) => setTimeout(r, 200));
+      ${T}.state(); const set = (tool) => ${T}.editor.useEditor.setState({ tool });
+      set('select'); send('c', 'KeyC'); const afterOld = ${T}.state().tool;
+      send('x', 'KeyX'); const afterNew = ${T}.state().tool;
+      await window.clipper.settings.update({ shortcuts: {} });
+      set('select');
+      return { afterOld, afterNew };
+    })()`);
+
+    // Leave the profile off so later steps start clean.
+    await exec(`${T}.profiles.setActiveProfile(null)`);
+    return out;
+  };
+
   try {
     await mkdir(request.dir, { recursive: true });
     if (wc.isLoading()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()));
@@ -618,7 +822,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(600);
     await shot('01-welcome-dark');
 
-    if (!request.linkOnly) report['goldenFrames'] = await goldenFrames(exec, request);
+    if (!request.linkOnly && !request.templatesOnly) report['goldenFrames'] = await goldenFrames(exec, request);
     if (request.goldenOnly) {
       report['ok'] = true;
       return;
@@ -639,6 +843,11 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
         `${T}.state().doc.project.media.map((a) => ({ id: a.id, status: ${T}.state().media[a.id]?.status ?? 'missing', name: a.name, hasVideo: a.hasVideo }))`,
       );
       report['media'] = media;
+      if (request.templatesOnly) {
+        report['templates'] = await templatesFlow();
+        report['ok'] = true;
+        return;
+      }
       const video = media.find((m) => m.hasVideo && m.status === 'ready');
       if (video) {
         await exec(`${T}.editor.selectMedia(${JSON.stringify(video.id)})`);
@@ -758,6 +967,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
         report['content'] = await contentPacks();
         const podcast = media.find((m) => m.name.includes('podcast_two_speakers') && m.status === 'ready');
         if (podcast) report['layout'] = await podcastLayout(podcast.id);
+        report['templates'] = await templatesFlow();
         await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Media')?.click()`);
       }
     }

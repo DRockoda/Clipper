@@ -15,6 +15,7 @@ import { useContent } from '../state/content';
 import { activeShort, addEffectTo, addTextFromPreset, addTransitionAt, applyEffectPresetTo, useEditor } from '../state/editor';
 import { shortTime } from '../state/playback';
 import { removePreset, usePresets } from '../state/presets';
+import { addSelectedTextToProfile, removeProfileTextPreset, useActiveProfile } from '../state/profiles';
 import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, TRANSITION_DRAG_TYPE } from './drag-types';
 
 function playhead(): number {
@@ -115,10 +116,39 @@ export function TextLibrary() {
   const saved = usePresets((s) => s.text);
   const presets = useContent((s) => s.library.textPresets);
   const hasShort = useEditor((s) => !!activeShort(s));
+  const profile = useActiveProfile();
+  const plainTextSelected = useEditor((s) => {
+    const short = activeShort(s);
+    return !!short?.tracks.some((t) => t.items.some((it) => s.selection.includes(it.id) && it.type === 'text' && !it.card));
+  });
   if (!hasShort) return <p className="p-2 text-xs text-muted">Open or create a short to add text.</p>;
   return (
     <>
       <p className="mb-2 px-0.5 text-[11px] text-subtle">Click a style to add it at the playhead. Edit the words in the Inspector.</p>
+      {profile && (
+        <Group title={`${profile.name} styles`}>
+          <div className="grid grid-cols-2 gap-1.5">
+            {profile.textPresets.map((p) => (
+              <TextCard
+                key={p.id}
+                name={p.name}
+                content={p.content}
+                style={p.style}
+                onAdd={() => addTextFromPreset(p, playhead())}
+                onRemove={() => void removeProfileTextPreset(p.id)}
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            disabled={!plainTextSelected}
+            onClick={() => void addSelectedTextToProfile(`Style ${profile.textPresets.length + 1}`)}
+            className="mt-1.5 h-7 w-full rounded-md border border-dashed border-border text-xs text-muted hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Add selected text to profile
+          </button>
+        </Group>
+      )}
       {saved.length > 0 && (
         <Group title="My styles">
           <div className="grid grid-cols-2 gap-1.5">

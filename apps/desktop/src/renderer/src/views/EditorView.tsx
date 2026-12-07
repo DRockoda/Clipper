@@ -1,12 +1,15 @@
 import { Upload } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { ContextMenuHost } from '../editor/ContextMenu';
 import { Notices, UnsavedPrompt } from '../editor/Dialogs';
+import { ReplaceMediaDialog } from '../editor/ReplaceMediaDialog';
 import { ExportDialog } from '../editor/ExportDialog';
 import { ExportQueue } from '../editor/ExportQueue';
 import { LinkImportDialog } from '../editor/LinkImportDialog';
 import { PreviewPanel } from '../editor/PreviewPanel';
 import { SidePanel } from '../editor/SidePanel';
 import { handleShortcut, registerExportShortcut } from '../editor/shortcuts';
+import { TemplateDialogs } from '../editor/templates/TemplateDialogs';
 import { Timeline } from '../editor/timeline/Timeline';
 import { importFiles, newProject, notify, useEditor } from '../state/editor';
 import { useApp } from '../store';
@@ -42,6 +45,9 @@ export function EditorView() {
       {hasDoc ? <Workspace /> : <WelcomeView />}
       {dialog === 'export' && hasDoc && <ExportDialog onClose={() => openDialog(null)} />}
       {dialog === 'link' && hasDoc && <LinkImportDialog onClose={() => openDialog(null)} />}
+      {hasDoc && <TemplateDialogs />}
+      {hasDoc && <ReplaceMediaDialog />}
+      <ContextMenuHost />
       <UnsavedPrompt />
       <ExportQueue />
       <Notices />

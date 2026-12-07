@@ -6,12 +6,14 @@ import { Inspector } from './Inspector';
 import { EffectsLibrary, TextLibrary, TransitionsLibrary } from './LibraryPanel';
 import { MediaPanel } from './MediaPanel';
 import { ShortsPanel } from './ShortsPanel';
+import { TemplatesPanel } from './TemplatesPanel';
 
-export type SideTab = 'media' | 'shorts' | 'text' | 'effects' | 'transitions' | 'inspector';
+export type SideTab = 'media' | 'shorts' | 'templates' | 'text' | 'effects' | 'transitions' | 'inspector';
 
 const TABS: Array<{ id: SideTab; label: string }> = [
   { id: 'media', label: 'Media' },
   { id: 'shorts', label: 'Shorts' },
+  { id: 'templates', label: 'Templates' },
   { id: 'text', label: 'Text' },
   { id: 'effects', label: 'Effects' },
   { id: 'transitions', label: 'Transitions' },
@@ -50,7 +52,7 @@ export function SidePanel() {
     if (selectionKey && mode === 'timeline') openSideTab('inspector');
   }, [selectionKey, mode]);
   const tabs = (
-    <div role="tablist" aria-label="Library" className="-ml-1 flex gap-0.5 normal-case">
+    <div role="tablist" aria-label="Library" className="no-scrollbar -ml-1 flex min-w-0 gap-0.5 overflow-x-auto normal-case">
       {TABS.map((t) => (
         <button
           key={t.id}
@@ -59,7 +61,7 @@ export function SidePanel() {
           aria-selected={tab === t.id}
           onClick={() => openSideTab(t.id)}
           className={cn(
-            'relative h-7 rounded-md px-2 text-[11px] font-semibold tracking-normal',
+            'relative h-7 shrink-0 rounded-md px-1.5 text-[11px] font-semibold tracking-normal',
             tab === t.id ? 'bg-surface-3 text-text' : 'text-subtle hover:text-text',
           )}
         >
@@ -79,6 +81,12 @@ export function SidePanel() {
       return (
         <Panel title={tabs}>
           <ShortsPanel />
+        </Panel>
+      );
+    case 'templates':
+      return (
+        <Panel title={tabs}>
+          <TemplatesPanel />
         </Panel>
       );
     case 'inspector':

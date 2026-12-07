@@ -109,15 +109,18 @@ Built; decisions in [ADR 0006](adr/0006-v0.4-layouts.md).
 **Exit:** a gameplay short with an animated pop-out zoom on a detail, plus a blurred-out face that follows the person with keyframes.
 
 ### v0.6 "Templates & Profiles" (req #8, #12)
-- **Template engine:** slots (video, image, text, audio, layout regions, post-card data), "fill slots" flow, save any short as a template.
-- **Gallery** with animated thumbnails, categories, search, favourites.
-- **All v1 templates** (SPEC §6.10): post cards (tweet/X, Reddit story, comment reply, chat story), gameplay & streamer, talking & podcast, text-driven (text story, facts, quote, top-N, tier list, would-you-rather, quiz with timer, POV, meme, lyric captions).
+Built; decisions in [ADR 0007](adr/0007-v0.6-templates-profiles.md).
+
+- [x] **Template engine:** slots (video, image, text, audio, layout regions, post-card data), "fill slots" flow, save any short as a template.
+- [x] **Gallery** with animated thumbnails, categories, search, favourites.
+- [x] **All v1 templates** (SPEC §6.10): post cards (tweet/X, Reddit story, comment reply, chat story), gameplay & streamer, talking & podcast, text-driven (text story, facts, quote, top-N, tier list, would-you-rather, quiz with timer, POV, meme, lyric captions).
   - Templates that use voiceover or auto captions work with typed text in this stage. Stage 3 adds the AI voice and automatic captions to them.
-- **Template packs** delivered through content updates.
-- **Profiles:** everything listed in SPEC §6.11, profile switcher, **Replace media** keeping all settings, `.clipprofile` export/import.
-- Customizable keyboard shortcuts.
+- [x] **Template packs** delivered through content updates.
+- [x] **Profiles:** everything listed in SPEC §6.11, profile switcher, **Replace media** keeping all settings, `.clipprofile` export/import.
+- [x] Customizable keyboard shortcuts.
 
 **Exit:** set up a profile once, then produce three new shorts from three new videos by only swapping media; send the profile file to a friend and get an identical result on their PC.
+- [x] `npm run e2e -- --templates-only` does it through the app: a profile with logo and music, three shorts from three videos that differ only in media, the logo in an exported frame, and a `.clipprofile` that imports back with identical files. The same file on a second PC is covered at the store level (pack on one root, unpack on another).
 
 ---
 
