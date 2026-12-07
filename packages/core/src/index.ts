@@ -24,3 +24,4 @@ export * from './cards';
 export * from './template';
 export * from './profile';
 export * from './replace-media';
+export * from './music';

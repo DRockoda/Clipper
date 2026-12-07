@@ -41,9 +41,10 @@ const goldenOnly = process.argv.includes('--golden-only');
 const linkOnly = process.argv.includes('--link-only');
 const templatesOnly = process.argv.includes('--templates-only');
 const masksOnly = process.argv.includes('--masks-only');
+const musicOnly = process.argv.includes('--music-only');
 const linkArg = process.argv.find((a) => a === '--link' || a.startsWith('--link='));
 const link = linkArg || linkOnly ? linkArg?.split('=').slice(1).join('=') || 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' : null;
-const skipSync = goldenOnly || linkOnly || templatesOnly || masksOnly || process.argv.includes('--skip-sync');
+const skipSync = goldenOnly || linkOnly || templatesOnly || masksOnly || musicOnly || process.argv.includes('--skip-sync');
 
 /** Thresholds. */
 const MAX_GOLDEN_DIFF = 6; // mean absolute difference, 0..255, at 64 px wide
@@ -77,6 +78,7 @@ if (goldenOnly) env.CLIPPER_CAPTURE_ONLY = 'golden';
 if (linkOnly) env.CLIPPER_CAPTURE_ONLY = 'link';
 if (templatesOnly) env.CLIPPER_CAPTURE_ONLY = 'templates';
 if (masksOnly) env.CLIPPER_CAPTURE_ONLY = 'masks';
+if (musicOnly) env.CLIPPER_CAPTURE_ONLY = 'music';
 if (link) env.CLIPPER_CAPTURE_LINK = link;
 else delete env.CLIPPER_CAPTURE_LINK;
 if (!skipSync) env.CLIPPER_CAPTURE_SYNC = sync;
@@ -133,7 +135,76 @@ function startContentServer() {
     ),
   );
 }
+/**
+ * A stand-in for Openverse: ten tracks per search with mixed licences and lengths, a waveform, the audio file
+ * (fixtures/tone.mp3) and a 429 for the search "ratelimit". Every request is logged so the run can check what
+ * the app asked for.
+ */
+function startMusicServer() {
+  const tone = readFileSync(join(fixtures, 'tone.mp3'));
+  const requests = [];
+  const uuid = (prefix, n) => `${prefix}-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const licences = [
+    ['cc0', '1.0'],
+    ['by', '4.0'],
+    ['by-sa', '4.0'],
+    ['by-nc', '4.0'],
+    ['by-nd', '4.0'],
+  ];
+  const lengths = [6000, 45000, 200000, 20000, 90000];
+  let origin = '';
+  const tracks = (sfx, q) =>
+    Array.from({ length: 10 }, (_, i) => {
+      const id = uuid(sfx ? 'bbbbbbbb' : 'aaaaaaaa', i + 1);
+      const [license, version] = licences[i % licences.length];
+      return {
+        id,
+        title: `${sfx ? 'Effect' : 'Track'} ${i + 1} (${q})`,
+        creator: `Artist ${i + 1}`,
+        creator_url: `https://example.org/artist/${i + 1}`,
+        url: `${origin}/files/${id}.mp3`,
+        license,
+        license_version: version,
+        license_url: `https://creativecommons.org/licenses/${license}/${version}/`,
+        source: sfx ? 'freesound' : 'jamendo',
+        foreign_landing_url: `https://example.org/track/${id}`,
+        duration: lengths[i % lengths.length],
+        genres: ['pop'],
+        mature: false,
+      };
+    });
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    requests.push({ path: url.pathname, query: url.search });
+    const json = (status, body, headers = {}) => {
+      res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
+      res.end(JSON.stringify(body));
+    };
+    if (url.pathname === '/v1/audio/') {
+      const q = url.searchParams.get('q') ?? '';
+      if (q === 'ratelimit') return json(429, { detail: 'Request was throttled.' }, { 'Retry-After': '30' });
+      const results = tracks(url.searchParams.get('source') === 'freesound', q);
+      return json(200, { result_count: results.length, page_count: 1, page_size: 20, page: 1, results });
+    }
+    if (/^\/v1\/audio\/[0-9a-f-]{36}\/waveform\/$/.test(url.pathname))
+      return json(200, { points: Array.from({ length: 200 }, (_, i) => Math.abs(Math.sin(i / 9))) });
+    if (/^\/files\/[0-9a-f-]{36}\.mp3$/.test(url.pathname)) {
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': tone.length });
+      return res.end(tone);
+    }
+    json(404, {});
+  });
+  return new Promise((resolve) =>
+    server.listen(0, '127.0.0.1', () => {
+      origin = `http://127.0.0.1:${server.address().port}`;
+      resolve({ server, requests, url: `${origin}/v1` });
+    }),
+  );
+}
 const content = goldenOnly || linkOnly ? null : await startContentServer();
+const musicServer = goldenOnly || linkOnly ? null : await startMusicServer();
+if (musicServer) env.CLIPPER_OPENVERSE_URL = musicServer.url;
+else delete env.CLIPPER_OPENVERSE_URL;
 if (content) env.CLIPPER_CONTENT_MANIFEST = content.url;
 else delete env.CLIPPER_CONTENT_MANIFEST;
 
@@ -147,6 +218,7 @@ const code = await new Promise((resolve) => {
 });
 
 content?.server.close();
+musicServer?.server.close();
 const reportPath = join(outDir, 'capture-report.json');
 if (!existsSync(reportPath)) {
   console.error(`No report (electron exited with ${code}).`);
@@ -201,6 +273,87 @@ function checkMasks() {
   check(
     x?.clips === 2 && Math.abs((x.durationSec ?? 0) - 6) <= MAX_DURATION_ERROR && x.streams.some((s) => s.startsWith('video')),
     `masks: the short exports with both layers (${x?.durationSec?.toFixed(2)} s)`,
+  );
+}
+
+/** v0.9: the music and sound-effect browser against a stand-in Openverse. */
+function checkMusic() {
+  const m = report.music;
+  if (!m) return check(false, 'music: not run');
+  const asked = musicServer.requests;
+  const searches = asked.filter((r) => r.path === '/v1/audio/');
+  const param = (r, k) => new URLSearchParams(r.query).get(k);
+  check(
+    m.safeRows >= 3 && m.safeBadges.every((b) => /^(CC0|CC BY( 4\.0)?|CC BY-SA( 4\.0)?|Public Domain)/.test(b) && !/NC|ND/.test(b)),
+    `music: a search from the box lists only licences safe to monetize (${m.safeRows} tracks: ${[...new Set(m.safeBadges)].join(', ')})`,
+  );
+  check(m.defaultLicence === 'safe', `music: the default licence filter is "safe" (${m.defaultLicence})`);
+  check(
+    m.anyRows > m.safeRows && m.anyBadges.some((b) => /NC/.test(b)) && m.ncWarning === true,
+    `music: "Any licence" adds non-commercial tracks (${m.safeRows} to ${m.anyRows}) and warns`,
+  );
+  check(
+    m.shortOnly?.length > 0 && m.shortOnly.every((d) => d < 30_000),
+    `music: the length filter keeps tracks under 30 s (${m.shortOnly?.join(', ')} ms)`,
+  );
+  check(m.chip === 'chill', `music: a mood chip runs its saved search ("${m.chip}")`);
+  const musicReq = searches.find((r) => param(r, 'q') === 'upbeat piano');
+  check(
+    param(musicReq ?? { query: '' }, 'category') === 'music' &&
+      param(musicReq ?? { query: '' }, 'license_type') === 'commercial,modification' &&
+      param(musicReq ?? { query: '' }, 'mature') === 'false',
+    `music: the request asks for music, commercial + modification, nothing mature (${musicReq?.query})`,
+  );
+  const anyReq = searches.filter((r) => param(r, 'q') === 'upbeat piano' && !param(r, 'license_type'));
+  check(anyReq.length === 1, `music: "Any licence" sends no licence filter (${anyReq.length} request)`);
+  const sfxReq = searches.find((r) => param(r, 'q') === 'whoosh');
+  check(param(sfxReq ?? { query: '' }, 'source') === 'freesound', `music: sound effects ask the Freesound source (${sfxReq?.query})`);
+  const same = searches.filter((r) => param(r, 'q') === 'upbeat piano' && param(r, 'license_type') === 'commercial,modification');
+  check(same.length === 1, `music: the same search a second time is answered from the saved results (${same.length} request)`);
+  check(m.outlineBars >= 50 && m.previewProgress >= 0, `music: preview plays and its outline arrives (${m.outlineBars} bars)`);
+  check(m.previewStoppedByPlay === true, 'music: starting the timeline stops the preview');
+  const it = m.music?.items?.[0];
+  check(
+    m.music?.before === 0 && m.music.items.length === 1 && it && Math.abs(it.start - 2e6) < 1000 && it.end <= m.shortLen + 1000,
+    `music: Add to timeline puts the track at the playhead and ends it by the end of the short (${it?.start} to ${it?.end} of ${m.shortLen})`,
+  );
+  check(
+    it && it.volumeDb === -14 && it.fadeOut > 0 && it.fadeOut <= 1_000_000,
+    `music: the track sits under the voice at ${it?.volumeDb} dB with a fade-out of ${it?.fadeOut} µs`,
+  );
+  check(
+    /^Music: "Track \d+ \(chill\)" by Artist \d+ \((CC0|CC BY|CC BY-SA)/.test(m.creditsText) && m.creditsFooter.startsWith('1 credited'),
+    `music: the credit line is made for the video description (${JSON.stringify(m.creditsText)})`,
+  );
+  check(m.copyEnabled === true, 'music: "Copy credits" is available once a track is used');
+  check(
+    m.afterUndo === 0 && m.afterRedo === 1,
+    `music: one undo removes the track and its credit; redo brings both back (${m.afterUndo}, ${m.afterRedo})`,
+  );
+  const both = m.bothCredits?.split('\n') ?? [];
+  check(
+    both.length === 2 && both.some((l) => l.startsWith('Sound effect: ')) && both.some((l) => l.startsWith('Music: ')),
+    `music: a sound effect is credited too, one line each (${both.length} lines)`,
+  );
+  const sfx = m.both?.find((x) => x.title.startsWith('Effect'));
+  check(
+    sfx && Math.abs(sfx.start - 0.5e6) < 1000 && !sfx.volumeDb,
+    `music: the sound effect plays at the playhead at full level (${sfx?.start}, ${sfx?.volumeDb ?? 0} dB)`,
+  );
+  check(m.fileKept === true, `music: the downloaded track is kept in the app's folder (${m.filePath})`);
+  const downloads = asked.filter((r) => r.path.startsWith('/files/'));
+  const per = new Map();
+  for (const d of downloads) per.set(d.path, (per.get(d.path) ?? 0) + 1);
+  check(
+    downloads.length >= 2 && [...per.values()].every((n) => n === 1),
+    `music: each file is downloaded once (${[...per.values()].join(', ')})`,
+  );
+  check(/break|minute/i.test(m.rateLimit ?? ''), `music: a rate-limited source gives a plain message ("${m.rateLimit}")`);
+  check(searches.filter((r) => param(r, 'q') === 'ratelimit').length <= 1, 'music: a rate-limited search is not repeated at once');
+  const x = m.export;
+  check(
+    !!x && x.streams.some((s) => s.startsWith('audio')) && Math.abs((x.durationSec ?? 0) - (m.shortLen ?? 0) / 1e6) <= MAX_DURATION_ERROR,
+    `music: the short exports with its sound (${x?.durationSec?.toFixed(2)} s)`,
   );
 }
 
@@ -278,6 +431,11 @@ if (link) {
       `link import: ${l.fromLink} shorts cut from the section and batch-exported (${batch.map((f) => `${f.short} ${f.durationSec?.toFixed(2)} s`).join(', ')})`,
     );
   } else check(false, 'link import: not run');
+}
+if (musicOnly) {
+  checkMusic();
+  console.log(`\n${lines.join('\n')}\n\nScreenshots and report: ${outDir}`);
+  process.exit(failures.length ? 1 : 0);
 }
 if (masksOnly) {
   checkMasks();
@@ -502,6 +660,7 @@ if (!goldenOnly && !linkOnly) {
 
 if (!goldenOnly && !linkOnly) checkTemplates();
 if (!goldenOnly && !linkOnly) checkMasks();
+if (!goldenOnly && !linkOnly) checkMusic();
 
 if (!goldenOnly) {
   const s = report.settings;

@@ -5,10 +5,11 @@ import { useEditor } from '../state/editor';
 import { Inspector } from './Inspector';
 import { EffectsLibrary, TextLibrary, TransitionsLibrary } from './LibraryPanel';
 import { MediaPanel } from './MediaPanel';
+import { MusicPanel } from './MusicPanel';
 import { ShortsPanel } from './ShortsPanel';
 import { TemplatesPanel } from './TemplatesPanel';
 
-export type SideTab = 'media' | 'shorts' | 'templates' | 'text' | 'effects' | 'transitions' | 'inspector';
+export type SideTab = 'media' | 'shorts' | 'templates' | 'text' | 'effects' | 'transitions' | 'music' | 'inspector';
 
 const TABS: Array<{ id: SideTab; label: string }> = [
   { id: 'media', label: 'Media' },
@@ -17,6 +18,7 @@ const TABS: Array<{ id: SideTab; label: string }> = [
   { id: 'text', label: 'Text' },
   { id: 'effects', label: 'Effects' },
   { id: 'transitions', label: 'Transitions' },
+  { id: 'music', label: 'Music' },
   { id: 'inspector', label: 'Inspector' },
 ];
 
@@ -61,7 +63,7 @@ export function SidePanel() {
           aria-selected={tab === t.id}
           onClick={() => openSideTab(t.id)}
           className={cn(
-            'relative h-7 shrink-0 rounded-md px-1.5 text-[11px] font-semibold tracking-normal',
+            'relative h-7 shrink-0 rounded-md px-1 text-[11px] font-semibold tracking-normal',
             tab === t.id ? 'bg-surface-3 text-text' : 'text-subtle hover:text-text',
           )}
         >
@@ -87,6 +89,12 @@ export function SidePanel() {
       return (
         <Panel title={tabs}>
           <TemplatesPanel />
+        </Panel>
+      );
+    case 'music':
+      return (
+        <Panel title={tabs}>
+          <MusicPanel />
         </Panel>
       );
     case 'inspector':

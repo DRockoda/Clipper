@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BUILTIN_MUSIC_COLLECTIONS, MusicCollectionSchema, type MusicCollection } from './music';
 import { TextAnimationSchema, TextStyleSchema } from './schema/project';
 import { TemplateSchema, type Template } from './template';
 import {
@@ -87,6 +88,8 @@ export const ContentPackSchema = z.object({
   looks: z.array(PackLookSchema).max(50).default([]),
   safeZones: z.array(SafeZoneSchema).max(20).default([]),
   templates: z.array(TemplateSchema).max(200).default([]),
+  /** Moods and sound-effect sets: saved searches for the music browser. */
+  musicCollections: z.array(MusicCollectionSchema).max(100).default([]),
 });
 
 export const ContentManifestSchema = z.object({
@@ -310,6 +313,7 @@ export interface ContentLibrary {
   looks: ContentLook[];
   safeZones: SafeZone[];
   templates: PackTemplate[];
+  musicCollections: MusicCollection[];
   problems: string[];
 }
 
@@ -334,6 +338,7 @@ export function buildLibrary(packs: readonly ContentPack[], options: { hasEffect
   let looks: ContentLook[] = [];
   let safeZones: SafeZone[] = [...BUILTIN_SAFE_ZONES];
   let templates: PackTemplate[] = [];
+  let musicCollections: MusicCollection[] = [...BUILTIN_MUSIC_COLLECTIONS];
   for (const pack of packs) {
     textPresets = mergeById(textPresets, pack.textPresets);
     const usable = pack.effectPresets.filter((p) => {
@@ -359,8 +364,9 @@ export function buildLibrary(packs: readonly ContentPack[], options: { hasEffect
       templates,
       pack.templates.map((t) => ({ ...t, packId: pack.id })),
     );
+    musicCollections = mergeById(musicCollections, pack.musicCollections);
   }
-  return { textPresets, effectPresets, looks, safeZones, templates, problems };
+  return { textPresets, effectPresets, looks, safeZones, templates, musicCollections, problems };
 }
 
 /** Checks a downloaded pack fully (schema and every look) before it is installed. */

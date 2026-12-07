@@ -5,13 +5,22 @@ import { homedir, release } from 'node:os';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { IPC, type ExportJob, type ExportRequest, type ExportWorkResult, type LinkJob, type ToolsStatus } from '../shared/ipc';
+import {
+  IPC,
+  type ExportJob,
+  type ExportRequest,
+  type ExportWorkResult,
+  type LinkJob,
+  type MusicFile,
+  type ToolsStatus,
+} from '../shared/ipc';
 import type { Settings } from '../shared/settings';
 import { contentCacheDir, createContentStore } from './content';
 import { diagnosticsText } from './diagnostics';
 import { gpuSummary } from './ipc';
 import { log } from './logging';
-import { cacheDir, ffmpegAvailable, repoRoot } from './paths';
+import { cacheDir, ffmpegAvailable, localDataDir, repoRoot } from './paths';
+import { MusicError, OPENVERSE_URL, OpenverseClient } from './openverse';
 import { folderSize } from './projects';
 import { toolsDir } from './tools-manager';
 import { devDialogs } from './dev-dialogs';
@@ -35,6 +44,7 @@ export interface Services {
   links: LinkImporter;
   exports: ExportQueue;
   content: ContentStore;
+  music: OpenverseClient;
 }
 
 /** Where link downloads go unless the user picked a folder. */
@@ -204,6 +214,46 @@ export function registerServices({ getWindow, registry }: ServiceDeps): Services
     return tools.getStatus();
   });
 
+  // ---------------------------------------------------------------- music and sound effects
+  // A test server stands in for the source only in an unpackaged development run.
+  const testSource = app.isPackaged ? undefined : process.env['CLIPPER_OPENVERSE_URL'];
+  const music = new OpenverseClient({ dir: join(localDataDir(), 'music'), baseUrl: testSource ?? OPENVERSE_URL, allowLocal: !!testSource });
+  /** Errors reach the renderer as their message only, so say it in words. */
+  const plain = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (err) {
+      if (err instanceof MusicError) throw new Error(err.message, { cause: err });
+      throw err;
+    }
+  };
+  const trackId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+  handle(IPC.musicSearch, (_e, request: unknown) =>
+    plain(() =>
+      music.search(
+        z
+          .object({
+            query: z.string().trim().min(1).max(100),
+            kind: z.enum(['music', 'sfx']),
+            licence: z.enum(['safe', 'commercial', 'any']),
+            duration: z.enum(['any', 'short', 'medium', 'long']),
+            page: z.number().int().min(1).max(12),
+          })
+          .parse(request),
+      ),
+    ),
+  );
+  handle(IPC.musicFetch, (_e, id: unknown) =>
+    plain(async (): Promise<MusicFile> => {
+      const track = trackId.parse(id);
+      const path = await music.download(track);
+      registry.allow(path);
+      const file = registry.register(path);
+      return { id: track, path, url: file.url, name: file.name };
+    }),
+  );
+  handle(IPC.musicWaveform, (_e, id: unknown) => plain(() => music.waveform(trackId.parse(id))));
+
   // ---------------------------------------------------------------- links
   handle(IPC.linksProbe, (_e, url: unknown) => links.probe(z.string().min(8).max(2000).parse(url)));
   handle(IPC.linksEnqueue, (_e, url: unknown, quality: unknown, section: unknown) =>
@@ -255,7 +305,7 @@ export function registerServices({ getWindow, registry }: ServiceDeps): Services
     exports.workerFail(jobId.parse(id), z.string().max(4000).parse(message)),
   );
 
-  return { settings, tools, links, exports, content };
+  return { settings, tools, links, exports, content, music };
 }
 
 async function pickFolder(win: BrowserWindow | null, title: string, defaultPath: string): Promise<string | null> {

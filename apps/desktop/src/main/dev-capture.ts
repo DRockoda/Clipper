@@ -2,13 +2,13 @@ import { measureLoudness, runProcess } from '@clipper/media';
 import { app, nativeImage, type BrowserWindow } from 'electron';
 import type { ExportJob } from '../shared/ipc';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { beepOnsets, flashTimes, frameMeans, meanAbsDiff, pairSync, type SyncReport } from './av-sync';
 import { devDialogs } from './dev-dialogs';
 import { log } from './logging';
 import type { MediaRegistry } from './media-registry';
-import { ffmpegPath, ffprobePath } from './paths';
+import { ffmpegPath, ffprobePath, localDataDir } from './paths';
 
 /**
  * Development-only end-to-end run. With CLIPPER_CAPTURE=<dir> an unpackaged build walks the main
@@ -39,6 +39,7 @@ export interface CaptureRequest {
   linkOnly: boolean;
   templatesOnly: boolean;
   masksOnly: boolean;
+  musicOnly: boolean;
 }
 
 export function captureRequest(): CaptureRequest | null {
@@ -63,6 +64,7 @@ export function captureRequest(): CaptureRequest | null {
     linkOnly,
     templatesOnly: only === 'templates',
     masksOnly: only === 'masks',
+    musicOnly: only === 'music',
   };
 }
 
@@ -958,6 +960,180 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     return out;
   };
 
+  /**
+   * The v0.9 music browser exit check, against a stand-in Openverse: search from the box, the licence and length
+   * filters, a mood chip, preview with its outline, "Add to timeline" (at the playhead, cut to the end, quiet, with
+   * its credit; one undo), a sound effect, the credits text, a 429 message, and an export that carries the sound.
+   */
+  /** The stand-in server's files live in the app's real music folder: take them away so every run downloads them afresh. */
+  const dropStandInFiles = async (): Promise<void> => {
+    const dir = join(localDataDir(), 'music', 'files');
+    const names = await readdir(dir).catch(() => [] as string[]);
+    await Promise.all(names.filter((n) => /^(aaaaaaaa|bbbbbbbb)-0000-4000-8000-/.test(n)).map((n) => rm(join(dir, n), { force: true })));
+  };
+  const musicFlow = async (mediaId: string): Promise<Record<string, unknown>> => {
+    await dropStandInFiles();
+    const out: Record<string, unknown> = {};
+    const id = JSON.stringify(mediaId);
+    const M = `${T}.music.useMusic.getState()`;
+    const rows = (): Promise<number> => exec<number>('document.querySelectorAll("[data-track]").length');
+    const badges = (): Promise<string[]> =>
+      exec<string[]>('[...document.querySelectorAll("[data-track]")].map((r) => r.querySelector("span[title]")?.textContent ?? "")');
+    const box = (value: string): Promise<unknown> =>
+      exec(
+        `(() => { const el = document.querySelector('input[aria-label="Search music"], input[aria-label="Search sound effects"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+      );
+    const pick = (label: string, value: string): Promise<unknown> =>
+      exec(
+        `(() => { const el = document.querySelector('select[aria-label=${JSON.stringify(label)}]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('change', { bubbles: true })); })()`,
+      );
+    /** The tracks of the short that came from the music browser. */
+    const credited = (): Promise<
+      Array<{ mediaId: string; start: number; end: number; volumeDb: number | null; fadeOut: number | null; title: string }>
+    > =>
+      exec(
+        `(() => { const p = ${T}.state().doc.project; const s = ${T}.editor.activeShort(); return s.tracks.filter((t) => t.kind === 'audio').flatMap((t) => t.items).map((i) => ({ i, m: p.media.find((x) => x.id === i.mediaId) })).filter((x) => x.m && x.m.credit).map((x) => ({ mediaId: x.i.mediaId, start: x.i.start, end: ${T}.core.itemEnd(x.i), volumeDb: x.i.volumeDb ?? null, fadeOut: x.i.fadeOut ?? null, title: x.m.credit.title })).sort((a, b) => a.start - b.start); })()`,
+      );
+    const shortLen = (): Promise<number> => exec<number>(`${T}.core.shortDuration(${T}.editor.activeShort())`);
+    const alertText = (): Promise<string> =>
+      exec<string>('document.querySelector("[data-testid=music-results] [role=alert]")?.textContent ?? ""');
+
+    await exec(`${T}.editor.selectMedia(${id}); ${T}.editor.setSourceRange(${id}, { in: 1e6, out: 7e6 })`);
+    await sleep(300);
+    await exec(`${T}.editor.createShortFromSource(${id})`);
+    await waitFor('timeline', `${T}.state().mode === 'timeline'`, 5000);
+    await sleep(1200);
+    out['shortLen'] = await shortLen();
+    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Music')?.click()`);
+    await waitFor('music panel', 'document.querySelector("input[aria-label=\\"Search music\\"]")', 3000);
+    await sleep(300);
+    await shot('19a-music-empty-dark');
+
+    // 1. Search from the box (the default licence filter is "safe to monetize").
+    await box('upbeat piano');
+    await waitFor('search results', 'document.querySelectorAll("[data-track]").length > 0', 20_000);
+    out['safeRows'] = await rows();
+    out['safeBadges'] = await badges();
+    out['defaultLicence'] = await exec<string>(`${M}.licence`);
+
+    // 2. A wider licence shows the non-commercial ones, with a warning; the filter in the source's request goes away.
+    await pick('Licence', 'any');
+    await waitFor('wider results', `document.querySelectorAll("[data-track]").length > ${out['safeRows'] as number}`, 20_000);
+    out['anyRows'] = await rows();
+    out['anyBadges'] = await badges();
+    out['ncWarning'] = await exec<boolean>('document.body.textContent.includes("non-commercial use only")');
+    await sleep(300);
+    await shot('19b-music-any-licence-dark');
+    await pick('Licence', 'safe');
+    await waitFor('safe again', `document.querySelectorAll("[data-track]").length === ${out['safeRows'] as number}`, 20_000);
+
+    // 3. The length filter is applied by the app.
+    await pick('Length', 'short');
+    await sleep(600);
+    out['shortOnly'] = await exec<number[]>(`${M}.results.map((t) => t.durationMs)`);
+    await pick('Length', 'any');
+    await sleep(600);
+
+    // 4. A mood chip is a saved search.
+    await clickButton('Chill');
+    await waitFor(
+      'chill results',
+      `${M}.query === 'chill' && ${M}.status === 'ready' && ${M}.results.length > 0 && ${M}.resultsKey.includes('chill')`,
+      20_000,
+    );
+    out['chip'] = await exec<string>('document.querySelector("input[aria-label=\\"Search music\\"]").value');
+    await sleep(300);
+
+    // 5. Preview: it plays, the outline arrives, a second click stops it.
+    await exec('document.querySelector("[data-track] button[aria-label^=\\"Play \\"]").click()');
+    await waitFor('preview', `${M}.previewState === 'playing'`, 30_000);
+    await waitFor('outline', `Object.keys(${M}.waves).length > 0`, 10_000);
+    out['outlineBars'] = await exec<number>(`Object.values(${M}.waves)[0].length`);
+    await sleep(400);
+    await shot('19c-music-preview-dark');
+    out['previewProgress'] = await exec<number>(`${M}.progress`);
+    await exec('document.querySelector("[data-track] button[aria-label^=\\"Stop \\"]").click()');
+    await waitFor('preview stopped', `${M}.previewState === 'idle'`, 3000);
+
+    // 6. Starting the timeline stops a preview; the preview and the timeline never play together.
+    await exec('document.querySelector("[data-track] button[aria-label^=\\"Play \\"]").click()');
+    await waitFor('preview again', `${M}.previewState === 'playing'`, 30_000);
+    await exec(`${T}.playback.togglePlay()`);
+    await sleep(400);
+    out['previewStoppedByPlay'] = (await exec<string>(`${M}.previewState`)) === 'idle';
+    await exec(`${T}.playback.pause()`);
+
+    // 7. Add to timeline at the playhead (2 s): cut to the short's end, quiet, faded out, credited; one undo.
+    await exec(`${T}.playback.seek(2e6)`);
+    await sleep(300);
+    const firstTitle = await exec<string>('document.querySelector("[data-track] [title]")?.getAttribute("title") ?? ""');
+    const before = await credited();
+    await clickButton('Add to timeline', '[data-track]');
+    await waitFor(
+      'added',
+      `${T}.editor.activeShort().tracks.some((t) => t.items.some((i) => i.type === 'audio' && ${T}.state().doc.project.media.some((m) => m.id === i.mediaId && m.credit)))`,
+      30_000,
+    );
+    const music = await credited();
+    out['music'] = { before: before.length, items: music, firstTitle };
+    await sleep(500);
+    await shot('19d-music-added-dark');
+    out['creditsText'] = await exec<string>(`${T}.music.currentCreditsText()`);
+    out['creditsFooter'] = await exec<string>('document.querySelector("[data-testid=music-credit-count]")?.textContent ?? ""');
+    out['copyEnabled'] = await exec<boolean>(
+      '![...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Copy credits"))?.disabled',
+    );
+    await exec(`${T}.editor.undo()`);
+    await sleep(400);
+    out['afterUndo'] = (await credited()).length;
+    await exec(`${T}.editor.redo()`);
+    await sleep(400);
+    out['afterRedo'] = (await credited()).length;
+
+    // 8. A sound effect: its own search, played whole at full level from the playhead (0.5 s), its credit says so.
+    await clickButton('Sound effects');
+    await sleep(300);
+    await box('whoosh');
+    await waitFor(
+      'effect results',
+      `${M}.kind === 'sfx' && ${M}.status === 'ready' && ${M}.results.length > 0 && ${M}.resultsKey.includes('whoosh')`,
+      20_000,
+    );
+    await exec(`${T}.playback.seek(0.5e6)`);
+    await sleep(300);
+    await clickButton('Add effect', '[data-track]');
+    await waitFor(
+      'effect added',
+      `${T}.editor.activeShort().tracks.flatMap((t) => t.items).filter((i) => i.type === 'audio' && ${T}.state().doc.project.media.some((m) => m.id === i.mediaId && m.credit)).length === 2`,
+      30_000,
+    );
+    out['both'] = await credited();
+    out['bothCredits'] = await exec<string>(`${T}.music.currentCreditsText()`);
+    await sleep(400);
+    await shot('19e-music-sfx-dark');
+
+    // 9. The same file is not downloaded twice; the downloaded file is kept in the app's own folder.
+    const file = await exec<{ path: string }>(`window.clipper.music.fetch(${M}.results[0].id)`);
+    out['fileKept'] = existsSync(file.path);
+    out['filePath'] = file.path;
+
+    // 10. A rate-limited source gives a plain message, not a crash.
+    await clickButton('Music', '[role=group][aria-label="What to search for"]');
+    await sleep(300);
+    await box('ratelimit');
+    await waitFor('rate-limit message', 'document.querySelector("[data-testid=music-results] [role=alert]")', 20_000);
+    out['rateLimit'] = await alertText();
+    await sleep(300);
+    await shot('19f-music-rate-limited-dark');
+
+    // 11. The short with its music exports with sound.
+    const file2 = await exportActive('');
+    await closeDialog();
+    out['export'] = await probeExport(file2.file);
+    await dropStandInFiles();
+    return out;
+  };
+
   try {
     await mkdir(request.dir, { recursive: true });
     if (wc.isLoading()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()));
@@ -975,7 +1151,8 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(600);
     await shot('01-welcome-dark');
 
-    if (!request.linkOnly && !request.templatesOnly && !request.masksOnly) report['goldenFrames'] = await goldenFrames(exec, request);
+    if (!request.linkOnly && !request.templatesOnly && !request.masksOnly && !request.musicOnly)
+      report['goldenFrames'] = await goldenFrames(exec, request);
     if (request.goldenOnly) {
       report['ok'] = true;
       return;
@@ -1005,6 +1182,12 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       if (request.masksOnly) {
         if (!video) throw new Error('No video was imported');
         report['masks'] = await masksFlow(video.id);
+        report['ok'] = true;
+        return;
+      }
+      if (request.musicOnly) {
+        if (!video) throw new Error('No video was imported');
+        report['music'] = await musicFlow(video.id);
         report['ok'] = true;
         return;
       }
@@ -1128,6 +1311,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
         if (podcast) report['layout'] = await podcastLayout(podcast.id);
         report['templates'] = await templatesFlow();
         report['masks'] = await masksFlow(video.id);
+        report['music'] = await musicFlow(video.id);
         await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Media')?.click()`);
       }
     }

@@ -92,6 +92,11 @@ const api: ClipperApi = {
     control: (id, action) => ipcRenderer.invoke(IPC.linksControl, id, action),
     onJobs: (listener) => subscribe<LinkJob[]>(IPC.linksEvent, listener),
   },
+  music: {
+    search: (request) => ipcRenderer.invoke(IPC.musicSearch, request),
+    fetch: (id) => ipcRenderer.invoke(IPC.musicFetch, id),
+    waveform: (id) => ipcRenderer.invoke(IPC.musicWaveform, id),
+  },
   exports: {
     enqueue: (requests) => ipcRenderer.invoke(IPC.exportsEnqueue, requests),
     list: () => ipcRenderer.invoke(IPC.exportsList),

@@ -51,7 +51,7 @@ describe('migrateProject', () => {
       ],
     };
     const project = migrateProject(JSON.parse(JSON.stringify(v1)));
-    expect(project.schemaVersion).toBe(5);
+    expect(project.schemaVersion).toBe(6);
     const [video, audio] = project.shorts[0]!.tracks;
     expect(video!.transitions).toEqual([]);
     const clip = video!.items[0]!;
@@ -84,7 +84,7 @@ describe('migrateProject', () => {
       ],
     };
     const project = migrateProject(JSON.parse(JSON.stringify(v3)));
-    expect(project.schemaVersion).toBe(5);
+    expect(project.schemaVersion).toBe(6);
     const short = project.shorts[0]!;
     expect(short.templateRef).toBeUndefined();
     expect(short.profileRef).toBeUndefined();

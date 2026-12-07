@@ -4,7 +4,20 @@
  *
  * Type-only imports, so it's safe to bundle into main, preload and renderer alike.
  */
-import type { ContentPack, ExportFormat, ExportOptions, PresetsFile, Profile, Project, Rational, Short, Template } from '@clipper/core';
+import type {
+  ContentPack,
+  DurationFilter,
+  ExportFormat,
+  ExportOptions,
+  LicenceFilter,
+  MusicKind,
+  PresetsFile,
+  Profile,
+  Project,
+  Rational,
+  Short,
+  Template,
+} from '@clipper/core';
 import type { Settings } from './settings';
 
 export const IPC = {
@@ -55,6 +68,9 @@ export const IPC = {
   linksList: 'links:list',
   linksControl: 'links:control',
   linksEvent: 'links:event',
+  musicSearch: 'music:search',
+  musicFetch: 'music:fetch',
+  musicWaveform: 'music:waveform',
   exportsEnqueue: 'exports:enqueue',
   exportsList: 'exports:list',
   exportsControl: 'exports:control',
@@ -325,6 +341,54 @@ export interface LinkProbe {
   heatmap: LinkHeatPoint[];
 }
 
+/** One search of the music and sound-effect browser (Openverse). */
+export interface MusicSearchRequest {
+  query: string;
+  kind: MusicKind;
+  licence: LicenceFilter;
+  duration: DurationFilter;
+  /** From 1; the source returns at most 240 results (12 pages). */
+  page: number;
+}
+
+/** A track found by a search. The file address stays in main: the renderer asks for a track by its id. */
+export interface MusicTrack {
+  id: string;
+  title: string;
+  creator?: string;
+  creatorUrl?: string;
+  /** Licence code (cc0, pdm, by, by-sa, by-nc, by-nd, by-nc-sa, by-nc-nd) and version. */
+  licence: string;
+  licenceVersion?: string;
+  licenceUrl?: string;
+  /** Where it came from (jamendo, freesound, wikimedia_audio…). */
+  source: string;
+  landingUrl?: string;
+  durationMs: number;
+  genres: string[];
+}
+
+export interface MusicSearchResult {
+  tracks: MusicTrack[];
+  /** What the source found in all (before the length filter). */
+  total: number;
+  page: number;
+  pageCount: number;
+  /** Answered from the saved results of an earlier search. */
+  cached: boolean;
+}
+
+/** A track downloaded into the music cache: the file, and the address the preview and import use. */
+export interface MusicFile {
+  id: string;
+  path: string;
+  url: string;
+  name: string;
+}
+
+/** Why a request to the music source failed. */
+export type MusicErrorCode = 'rate-limited' | 'offline' | 'bad-response' | 'not-found' | 'too-large' | 'blocked';
+
 export interface LinkJob {
   id: string;
   url: string;
@@ -538,6 +602,13 @@ export interface ClipperApi {
     list(): Promise<LinkJob[]>;
     control(id: string, action: LinkAction): Promise<void>;
     onJobs(listener: (jobs: LinkJob[]) => void): () => void;
+  };
+  music: {
+    search(request: MusicSearchRequest): Promise<MusicSearchResult>;
+    /** Downloads a track found by search() into the music cache (once) and allows it for preview and import. */
+    fetch(id: string): Promise<MusicFile>;
+    /** The loudness outline of a track (about 100 bars, 0 to 1), from the source, without downloading it. */
+    waveform(id: string): Promise<number[]>;
   };
   exports: {
     /** Queues shorts for export; they render in a hidden window while you keep editing. */

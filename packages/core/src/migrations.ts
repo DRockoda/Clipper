@@ -23,6 +23,8 @@ const MIGRATIONS: Record<number, Migration> = {
   3: (v3) => ({ ...v3, schemaVersion: 4 }),
   // v5 adds masks on video clips (`masks`, empty by default) and the mask scope of effects (`scope`, 'all').
   4: (v4) => ({ ...v4, schemaVersion: 5 }),
+  // v5 → v6: media can carry a music credit (optional), so nothing changes in old files.
+  5: (v5) => ({ ...v5, schemaVersion: 6 }),
 };
 
 export class ProjectVersionError extends Error {

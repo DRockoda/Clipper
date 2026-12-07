@@ -2,9 +2,9 @@
   "format": 1,
   "id": "essentials",
   "name": "Essentials",
-  "version": 1,
+  "version": 2,
   "minAppVersion": "0.3.0",
-  "description": "Safe zones for TikTok, Reels and Shorts, starter effect presets, three colour looks and extra text styles.",
+  "description": "Safe zones for TikTok, Reels and Shorts, starter effect presets, three colour looks, extra text styles and more music moods and sound-effect sets.",
   "safeZones": [
     {
       "id": "tiktok",
@@ -154,5 +154,15 @@
       "rotation": -8,
       "duration": 2000000
     }
+  ],
+  "musicCollections": [
+    { "id": "epic", "name": "Epic", "kind": "music", "query": "epic orchestral" },
+    { "id": "suspense", "name": "Suspense", "kind": "music", "query": "suspense tension" },
+    { "id": "gaming", "name": "Gaming", "kind": "music", "query": "chiptune" },
+    { "id": "corporate", "name": "Corporate", "kind": "music", "query": "corporate background" },
+    { "id": "sfx-applause", "name": "Applause", "kind": "sfx", "query": "applause" },
+    { "id": "sfx-notification", "name": "Notification", "kind": "sfx", "query": "notification" },
+    { "id": "sfx-glitch", "name": "Glitch", "kind": "sfx", "query": "glitch" },
+    { "id": "sfx-swipe", "name": "Swipe", "kind": "sfx", "query": "swipe" }
   ]
 }

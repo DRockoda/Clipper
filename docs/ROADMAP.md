@@ -149,7 +149,7 @@ Built; decisions in [ADR 0007](adr/0007-v0.6-templates-profiles.md).
 ### v0.9 "Find, voice & music"
 - **Best-moments finder:** candidate clips scored on speech energy, excitement, laughter/applause, hook phrases, scene changes, faces and YouTube "most replayed" data; ranked list with reasons; one-click create. Scorer is a plug-in so a cloud AI can be added later.
 - **Offline AI voices** (Kokoro default; Piper optional): voice picker, speed/pitch, word timings feed captions; wired into Reddit story, text story, facts and chat story templates.
-- **Music & SFX browser (Openverse):** search, music/SFX categories, licence filter (commercial-safe by default), mood collections via content packs, preview, cache, **automatic credits** (req #11).
+- **Music & SFX browser (Openverse):** search, music/SFX categories, licence filter (commercial-safe by default), mood collections via content packs, preview, cache, **automatic credits** (req #11). **Built** (see [ADR 0009](adr/0009-v0.9-music-sfx.md)); the finder and the voices wait for v0.7.
 
 > Music is small and doesn't depend on the AI work. It can move earlier, e.g. into v0.3, if you want it sooner.
 

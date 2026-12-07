@@ -7,6 +7,7 @@ import * as editor from '../state/editor';
 import * as exports from '../state/exports';
 import * as layoutEdit from '../state/layout-edit';
 import * as masks from '../state/masks';
+import * as music from '../state/music';
 import * as playback from '../state/playback';
 import * as profiles from '../state/profiles';
 import * as replace from '../state/replace';
@@ -31,6 +32,7 @@ export function exposeTestHooks(): void {
     exports,
     layoutEdit,
     masks,
+    music,
     playback,
     profiles,
     replace,

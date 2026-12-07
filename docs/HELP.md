@@ -226,7 +226,19 @@ Select a clip with sound and use the Inspector's **Audio** section:
 - **Noise reduction:** Off, Light (removes steady hiss and hum, keeps the voice natural) or Strong (for noisy rooms, can sound a little processed). The app makes a cleaned copy in the background and uses it once it is ready.
 - On export you can turn on **loudness normalization** (about −14 LUFS), which makes your short as loud as other platform videos.
 
-To add **music**, import an audio file and drag it to an audio track under your video. The tracks are shown as A1, A2 and so on.
+To add **music** from your own files, import an audio file and drag it to an audio track under your video. The tracks are shown as A1, A2 and so on. For free music and sound effects, use the **Music** tab (next).
+
+### Music and sound effects (the Music tab)
+
+The **Music** tab in the right-hand panel searches a free library (Openverse) for tracks you can use in your shorts. It needs an internet connection but no account.
+
+1. Choose **Music** or **Sound effects**, type what you want ("upbeat piano", "whoosh") and wait a moment, or press a **mood** (Upbeat, Chill, Lo-fi, Cinematic, Dramatic, Funny…) or an effect set (Whoosh, Pop, Ding, Riser, Boom…) to search for it.
+2. **Licence** starts at *Safe to monetize*: only tracks you may use in a video that earns money and may cut and mix (CC0, public domain, CC BY, CC BY-SA). *Commercial use* also shows CC BY-ND (no cutting or mixing). *Any licence* adds non-commercial tracks, marked in orange, with a warning: do not use those in videos that earn money. **Length** filters by Under 30 s, 30 s to 2 min or Over 2 min.
+3. Press the round **play** button to listen. The track downloads once (then it is kept on your computer) and its outline appears; click the outline to jump around. Starting the timeline stops the preview.
+4. **Add to timeline** puts the track at the playhead on a free audio track (a new one if needed). Music is set quieter than speech (−14 dB), fades out at the end and is cut where your short ends; a sound effect plays at full level. One **Undo** takes it away again. The small button beside it adds the track to **Media** only.
+5. At the bottom, **Copy credits** copies a line for each track the open short uses, for example `Music: "Title" by Artist (CC BY 4.0) https://…`. Paste it into your video description. Tracks under CC0 or public domain need no credit, but the line is still included so you can see where a track came from.
+
+If the library asks you to slow down you will see "Try again in a minute"; wait a little and search again. Results you have seen are remembered for a day.
 
 ---
 

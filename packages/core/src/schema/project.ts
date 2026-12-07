@@ -13,7 +13,7 @@ import { z } from 'zod';
  * media cache by fingerprint.
  */
 
-export const CURRENT_PROJECT_SCHEMA_VERSION = 5;
+export const CURRENT_PROJECT_SCHEMA_VERSION = 6;
 
 export const RationalSchema = z.object({
   num: z.number().int().positive(),
@@ -63,6 +63,23 @@ export function mediaFilePath(origin: z.infer<typeof MediaOriginSchema>): string
   return origin.type === 'file' ? origin.path : (origin.path ?? null);
 }
 
+/** Who made a track from the music and sound-effect browser, and under what licence (SPEC §6.13). */
+export const MusicCreditSchema = z.object({
+  /** The track's id at its source (Openverse). */
+  trackId: z.string().min(1).max(100),
+  kind: z.enum(['music', 'sfx']),
+  title: z.string().max(300),
+  creator: z.string().max(300).optional(),
+  creatorUrl: z.string().max(600).optional(),
+  /** Licence code as Openverse gives it: cc0, pdm, by, by-sa, by-nc, by-nd, by-nc-sa, by-nc-nd. */
+  licence: z.string().min(1).max(20),
+  licenceVersion: z.string().max(10).optional(),
+  licenceUrl: z.string().max(600).optional(),
+  /** Where the track lives on the site it came from. */
+  landingUrl: z.string().max(600).optional(),
+  source: z.string().max(60).optional(),
+});
+
 export const MediaAssetSchema = z.object({
   id: z.string().min(1),
   kind: z.enum(['video', 'audio', 'image']),
@@ -77,6 +94,8 @@ export const MediaAssetSchema = z.object({
   fps: RationalSchema.optional(),
   hasVideo: z.boolean(),
   hasAudio: z.boolean(),
+  /** Set for tracks added from the music and sound-effect browser. */
+  credit: MusicCreditSchema.optional(),
 });
 
 /**
@@ -483,6 +502,7 @@ export const ProjectSchema = z.object({
 
 export type Project = z.infer<typeof ProjectSchema>;
 export type MediaAsset = z.infer<typeof MediaAssetSchema>;
+export type MusicCredit = z.infer<typeof MusicCreditSchema>;
 export type MediaOrigin = z.infer<typeof MediaOriginSchema>;
 export type Short = z.infer<typeof ShortSchema>;
 export type Canvas = z.infer<typeof CanvasSchema>;
