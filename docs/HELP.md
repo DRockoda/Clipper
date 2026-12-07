@@ -1,0 +1,430 @@
+# The Clipper: help guide
+
+A free Windows editor for turning long videos into vertical shorts and reels. This guide covers everything in the app so far (version 0.7.0) and how to use it. It is written for someone using the app, not building it.
+
+**Contents**
+
+1. [The basics](#1-the-basics)
+2. [Bringing in video](#2-bringing-in-video)
+3. [Making a short](#3-making-a-short)
+4. [Editing on the timeline](#4-editing-on-the-timeline)
+5. [The preview and the Inspector](#5-the-preview-and-the-inspector)
+6. [Keyframes (animating anything)](#6-keyframes-animating-anything)
+7. [Text](#7-text)
+8. [Effects](#8-effects)
+9. [Transitions](#9-transitions)
+10. [Audio](#10-audio)
+11. [Layouts: one or two speakers](#11-layouts-one-or-two-speakers)
+12. [Masks](#12-masks)
+13. [Templates](#13-templates)
+14. [Profiles](#14-profiles)
+15. [Exporting](#15-exporting)
+16. [Settings, updates and content packs](#16-settings-updates-and-content-packs)
+17. [Keyboard shortcuts](#17-keyboard-shortcuts)
+18. [Tips and troubleshooting](#18-tips-and-troubleshooting)
+
+---
+
+## 1. The basics
+
+**What the screen is made of**
+
+- **Top bar:** project name, the **profile** switcher, **Export**, theme (dark/light), the shortcut sheet and Settings.
+- **Left panel** with tabs: **Media**, **Shorts**, **Templates**, **Text**, **Effects**, **Transitions** and **Inspector**.
+- **Preview** in the middle, with the **Source** and **Timeline** switch above it.
+- **Timeline** at the bottom: video tracks on top, audio tracks below.
+
+**Two modes.**
+
+- **Source** (`Shift+1`) is for watching a clip from your library and choosing the part you want.
+- **Timeline** (`Shift+2`) is for the short you are building.
+
+**A project** holds your media list and every short you make. A short is one vertical video you will export. You can make many shorts in one project, and any short can use any source.
+
+**Projects**
+
+- `Ctrl+N` new, `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S` save as. Recent projects are listed on the welcome screen.
+- The app **autosaves** and offers to **recover** your work after a crash.
+- Undo and redo (`Ctrl+Z`, `Ctrl+Y`) cover almost everything, including mask and keyframe edits. A drag counts as one undo step.
+
+---
+
+## 2. Bringing in video
+
+**From files.** `Ctrl+I`, the Import button, or drag files from Explorer onto the window. Imported files show a status badge while the app checks them. Awkward files (variable frame rate, long-GOP, phone rotation) are converted in the background so that seeking is fast and exact. Thumbnails and waveforms are made for you.
+
+**From a link.** `Ctrl+U` opens **Import from a link** for YouTube, Twitch and Kick.
+
+1. Paste the link. The app looks it up and shows the title and length.
+2. Choose a **section** (start and end) and the **quality**. Downloading only the section is much faster than the whole video.
+3. Start the download. Progress shows in the downloads list, and the clip lands in your Media tab when done.
+
+Things to know:
+
+- YouTube **chapters** and the "most replayed" **heatmap** are kept with the clip, so you can see where the good parts are.
+- The first time you use a link, the app downloads its helper tools (yt-dlp and Deno), checks them, and keeps them up to date weekly. **Settings → Link tools** has "Update now".
+- Only download what you have the right to use. The app shows a rights notice.
+
+---
+
+## 3. Making a short
+
+**The quick way (Source mode)**
+
+1. In **Media**, select a clip. The preview switches to Source.
+2. Scrub to the start and press **I** (In), to the end and press **O** (Out). The range shows on the scrubber.
+3. Press **Create short** (or `Ctrl+Shift+N`). A new short opens in the Timeline.
+
+To add more to a short you already have, mark another In/Out and use **Add to current short**: `,` inserts at the playhead and `.` overwrites from the playhead.
+
+**Shorts list.** The **Shorts** tab lists every short in the project. Start a new one with the **New short** shape buttons, double-click a name to rename it, and use the buttons on each row to duplicate or delete it.
+
+**Canvas shape.** With nothing selected, the Inspector shows the **Short** settings:
+
+- **Frame:** 9:16 (default), 1:1, 4:5 or 16:9.
+- **Frame rate** and a **Background** colour.
+- **Template:** save this short as a template (see [Templates](#13-templates)).
+
+**Safe zones.** The grid button above the preview overlays the areas where TikTok, Reels or Shorts put their buttons and captions. Keep text out of them. Pick which app's zones to show next to the button.
+
+**Playback quality.** The Full / 1/2 / 1/4 menu above the preview lowers the preview resolution if playback stutters. Export is always full quality.
+
+---
+
+## 4. Editing on the timeline
+
+**Select, move, trim.** Click a clip to select it. Drag it to move it, drag its edges to trim. Clips **snap** to edges and the playhead (press `S` to turn snapping on or off). Drag a box over empty space to select several.
+
+**Split.** Put the playhead where you want the cut and press `Ctrl+K`, or use the Razor tool (`C`) and click the clip.
+
+**Delete.** `Delete` removes the clip and leaves a gap. `Shift+Delete` is a **ripple delete** that closes the gap.
+
+**Link and unlink.** A video clip and its sound move together while linked. `Ctrl+L` toggles the link, so you can slide the audio on its own.
+
+**Tools**
+
+| Key | Tool | What it does |
+| --- | --- | --- |
+| `V` | Select | Normal selecting and moving |
+| `C` | Razor | Click a clip to cut it |
+| `B` | Ripple edit | Trimming an edge moves everything after it |
+| `N` | Rolling edit | Trimming an edge moves the cut between two clips |
+
+**Insert or overwrite.** The mode switch in the timeline toolbar decides whether a new clip pushes the rest along (insert) or replaces what is under it (overwrite).
+
+**Markers.** `M` adds a marker at the playhead. Name them to find places again. `Shift+M` and `Ctrl+Shift+M` jump to the next and previous marker.
+
+**Zoom.** `=` and `-` zoom in and out. `\` fits the whole short.
+
+**Speed and freeze.** A clip's **Time** section in the Inspector sets its speed. Speed changes the pitch of its sound. A **freeze frame** holds one picture for as long as you choose.
+
+**Copy, cut, paste.** `Ctrl+C`, `Ctrl+X`, `Ctrl+V` work on clips. Pasted clips go to the playhead.
+
+**Right-click a clip** for **Replace media…** (swap the footage but keep everything you did to the clip) and, on a clip with masks, **Copy masked area to new layer**.
+
+---
+
+## 5. The preview and the Inspector
+
+**Moving a clip in the preview.** Select a clip and drag it. Handles on its corners scale it and the top handle rotates it. Smart guides show when it lines up with the centre and edges of the frame. Crop handles trim the sides.
+
+**The Inspector** shows the controls of whatever is selected. For a video clip you will see, top to bottom:
+
+- **Layout** (see [Layouts](#11-layouts-one-or-two-speakers)).
+- **Transform:** X, Y, Scale, Rotate, Opacity, Flip H/V, and **Fit**.
+  - **Fill** covers the whole frame and crops the sides.
+  - **Fit** shows the whole picture with bars.
+  - **Blur fill** shows the whole picture over a blurred copy of itself.
+- **Crop:** Left, Right, Top, Bottom.
+- **Masks** (see [Masks](#12-masks)).
+- **Effects** (see [Effects](#8-effects)).
+- **Time:** speed and freeze.
+- **Audio:** volume, fades, pan, noise reduction.
+
+Fields can be typed into or **scrubbed** (drag across the label). Every animatable field has a ◇ button next to it (see below).
+
+---
+
+## 6. Keyframes (animating anything)
+
+Almost every value in the Inspector can change over time: position, scale, rotation, opacity, crop, volume, pan, every effect setting, layout windows and mask shapes.
+
+1. Move the playhead to where the change should start.
+2. Click the **◇** next to a value. It turns into a diamond marking a keyframe, and the value is now animated.
+3. Move the playhead, then change the value. A new keyframe is set automatically at the playhead.
+
+Details:
+
+- A **filled** diamond means a keyframe sits at the playhead. Clicking it again removes it.
+- **Alt+click** a diamond to stop animating, keeping the current value.
+- Below an animated group you get **◀ ▶** arrows to jump between keyframes and an **Easing** menu (Linear, Ease in-out, Ease out, Ease in, Hold) for the keyframe at the playhead.
+- Keyframes appear as small marks on the selected clip in the timeline.
+- Dragging a clip's handles in the preview on an animated property sets keyframes too.
+
+Text style values such as size and colour are not keyframed. Text moves through its Transform and its animations.
+
+---
+
+## 7. Text
+
+Open the **Text** tab. It lists text **presets** (hook titles, captions, quotes and more). Click one to add it to the playhead, or drag it onto the timeline.
+
+With a text clip selected, the Inspector offers:
+
+- The **words**, with **highlighted words** in a different colour.
+- Font (bundled fonts are included), size, weight, colour, outline, shadow, background box, alignment.
+- **Placement** presets (top, middle, lower third and so on), or drag it in the preview.
+- **Animation** in and out: Fade, Pop, Bounce, Slide up, Scale up, Typewriter, Word by word, Wave.
+- **Save as preset** to reuse your style later.
+
+Some templates use **cards** (a fake tweet, Reddit post, chat, quiz and so on). Selecting one shows a form with its fields instead of the normal text controls.
+
+---
+
+## 8. Effects
+
+Open the **Effects** tab for the library, or use the **+** in the Inspector's Effects section. Drag an effect onto a clip, or select a clip and click the effect.
+
+| Group | Effects |
+| --- | --- |
+| Motion | Zoom punch-in, Ken Burns, Camera shake |
+| Fades | Fade in/out, Dip to colour, Flash |
+| Blur | Gaussian blur, Motion blur, Pixelate |
+| Colour | Colour adjust (exposure, brightness, contrast, saturation, temperature, tint, hue), Filter (LUT) looks, Vignette, Sharpen, Film grain |
+| Stylize | Glitch / RGB split, Outline, Drop shadow |
+| Keying | Chroma key (for green screens) |
+
+**Using the stack.** A clip's effects run top to bottom. Each one has an on/off switch, up/down arrows to reorder, and a remove button. Click its name to open the settings. Effect settings can be keyframed.
+
+**Presets.** Save the whole stack as a preset with the bookmark button. The **Add effect** menu also offers your presets and a few starter presets.
+
+**Limiting an effect to part of the picture.** On a clip with masks, each effect shows **Applies to**: whole clip, inside the masks, or outside the masks. See [Masks](#12-masks).
+
+Notes: Outline and Drop shadow follow the shape of a mask, so they need a mask (or a layout window) to have an edge to draw around. They are clipped at the edge of the clip's own picture.
+
+---
+
+## 9. Transitions
+
+Open the **Transitions** tab, or put the playhead on a cut and press:
+
+- `Ctrl+D` for a **cross dissolve** on the picture.
+- `Ctrl+Shift+D` for an audio **cross-fade**.
+- `Shift+D` for both.
+
+Available: Cross dissolve, Dip to colour, Slide / push, Wipe, Zoom, Whip pan, Spin, Blur dissolve, Glitch, Flash. Drop one on a cut, or click the transition on the timeline to change its length and settings in the Inspector.
+
+---
+
+## 10. Audio
+
+Select a clip with sound and use the Inspector's **Audio** section:
+
+- **Volume** (dB) and **pan**, both keyframeable.
+- **Fade in** and **fade out**.
+- **Ducking:** lower music under speech by a manual threshold.
+- **Noise reduction:** Off, Light (removes steady hiss and hum, keeps the voice natural) or Strong (for noisy rooms, can sound a little processed). The app makes a cleaned copy in the background and uses it once it is ready.
+- On export you can turn on **loudness normalization** (about −14 LUFS), which makes your short as loud as other platform videos.
+
+To add **music**, import an audio file and drag it to an audio track under your video. The tracks are shown as A1, A2 and so on.
+
+---
+
+## 11. Layouts: one or two speakers
+
+For a podcast or reaction video, select the video clip and choose a **Layout** at the top of the Inspector.
+
+| Layout | Use it for |
+| --- | --- |
+| Normal | The picture as it is |
+| 1 speaker | Cropping to one person |
+| 2 stacked | Two people, one above the other |
+| 2 side by side | Two people next to each other |
+| Picture in picture | A small window in a corner |
+| 3 grid / 4 grid | Three or four windows |
+| Custom | Anything you arrange by hand |
+
+**Choosing who is where.** After picking a mode the preview shows the whole **source frame** with a rectangle for each window. Drag the rectangle over each speaker, then press **Done**. The picture inside a window is never stretched. The rectangle just reshapes to match.
+
+**Arranging the windows.** Back on the canvas, drag the **divider** between two windows to change the split. In picture in picture, drag the small window and it settles in the nearest corner. Dragging a window freely turns the layout into **Custom**.
+
+**Looks.** The Layout section sets gaps, corner radius, border, shadow, and the **background** (blurred copy, colour or gradient).
+
+**Switching speaker at a chosen moment.** Put the playhead where it should change, press **Split here** in the Layout section (or `Ctrl+K`), then pick a different layout for the second part. The sound stays continuous.
+
+Window positions can be keyframed.
+
+---
+
+## 12. Masks
+
+A mask limits a clip to a shape, or limits an effect to a shape. Masks follow the clip: if you move or zoom the clip, they go with it.
+
+### Drawing a mask
+
+1. Select a video clip and open the **Masks** section in the Inspector.
+2. Pick a tool, then draw in the preview:
+
+| Tool | How |
+| --- | --- |
+| Rectangle | Drag a box. `Shift` makes a square, `Alt` draws from the centre. |
+| Rounded rectangle | Same, with rounded corners. |
+| Ellipse | Drag an oval. `Shift` makes a circle, `Alt` draws from the centre. |
+| Polygon | Click the corners. Click the first point, or press `Enter`, to close it. `Backspace` removes the last point. |
+| Pen | Click for a corner, click and drag for a curve. Close it like a polygon. |
+| Lasso | Press and draw freehand around the area, then let go. |
+
+`Esc` cancels while drawing. A clip can have up to 8 masks.
+
+### Editing a mask
+
+With a mask selected, the preview shows handles:
+
+- **Drag a point** to move it. **Drag its round handles** to bend the curve (`Alt` moves one side only).
+- **Double-click a point** to switch it between smooth and sharp.
+- **Alt+click a point** to delete it. `Delete` removes the selected point, or the whole mask if no point is selected. It never removes the clip.
+- **Double-click the outline** to add a point.
+- **Drag inside** to move the mask, the **corner boxes** to scale it and the **knob** to rotate it (`Shift` snaps to 15°).
+- `Esc` steps back out. **Done** leaves mask editing.
+
+### Mask settings
+
+In the Masks section, click a mask's name to edit it. Each mask has an on/off switch.
+
+- **Mode:** Add, Subtract, Intersect, Difference. Masks combine from top to bottom.
+- **Invert:** use everything outside the shape.
+- **Cut out the clip:** on (default) the clip only shows inside the masks. Off, the whole clip stays and the masks only decide where effects apply.
+- **Feather** (soft edge), **Expand** (grow or shrink), **Opacity**, **Scale**, **X**, **Y**, **Rotate**. All can be keyframed.
+
+### Two common recipes
+
+**Blur a face (censor).**
+1. Draw an ellipse over the face.
+2. Turn **Cut out the clip** off.
+3. In Effects, add **Gaussian blur** (or **Pixelate**) and set **Applies to** to **Inside the masks**.
+
+**Spotlight.**
+1. Draw a shape around the subject, feather it a little.
+2. Turn **Cut out the clip** off.
+3. Add a blur and set **Applies to** to **Outside the masks**.
+
+### Making a mask follow a person
+
+1. Draw the mask at the start. Put the playhead on the first frame.
+2. Click the **◇** next to **X** (and **Y**) to animate the position.
+3. Move the playhead a little, then drag the mask in the preview to follow the person. A keyframe is set each time.
+4. Use **Animate shape** / **Key shape** if the outline itself has to change (for example a person turning). Then drag its points at different times.
+
+The app does not track faces automatically yet. The mask follows by the keyframes you set.
+
+### Copy masked area to new layer (pop-out)
+
+Select a mask and click **Copy masked area to new layer** in the Masks section, or right-click the clip and choose it. Set the **Zoom** percentage first if you want more than the default 110%.
+
+The area appears on a new track above the clip, zooming in over about 0.3 seconds, with an outline and a drop shadow. These are ordinary effects, so you can edit or remove any of them. The original clip keeps its other masks.
+
+### Copy and paste masks
+
+- **Copy** copies the shape and settings. **Copy with keyframes** also copies how it moves.
+- **Paste** puts a copy on the selected clip (it can be a different clip), starting at the playhead.
+- **Duplicate** copies a mask on the same clip.
+
+---
+
+## 13. Templates
+
+A template is a finished short with slots you fill in: pick your video, type your text, done.
+
+**Using one.** Open the **Templates** tab. Browse by category, search by name, and star favourites. Hover a card to see it move. Click one to open the fill-in form with a live preview, choose your media and type your text, then create the short. It is an ordinary short afterwards, so you can keep editing it. **Change slots…** in the Inspector reopens the form later.
+
+**What is in the gallery (26 templates).**
+
+- *Post cards:* Tweet over video, Tweet above video, Reddit story, Comment reply, Text-message story.
+- *Gameplay and streamer:* Gameplay split, Reaction split, Streamer facecam + gameplay, Before / after, Green-screen reaction.
+- *Talking and podcast:* Podcast two-speaker stack, Talking head with punch-ins, Blurred-background fill, Headline hook bar, Audiogram, Two-character dialogue.
+- *Text-driven:* Text story, Did-you-know / rapid facts, Quote / fact card, Top-N countdown, Tier list, Would you rather, Quiz with timer, Lyric / karaoke captions, POV text hook, Meme caption.
+
+(Templates that would use a voiceover or automatic captions work with typed text for now.)
+
+**Making your own.** In the short's settings (nothing selected, Inspector), choose **Save as template…**. New template packs can arrive through content updates.
+
+**Replace media.** Right-click a clip and choose **Replace media…** to swap its footage while keeping its effects, layout, masks and keyframes. This is how you reuse a finished look on new footage.
+
+---
+
+## 14. Profiles
+
+A profile stores your brand so every short starts the same: **logo**, **intro**, **outro**, **music**, **fonts**, **colours**, and default texts, plus a preferred shape and template.
+
+- Use the **profile switcher** in the top bar. **No profile** turns it off. The profile manager is in the same menu.
+- Create a profile once, add your files, and choose the options. With a profile active, new shorts and templates start with your logo and music and use your colours.
+- **Export** a profile to a single **.clipprofile** file and send it to someone. Importing it on their PC gives the same result, files included.
+
+---
+
+## 15. Exporting
+
+Press **Export** (`Ctrl+E`) in the top bar.
+
+- **Which shorts:** tick one, several or **All**. Several shorts go through a **batch queue** that you can watch and cancel.
+- **Format:** MP4 (H.264 or H.265), MOV, WebM (VP9 or AV1), GIF, or **audio only**.
+- **Presets** for TikTok, Reels, Shorts, X, Square post and Landscape set a sensible frame shape, size and quality. **Custom** lets you choose.
+- **Resolution**, **frame rate** and a **quality** slider with an estimated file size. Or set a **target file size** and the app picks the quality to fit.
+- **Cover image:** save a still from your short, for example from the playhead.
+- **Loudness normalization** and the **filename pattern** for batches.
+- The app uses your **GPU encoder** when it can and falls back to software when it cannot. Exports match the preview.
+
+Finished files go to the export folder shown in the dialog. Change it in **Settings**. Exports are listed in the queue, where **Show in folder** takes you to the file.
+
+---
+
+## 16. Settings, updates and content packs
+
+Open Settings with `Ctrl+,` or the gear in the top bar. Sections:
+
+- **General** and **Performance:** theme, folders and playback and export options, including the **cache** (see its size, set a limit, clear what the app stores such as thumbnails, converted copies and cleaned audio).
+- **Link tools:** the link-import helpers, with **Update now**.
+- **Updates:** app version, checking for updates, and the content packs installed.
+- **Shortcuts:** change any single-key command.
+- **About:** version, and the **logs folder** and diagnostics for when something goes wrong.
+
+**App updates.** The installed app updates itself from GitHub Releases. You are told when a new version is ready.
+
+**Content packs.** Safe-zone overlays, text presets, effect presets, colour looks and templates arrive as small packs, without a new app version. They are checked for a matching fingerprint before use.
+
+---
+
+## 17. Keyboard shortcuts
+
+Press `?` or `F1` in the app for the live list. Single-key commands can be changed in **Settings → Shortcuts**.
+
+**Project:** `Ctrl+N` new · `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Shift+S` save as · `Ctrl+I` import · `Ctrl+U` import from a link · `Ctrl+E` export · `Ctrl+,` settings
+
+**Playback:** `Space` play/pause · `K` pause · `←` `→` one frame · `Shift+←` `Shift+→` one second · `↑` `↓` previous / next cut · `Home` `End` start / end
+
+**Source:** `Shift+1` Source mode · `Shift+2` Timeline mode · `I` `O` mark In / Out · `Ctrl+Shift+N` create a short from In–Out · `,` insert · `.` overwrite
+
+**Editing:** `Ctrl+Z` undo · `Ctrl+Y` or `Ctrl+Shift+Z` redo · `Ctrl+K` split · `Ctrl+L` link / unlink · `Ctrl+A` select all · `Ctrl+C` `Ctrl+X` `Ctrl+V` copy, cut, paste · `Delete` delete · `Shift+Delete` ripple delete · `Esc` clear selection
+
+**Tools:** `V` select · `C` razor · `B` ripple edit · `N` rolling edit · `S` snapping
+
+**Markers and transitions:** `M` add marker · `Shift+M` next marker · `Ctrl+Shift+M` previous marker · `Ctrl+D` cross dissolve · `Ctrl+Shift+D` audio cross-fade · `Shift+D` both
+
+**Timeline view:** `=` zoom in · `-` zoom out · `\` or `Shift+Z` fit
+
+**While editing a mask:** `Enter` close the shape · `Backspace` remove the last point · `Delete` remove the point or mask · `Esc` cancel, then step back, then leave
+
+---
+
+## 18. Tips and troubleshooting
+
+- **A sensible first short:** import a long video, mark a 30 to 60 second part in Source, Create short, add a hook title from the Text tab, a **Zoom punch-in** on the second half, a `Ctrl+D` dissolve at any cut, music underneath, and export with the TikTok preset.
+- **Preview stutters:** lower the playback quality above the preview (1/2 or 1/4). Export is unaffected.
+- **A clip shows a red striped pattern:** its source file is missing or moved. Use **Relink: find the file** on the item in the Media tab to point the app at it again.
+- **Seeking is slow on a clip:** the app converts difficult files in the background. Wait for its badge to finish.
+- **A mask hides the whole clip:** the masks are set to **Cut out the clip**. If you only wanted to limit an effect, turn it off.
+- **An effect on a masked clip does nothing:** check **Applies to** (whole clip, inside or outside) and that the mask is switched on.
+- **Delete removed my mask, not my clip:** that is intended while a mask is being edited. Press `Esc` to leave mask editing first.
+- **Something broke:** Settings → About has **Open logs folder**. Send the log with your report.
+
+**Not in yet (coming later):** automatic captions, AI voiceover, automatic speaker and face following, music search and the Stage 3 AI features. See `docs/ROADMAP.md`.
