@@ -154,7 +154,10 @@ describe('applyProfileToShort', () => {
   });
 
   it('adds default effects to clips that have none', () => {
-    const p = { ...newProfile('Fx', 'fx'), defaultEffects: [{ id: 'x', type: 'vignette', enabled: true, params: {} }] };
+    const p = {
+      ...newProfile('Fx', 'fx'),
+      defaultEffects: [{ id: 'x', type: 'vignette', enabled: true, scope: 'all' as const, params: {} }],
+    };
     const out = applyProfileToShort(twoClips(), p, {});
     const clips = out.tracks.flatMap((t) => t.items).filter((i) => i.type === 'video');
     expect(clips.length).toBeGreaterThan(0);

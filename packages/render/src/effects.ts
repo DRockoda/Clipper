@@ -207,6 +207,53 @@ void main() {
   outColor = vec4(mix(c.rgb, u_color * c.a, u_mix), c.a);
 }`;
 
+/** Square pixels: every block shows the colour of its middle. */
+const PIXELATE = `${HEADER}
+uniform float u_cell;
+void main() {
+  vec2 px = v_uv * u_size;
+  vec2 mid = (floor(px / u_cell) + 0.5) * u_cell;
+  outColor = texture(u_tex0, min(mid / u_size, vec2(1.0)));
+}`;
+
+/** A line around the opaque part: the widest alpha within u_width, drawn where the picture is not. */
+const OUTLINE = `${HEADER}
+uniform float u_width;
+uniform float u_opacity;
+uniform vec3 u_color;
+void main() {
+  vec4 c = texture(u_tex0, v_uv);
+  float m = 0.0;
+  for (int ring = 1; ring <= 3; ring++) {
+    float r = u_width * float(ring) / 3.0;
+    for (int i = 0; i < 28; i++) {
+      float a = 6.2831853 * (float(i) + 0.5 * float(ring)) / 28.0;
+      m = max(m, texture(u_tex0, v_uv + vec2(cos(a), sin(a)) * r / u_size).a);
+    }
+  }
+  float e = m * (1.0 - c.a) * u_opacity;
+  outColor = c + vec4(u_color * e, e);
+}`;
+
+/** The picture's shape as a flat colour, moved by u_offset (a step in uv); nothing comes from outside the picture. */
+const SHADOW_TINT = `${HEADER}
+uniform vec2 u_offset;
+uniform vec3 u_color;
+uniform float u_opacity;
+void main() {
+  vec2 s = v_uv - u_offset;
+  float a = (s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) ? 0.0 : texture(u_tex0, s).a * u_opacity;
+  outColor = vec4(u_color * a, a);
+}`;
+
+/** The shadow (u_tex1) behind the picture (u_tex0). */
+const SHADOW_OVER = `${HEADER}
+uniform sampler2D u_tex1;
+void main() {
+  vec4 c = texture(u_tex0, v_uv);
+  outColor = c + texture(u_tex1, v_uv) * (1.0 - c.a);
+}`;
+
 const luts = new WeakMap<Compositor, Map<string, number>>();
 function lutFor(c: Compositor, look: string): number {
   let map = luts.get(c);
@@ -233,6 +280,39 @@ export function registerBuiltinGpuEffects(): void {
     isNoop: (v) => num(v, 'amount') <= 0,
     // Angle is clockwise on screen; render targets are bottom-up, so y flips.
     apply: (c, src, v, f) => directionalBlur(c, src, num(v, 'amount') * f.pxScale, (-num(v, 'angle') * Math.PI) / 180),
+  });
+  registerGpuEffect('pixelate', {
+    isNoop: (v) => num(v, 'size') <= 1,
+    apply: (c, src, v, f) =>
+      filter(c, 'pixelate', PIXELATE, src, (u, gl) => gl.uniform1f(u('u_cell'), Math.max(1, num(v, 'size') * f.pxScale))),
+  });
+  registerGpuEffect('outline', {
+    isNoop: (v) => num(v, 'width') <= 0 || num(v, 'opacity') <= 0,
+    apply: (c, src, v, f) =>
+      filter(c, 'outline', OUTLINE, src, (u, gl) => {
+        gl.uniform1f(u('u_width'), Math.max(1, num(v, 'width') * f.pxScale));
+        gl.uniform1f(u('u_opacity'), num(v, 'opacity'));
+        gl.uniform3f(u('u_color'), ...hexToRgb(str(v, 'color')));
+      }),
+  });
+  registerGpuEffect('drop-shadow', {
+    isNoop: (v) => num(v, 'opacity') <= 0,
+    apply: (c, src, v, f) => {
+      const angle = (num(v, 'angle') * Math.PI) / 180;
+      const dist = num(v, 'distance') * f.pxScale;
+      const tint = filter(c, 'shadow-tint', SHADOW_TINT, src, (u, gl) => {
+        // Angles run clockwise on screen; render targets are bottom-up, so y flips.
+        gl.uniform2f(u('u_offset'), (Math.cos(angle) * dist) / src.width, (-Math.sin(angle) * dist) / src.height);
+        gl.uniform3f(u('u_color'), ...hexToRgb(str(v, 'color')));
+        gl.uniform1f(u('u_opacity'), num(v, 'opacity'));
+      });
+      const soft = gaussianBlur(c, tint, num(v, 'blur') * f.pxScale);
+      const dst = c.acquire(src.width, src.height);
+      c.pass(c.passProgram('shadow-over', SHADOW_OVER), [src.layer, soft.layer], dst);
+      if (soft !== tint) c.release(soft);
+      c.release(tint);
+      return dst;
+    },
   });
   registerGpuEffect('color', {
     isNoop: (v) => ['exposure', 'brightness', 'contrast', 'saturation', 'temperature', 'tint', 'hue'].every((k) => num(v, k) === 0),

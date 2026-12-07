@@ -6,6 +6,7 @@ import * as content from '../state/content';
 import * as editor from '../state/editor';
 import * as exports from '../state/exports';
 import * as layoutEdit from '../state/layout-edit';
+import * as masks from '../state/masks';
 import * as playback from '../state/playback';
 import * as profiles from '../state/profiles';
 import * as replace from '../state/replace';
@@ -29,6 +30,7 @@ export function exposeTestHooks(): void {
     editor,
     exports,
     layoutEdit,
+    masks,
     playback,
     profiles,
     replace,
@@ -98,6 +100,37 @@ export function exposeTestHooks(): void {
         }
       }
       return { count, box: count ? [x0 / bmp.width, y0 / bmp.height, (x1 + 1) / bmp.width, (y1 + 1) / bmp.height] : null };
+    },
+    /**
+     * How colourful each cell of a cols × rows grid is in one 180×320 frame rendered the way exports
+     * render it (mean of max(r,g,b) − min(r,g,b)). A desaturating effect limited to a mask reads low
+     * inside it and high elsewhere: it shows where the mask is, whatever the footage.
+     */
+    async stillChromaGrid(shortId: string, timeMicros: number, cols = 6, rows = 8): Promise<number[]> {
+      const short = findShort(shortId);
+      const png = await renderStill(short, exportResolver(editor.useEditor.getState().media), { width: 180, height: 320 }, timeMicros);
+      const bmp = await createImageBitmap(new Blob([png]));
+      const g = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
+      g.drawImage(bmp, 0, 0);
+      const d = g.getImageData(0, 0, bmp.width, bmp.height).data;
+      const out: number[] = [];
+      for (let r = 0; r < rows; r++)
+        for (let c = 0; c < cols; c++) {
+          const x0 = Math.floor((c * bmp.width) / cols);
+          const x1 = Math.floor(((c + 1) * bmp.width) / cols);
+          const y0 = Math.floor((r * bmp.height) / rows);
+          const y1 = Math.floor(((r + 1) * bmp.height) / rows);
+          let sum = 0;
+          let n = 0;
+          for (let y = y0; y < y1; y++)
+            for (let x = x0; x < x1; x++) {
+              const i = (y * bmp.width + x) * 4;
+              sum += Math.max(d[i]!, d[i + 1]!, d[i + 2]!) - Math.min(d[i]!, d[i + 1]!, d[i + 2]!);
+              n++;
+            }
+          out.push(Math.round((sum / Math.max(1, n)) * 10) / 10);
+        }
+      return out;
     },
     /** A solid magenta PNG (base64), for a test logo. */
     async magentaLogoPng(size = 128): Promise<string> {

@@ -3,12 +3,12 @@
 A free Windows desktop app for turning long videos into vertical shorts and reels: layouts for one or two
 speakers, picture-in-picture, masks, text, effects, music, auto captions and fast GPU export.
 
-> **Status: Stage 2, v0.6 "Templates & Profiles".** 26 templates (post cards, gameplay, podcast, quiz, tier list and more) with a gallery, fill-in form and live preview; profiles that carry your logo, intro, outro, music, fonts and colours, shared as one `.clipprofile` file; Replace media; keyboard shortcuts you can change. Stack two speakers, show one, or put one in a corner (with a rectangle drawn
+> **Status: Stage 2, v0.5 "Masks" and v0.6 "Templates & Profiles" (app 0.7.0).** Masks: draw a pen, rectangle, rounded rectangle, ellipse, polygon or lasso shape on a clip, feather and animate it, and limit an effect to its inside or outside (spotlight or censor blur) or copy the area to a pop-out layer. 26 templates (post cards, gameplay, podcast, quiz, tier list and more) with a gallery, fill-in form and live preview; profiles that carry your logo, intro, outro, music, fonts and colours, shared as one `.clipprofile` file; Replace media; keyboard shortcuts you can change. Stack two speakers, show one, or put one in a corner (with a rectangle drawn
 > round each speaker, a background, and a chroma key). Import from files or YouTube, Twitch and Kick links, Source mode, a
 > multi-track timeline, styled and animated text, keyframes, effects, transitions, noise reduction and
 > loudness normalization work. Export covers MP4 (H.264/H.265), MOV, WebM (VP9/AV1), GIF and audio-only,
 > with platform presets, a target file size and a batch queue. Presets, looks and safe zones update
-> through content packs. Masks and captions come next. See [docs/ROADMAP.md](docs/ROADMAP.md) and
+> through content packs. Captions come next. See [docs/ROADMAP.md](docs/ROADMAP.md) and
 > [docs/SPEC.md](docs/SPEC.md).
 
 ## Getting started

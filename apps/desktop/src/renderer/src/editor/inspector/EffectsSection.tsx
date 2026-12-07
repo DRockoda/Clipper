@@ -9,6 +9,7 @@ import {
   resolveStatic,
   updateEffect,
   type Effect,
+  type EffectScope,
   type VisualItem,
 } from '@clipper/core';
 import { cn, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Toggle } from '@clipper/ui';
@@ -105,7 +106,7 @@ export function EffectsSection({ item }: { item: VisualItem }) {
             setNaming(false);
             void saveEffectPreset(
               name,
-              item.effects.map(({ type, enabled, params }) => ({ type, enabled, params })),
+              item.effects.map(({ type, enabled, scope, params }) => ({ type, enabled, scope, params })),
             );
           }}
         />
@@ -147,6 +148,10 @@ function EffectRow({
   const values = def ? resolveStatic(def.params, effect.params) : effect.params;
   const count = item.effects.length;
   const paths = def ? def.params.map((p) => `effects.${effect.id}.${p.key}`) : [];
+  // Pixel effects can be limited to the inside or outside of the clip's masks.
+  const masks = item.type === 'video' ? item.masks : [];
+  const scopable = !!def && def.kind === 'pixel' && !def.stage && masks.length > 0;
+  const allCut = masks.length > 0 && masks.every((m) => m.cut || !m.enabled);
 
   return (
     <li className={cn('rounded-md border border-border', !effect.enabled && 'opacity-60')}>
@@ -199,8 +204,46 @@ function EffectRow({
           <Trash2 size={12} />
         </IconButton>
       </div>
-      {open && def && def.params.length > 0 && (
+      {open && def && (def.params.length > 0 || scopable) && (
         <div className="space-y-1.5 border-t border-border p-2">
+          {scopable && (
+            <label className="flex h-7 items-center gap-2 rounded-md border border-border bg-surface-2 pl-2 text-xs">
+              <span className="shrink-0 text-subtle">Applies to</span>
+              <select
+                className="h-full min-w-0 flex-1 bg-transparent pr-1 text-right text-text outline-none"
+                value={effect.scope}
+                onChange={(e) =>
+                  edit.change(
+                    'Effect area',
+                    (it) => updateEffect(it, effect.id, (x) => ({ ...x, scope: e.target.value as EffectScope })),
+                    true,
+                  )
+                }
+              >
+                <option value="all">Whole clip</option>
+                <option value="inside">Inside the masks</option>
+                <option value="outside">Outside the masks</option>
+              </select>
+            </label>
+          )}
+          {scopable && effect.scope !== 'all' && allCut && (
+            <p className="text-[11px] leading-snug text-warning">
+              Every mask cuts the clip out, so only the inside shows.{' '}
+              <button
+                type="button"
+                className="underline"
+                onClick={() =>
+                  edit.change(
+                    'Masks only limit effects',
+                    (it) => (it.type === 'video' ? { ...it, masks: it.masks.map((m) => ({ ...m, cut: false })) } : it),
+                    true,
+                  )
+                }
+              >
+                Keep the whole clip
+              </button>
+            </p>
+          )}
           {def.params.map((p) => (
             <ParamField key={p.key} def={p} item={item} path={`effects.${effect.id}.${p.key}`} value={values[p.key]!} edit={edit} />
           ))}

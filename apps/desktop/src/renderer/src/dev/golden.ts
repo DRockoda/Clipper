@@ -1,6 +1,15 @@
 import {
   addEffect,
+  addMask,
   addTransition,
+  cornerPoint,
+  ellipsePoints,
+  maskPath,
+  newMask,
+  popOutMask,
+  rectPoints,
+  roundRectPoints,
+  setPointSmooth,
   buildLayout,
   CARD_DEFS,
   defaultCardData,
@@ -18,6 +27,7 @@ import {
   type Item,
   type Layout,
   type LayoutMode,
+  type Mask,
   type Params,
   type Short,
   type TextItem,
@@ -48,6 +58,8 @@ function withItems(items: Item[][]): Short {
     tracks: short.tracks.map((t, i) => (i < items.length ? { ...t, items: items[i]! } : t)),
   };
 }
+
+const scaled = (scale: number) => ({ x: 0.5, y: 0.5, scale, rotation: 0, opacity: 1, flipH: false, flipV: false });
 
 const clip = (mediaId: string, start: number, duration: number, extra: Partial<Parameters<typeof newVideoItem>[0]> = {}) =>
   newVideoItem({ mediaId, start, duration, sourceIn: 0, ...extra });
@@ -178,6 +190,94 @@ export function goldenCases(): GoldenCase[] {
     time: 1.5 * S,
     short: withItems([[clip('a', 0, 2 * S, { freeze: true, sourceIn: 0 })]]),
   });
+
+  // ---- masks (the picture is 16:9 and sits in the middle of the 9:16 frame; the target is at 0.5, 0.56)
+  cases.push(effectCase('fx-pixelate', 'pixelate', { size: 40 }));
+  // Outline and shadow work on the shape the masks leave, so they are shown on a masked clip.
+  for (const [name, effect] of [
+    ['fx-outline', newEffect('outline', { width: 14, color: '#ffd400' })],
+    ['fx-drop-shadow', newEffect('drop-shadow', { blur: 40, distance: 40, opacity: 0.8 })],
+  ] as const) {
+    const m = newMask('roundrect', roundRectPoints(0.25, 0.2, 0.75, 0.8, 0.2, 16 / 9));
+    cases.push({ name, time: S, short: withItems([[addEffect(addMask(clip('a', 0, 4 * S, { fit: 'fit' }), m), effect)]]) });
+  }
+  {
+    const AS = 16 / 9;
+    const masked = (masks: Mask[], extra: Partial<Parameters<typeof newVideoItem>[0]> = {}) =>
+      masks.reduce((item, m) => addMask(item, m), clip('a', 0, 4 * S, { fit: 'fit', ...extra }));
+    const maskCase = (name: string, masks: Mask[], extra?: Partial<Parameters<typeof newVideoItem>[0]>, time = S): GoldenCase => ({
+      name: `mask-${name}`,
+      time,
+      short: withItems([[masked(masks, extra)]]),
+    });
+    const ring = ellipsePoints(0.5, 0.56, 0.28, 0.45);
+    cases.push(maskCase('rect', [newMask('rect', rectPoints(0.2, 0.15, 0.8, 0.85))]));
+    cases.push(maskCase('roundrect', [newMask('roundrect', roundRectPoints(0.2, 0.15, 0.8, 0.85, 0.3, AS))]));
+    cases.push(maskCase('ellipse-feather', [newMask('ellipse', ring, { feather: 60 })]));
+    let blob = newMask('pen', [
+      cornerPoint(0.5, 0.1),
+      cornerPoint(0.85, 0.4),
+      cornerPoint(0.7, 0.9),
+      cornerPoint(0.3, 0.9),
+      cornerPoint(0.15, 0.4),
+    ]);
+    for (let i = 0; i < 5; i++) blob = setPointSmooth(blob, i, true, AS);
+    cases.push(maskCase('pen', [blob]));
+    const star = Array.from({ length: 10 }, (_, i) => {
+      const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+      const r = i % 2 ? 0.2 : 0.46;
+      return cornerPoint(0.5 + (Math.cos(a) * r) / AS, 0.56 + Math.sin(a) * r);
+    });
+    cases.push(maskCase('polygon', [newMask('polygon', star)]));
+    cases.push(maskCase('invert-expand', [newMask('ellipse', ring, { invert: true, expansion: 40, feather: 24 })]));
+    cases.push(
+      maskCase('subtract', [
+        newMask('rect', rectPoints(0.1, 0.1, 0.9, 0.9)),
+        newMask('ellipse', ellipsePoints(0.5, 0.56, 0.2, 0.3), { mode: 'subtract' }),
+      ]),
+    );
+    cases.push(
+      maskCase('intersect', [
+        newMask('ellipse', ellipsePoints(0.4, 0.5, 0.3, 0.4)),
+        newMask('ellipse', ellipsePoints(0.6, 0.6, 0.3, 0.4), { mode: 'intersect' }),
+      ]),
+    );
+    cases.push(
+      maskCase('difference', [
+        newMask('ellipse', ellipsePoints(0.4, 0.5, 0.3, 0.4)),
+        newMask('ellipse', ellipsePoints(0.6, 0.6, 0.3, 0.4), { mode: 'difference' }),
+      ]),
+    );
+    cases.push(maskCase('opacity', [newMask('ellipse', ring, { opacity: 0.5 })]));
+    cases.push(
+      maskCase('rotated-picture', [newMask('rect', rectPoints(0.3, 0.2, 0.7, 0.8))], { transform: { ...scaled(0.7), rotation: 25 } }),
+    );
+    cases.push(maskCase('fill', [newMask('ellipse', ellipsePoints(0.5, 0.56, 0.1, 0.2))], { fit: 'fill' }));
+    // The outline is keyframed: a quarter of the way along its move.
+    {
+      const m = newMask('rect', rectPoints(0.1, 0.2, 0.4, 0.8));
+      let item = addMask(clip('a', 0, 4 * S, { fit: 'fit' }), m);
+      item = setKeyframe(setKeyframe(item, maskPath(m.id, 'x'), 0, 0), maskPath(m.id, 'x'), 2 * S, 0.5);
+      cases.push({ name: 'mask-keyframed', time: S, short: withItems([[item]]) });
+    }
+    // Masks that only mark where an effect works: the picture stays whole.
+    const region = (type: string, params: Params, scope: 'inside' | 'outside', name: string): GoldenCase => {
+      const item = addEffect(masked([newMask('ellipse', ring, { cut: false, feather: 16 })]), { ...newEffect(type, params), scope });
+      return { name, time: S, short: withItems([[item]]) };
+    };
+    cases.push(region('blur', { radius: 60 }, 'outside', 'mask-spotlight'));
+    cases.push(region('pixelate', { size: 36 }, 'inside', 'mask-censor-pixelate'));
+    cases.push(region('blur', { radius: 40 }, 'inside', 'mask-censor-blur'));
+    cases.push(region('color', { saturation: -1, exposure: -0.4 }, 'outside', 'mask-grey-outside'));
+    // Copy masked area to new layer, once the grow has finished.
+    {
+      const m = newMask('rect', rectPoints(0.38, 0.3, 0.62, 0.72));
+      const base = addMask(clip('a', 0, 4 * S, { id: 'base', fit: 'fit' }), m);
+      const { short } = popOutMask(withItems([[base]]), 'base', m.id);
+      cases.push({ name: 'mask-pop-out', time: Math.round(1.5 * S), short });
+      cases.push({ name: 'mask-pop-out-rise', time: Math.round(0.12 * S), short });
+    }
+  }
 
   // ---- transitions: every one partway through, some variants
   for (const def of listTransitions('video')) cases.push(transitionCase(def.type, 0.35));

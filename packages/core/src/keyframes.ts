@@ -1,3 +1,4 @@
+import { parseMaskPath, type MaskPathRef } from './mask-paths';
 import { parseRegionPath } from './region-paths';
 import type { Ease, Item, Keyframe, Keyframes, ParamValue } from './schema/project';
 import type { Micros } from './time';
@@ -7,7 +8,8 @@ import type { Micros } from './time';
  * `item.keyframes[path]`, with times relative to the item's start. A property with keyframes
  * ignores its static value.
  *
- * Paths: 'transform.x', 'crop.left', 'volumeDb', 'pan', 'style.size', 'effects.<effectId>.<param>'.
+ * Paths: 'transform.x', 'crop.left', 'volumeDb', 'pan', 'style.size', 'effects.<effectId>.<param>',
+ * 'layout.<regionId>.…' (region-paths.ts) and 'mask.<maskId>.…' (mask-paths.ts).
  */
 
 /** Keyframes closer than this count as the same keyframe (half a frame at 60 fps). */
@@ -57,12 +59,21 @@ export function staticValue(item: Item, path: string): ParamValue | undefined {
   }
   const ref = parseRegionPath(path);
   if (ref) return item.type === 'video' ? item.layout?.regions.find((r) => r.id === ref.regionId)?.[ref.kind][ref.key] : undefined;
+  const mref = parseMaskPath(path);
+  if (mref) return item.type === 'video' ? maskNumber(item, mref) : undefined;
   let node: unknown = item;
   for (const p of parts) {
     if (node === null || typeof node !== 'object') return undefined;
     node = (node as Record<string, unknown>)[p];
   }
   return typeof node === 'number' || typeof node === 'string' || typeof node === 'boolean' ? node : undefined;
+}
+
+/** The stored number a mask path points at. */
+function maskNumber(item: Extract<Item, { type: 'video' }>, ref: MaskPathRef): number | undefined {
+  const mask = item.masks.find((m) => m.id === ref.maskId);
+  if (!mask) return undefined;
+  return 'prop' in ref ? mask[ref.prop] : mask.points[ref.point]?.[ref.key];
 }
 
 /** Animated value of a numeric property at item-local time `local`. */
@@ -137,6 +148,17 @@ export function setStaticValue<T extends Item>(item: T, path: string, v: ParamVa
     if (item.type !== 'video' || !item.layout || typeof v !== 'number') return item;
     const regions = item.layout.regions.map((r) => (r.id === ref.regionId ? { ...r, [ref.kind]: { ...r[ref.kind], [ref.key]: v } } : r));
     return { ...item, layout: { ...item.layout, regions } };
+  }
+  const mref = parseMaskPath(path);
+  if (mref) {
+    if (item.type !== 'video' || typeof v !== 'number') return item;
+    const masks = item.masks.map((m) => {
+      if (m.id !== mref.maskId) return m;
+      if ('prop' in mref) return { ...m, [mref.prop]: v };
+      const points = m.points.map((p, i) => (i === mref.point ? { ...p, [mref.key]: v } : p));
+      return { ...m, points };
+    });
+    return { ...item, masks };
   }
   const write = (node: Record<string, unknown>, i: number): Record<string, unknown> => {
     const key = parts[i]!;

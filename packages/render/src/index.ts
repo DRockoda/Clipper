@@ -6,3 +6,4 @@ export * from './effects';
 export * from './transitions';
 export * from './composer';
 export * from './cards';
+export * from './masks';

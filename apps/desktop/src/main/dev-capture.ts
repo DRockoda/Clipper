@@ -38,6 +38,7 @@ export interface CaptureRequest {
   link: string | null;
   linkOnly: boolean;
   templatesOnly: boolean;
+  masksOnly: boolean;
 }
 
 export function captureRequest(): CaptureRequest | null {
@@ -61,6 +62,7 @@ export function captureRequest(): CaptureRequest | null {
     link: process.env['CLIPPER_CAPTURE_LINK'] || null,
     linkOnly,
     templatesOnly: only === 'templates',
+    masksOnly: only === 'masks',
   };
 }
 
@@ -805,6 +807,157 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     return out;
   };
 
+  /** Drags over an element with real mouse events, from (fx0, fy0) to (fx1, fy1) as fractions of its box. */
+  const dragOn = async (selector: string, fx0: number, fy0: number, fx1: number, fy1: number): Promise<void> => {
+    const r = await exec<{ x: number; y: number; width: number; height: number }>(
+      `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`,
+    );
+    const at = (fx: number, fy: number): { x: number; y: number } => ({
+      x: Math.round(r.x + r.width * fx),
+      y: Math.round(r.y + r.height * fy),
+    });
+    const a = at(fx0, fy0);
+    const b = at(fx1, fy1);
+    wc.sendInputEvent({ type: 'mouseMove', x: a.x, y: a.y });
+    wc.sendInputEvent({ type: 'mouseDown', x: a.x, y: a.y, button: 'left', clickCount: 1 });
+    for (let i = 1; i <= 8; i++) {
+      wc.sendInputEvent({
+        type: 'mouseMove',
+        x: a.x + Math.round(((b.x - a.x) * i) / 8),
+        y: a.y + Math.round(((b.y - a.y) * i) / 8),
+        modifiers: ['leftbuttondown'],
+      });
+      await sleep(40);
+    }
+    wc.sendInputEvent({ type: 'mouseUp', x: b.x, y: b.y, button: 'left', clickCount: 1 });
+    await sleep(300);
+  };
+
+  /**
+   * The v0.5 exit check: a mask is drawn with the mouse on the preview and reshaped by dragging a point;
+   * a blur limited to the inside of the mask follows a "subject" (the mask moves by keyframes) in the
+   * rendered frames; the Delete key removes the mask, not the clip; "Copy masked area to new layer"
+   * makes a sharp, zoomed, outlined layer above the blurred clip; the short exports with the right length.
+   */
+  const masksFlow = async (mediaId: string): Promise<Record<string, unknown>> => {
+    const out: Record<string, unknown> = {};
+    const id = JSON.stringify(mediaId);
+    const activeClip = (): Promise<Record<string, unknown>> =>
+      exec(`${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items[0]`);
+    const videoClips = (): Promise<number> =>
+      exec<number>(`${T}.editor.activeShort().tracks.filter((t) => t.kind === 'video').reduce((n, t) => n + t.items.length, 0)`);
+    const tool = (label: string): Promise<unknown> =>
+      exec(`document.querySelector('[role=toolbar][aria-label="Mask tools"] button[aria-label^=${JSON.stringify(label)}]')?.click()`);
+    /**
+     * Where the masked effect is (a desaturate, so grey cells in a colourful picture): centre (0..1) and
+     * share of the grid. With `coloured`, the one colourful area in an otherwise grey picture instead.
+     */
+    const effectSpot = async (shortId: string, t: number, coloured = false): Promise<{ x: number; y: number; share: number }> => {
+      const cols = 12;
+      const rows = 16;
+      const grid = await exec<number[]>(`${T}.stillChromaGrid(${JSON.stringify(shortId)}, ${t}, ${cols}, ${rows})`);
+      const top = Math.max(...grid);
+      let n = 0;
+      let sx = 0;
+      let sy = 0;
+      grid.forEach((v, i) => {
+        if (coloured ? v > top * 0.5 : v < top * 0.5) {
+          n++;
+          sx += ((i % cols) + 0.5) / cols;
+          sy += (Math.floor(i / cols) + 0.5) / rows;
+        }
+      });
+      return { x: n ? sx / n : -1, y: n ? sy / n : -1, share: n / grid.length };
+    };
+
+    await exec(`${T}.editor.selectMedia(${id}); ${T}.editor.setSourceRange(${id}, { in: 1e6, out: 7e6 })`);
+    await sleep(300);
+    await exec(`${T}.editor.createShortFromSource(${id})`);
+    await waitFor('timeline', `${T}.state().mode === 'timeline'`, 5000);
+    await sleep(1200);
+    const clip = (await activeClip())['id'] as string;
+    const cid = JSON.stringify(clip);
+    const shortId = await exec<string>(`${T}.state().activeShortId`);
+    await exec(`${T}.editor.select([${cid}], { linked: false }); ${T}.playback.seek(1e6)`);
+    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Inspector')?.click()`);
+    await sleep(800);
+    out['inspector'] = await exec<boolean>(`!!document.querySelector('[role=toolbar][aria-label="Mask tools"]')`);
+
+    // 1. Draw an ellipse on the left of the picture with the mouse.
+    await tool('Ellipse');
+    await waitFor('mask overlay', `document.querySelector('[data-mask-overlay]')`, 3000);
+    await dragOn('[data-mask-overlay]', 0.1, 0.4, 0.4, 0.6);
+    const drawn = (await activeClip())['masks'] as Array<{ id: string; shape: string; points: unknown[] }>;
+    out['drawn'] = drawn.map((m) => ({ shape: m.shape, points: m.points.length }));
+    await sleep(400);
+    await shot('18a-mask-edit-dark');
+    const maskId = drawn[0]?.id ?? '';
+    const mid = JSON.stringify(maskId);
+
+    // 2. Drag one of its points with the mouse: the outline changes.
+    const px = (): Promise<number> =>
+      exec<number>(`${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items[0].masks[0].points[0].x`);
+    const x0 = await px();
+    await dragElement('[data-handle="point:0"]', 14, 0);
+    out['pointDragMoved'] = Math.abs((await px()) - x0) > 0.002;
+
+    // 3. The mask only limits a blur: the clip stays whole; the blur is "inside the masks".
+    await exec(
+      `${T}.editor.commitShort('Mask setup', (s) => ${T}.core.updateItem(s, ${cid}, (it) => { let r = ${T}.core.updateMask(it, ${mid}, (m) => ({ ...m, cut: false, feather: 6 })); r = ${T}.core.addEffect(r, { ...${T}.core.newEffect('blur', { radius: 45 }), scope: 'inside' }); r = ${T}.core.addEffect(r, { ...${T}.core.newEffect('color', { saturation: -1 }), scope: 'inside' }); return r; }))`,
+    );
+    await sleep(500);
+    await shot('18b-mask-effect-dark');
+
+    // 4. The mask follows a subject: its x moves by keyframes from the left to the middle.
+    await exec(
+      `${T}.editor.commitShort('Follow', (s) => ${T}.core.updateItem(s, ${cid}, (it) => ${T}.core.setKeyframe(${T}.core.setKeyframe(it, 'mask.' + ${mid} + '.x', 0, 0, 'linear'), 'mask.' + ${mid} + '.x', 5e6, 0.08, 'linear')))`,
+    );
+    const early = await effectSpot(shortId, 0.2e6);
+    const late = await effectSpot(shortId, 4.8e6);
+    out['blurEarly'] = early;
+    out['blurLate'] = late;
+    await exec(`${T}.playback.seek(4.8e6)`);
+    await sleep(700);
+    await shot('18c-mask-following-dark');
+
+    // 5. Delete removes the mask being edited, never the clip.
+    await exec(`${T}.playback.seek(1e6)`);
+    await tool('Rectangle');
+    await dragOn('[data-mask-overlay]', 0.6, 0.15, 0.9, 0.3);
+    const two = ((await activeClip())['masks'] as unknown[]).length;
+    await press({ key: 'Delete', code: 'Delete' });
+    await sleep(300);
+    out['delete'] = { before: two, after: ((await activeClip())['masks'] as unknown[]).length, clips: await videoClips() };
+
+    // 6. Escape leaves mask editing.
+    await press({ key: 'Escape', code: 'Escape' });
+    await sleep(200);
+    out['escLeaves'] = await exec<boolean>(`!document.querySelector('[data-mask-overlay]')`);
+
+    // 7. Copy the masked area to a new layer: a sharp, zoomed copy above the blurred clip.
+    await exec(`${T}.playback.seek(4.8e6); ${T}.masks.popOutMaskArea(${cid}, ${mid})`);
+    await sleep(900);
+    const clips = await exec<Array<{ id: string; masks: number; effects: string[] }>>(
+      `${T}.editor.activeShort().tracks.filter((t) => t.kind === 'video').flatMap((t) => t.items).map((i) => ({ id: i.id, masks: i.masks.length, effects: i.effects.map((e) => e.type) }))`,
+    );
+    out['popOut'] = clips;
+    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Inspector')?.click()`);
+    await sleep(500);
+    await shot('18d-mask-popout-dark');
+    out['popSpot'] = await effectSpot(shortId, 4.8e6, true);
+
+    // 8. Undo brings the original back; redo again; then the export has the right length and both streams.
+    await exec(`${T}.editor.undo()`);
+    await sleep(300);
+    out['undoClips'] = await videoClips();
+    await exec(`${T}.editor.redo()`);
+    await sleep(300);
+    const file = await exportActive('');
+    await closeDialog();
+    out['export'] = { ...(await probeExport(file.file)), clips: await videoClips() };
+    return out;
+  };
+
   try {
     await mkdir(request.dir, { recursive: true });
     if (wc.isLoading()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()));
@@ -822,7 +975,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(600);
     await shot('01-welcome-dark');
 
-    if (!request.linkOnly && !request.templatesOnly) report['goldenFrames'] = await goldenFrames(exec, request);
+    if (!request.linkOnly && !request.templatesOnly && !request.masksOnly) report['goldenFrames'] = await goldenFrames(exec, request);
     if (request.goldenOnly) {
       report['ok'] = true;
       return;
@@ -849,6 +1002,12 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
         return;
       }
       const video = media.find((m) => m.hasVideo && m.status === 'ready');
+      if (request.masksOnly) {
+        if (!video) throw new Error('No video was imported');
+        report['masks'] = await masksFlow(video.id);
+        report['ok'] = true;
+        return;
+      }
       if (video) {
         await exec(`${T}.editor.selectMedia(${JSON.stringify(video.id)})`);
         await sleep(1500);
@@ -968,6 +1127,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
         const podcast = media.find((m) => m.name.includes('podcast_two_speakers') && m.status === 'ready');
         if (podcast) report['layout'] = await podcastLayout(podcast.id);
         report['templates'] = await templatesFlow();
+        report['masks'] = await masksFlow(video.id);
         await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Media')?.click()`);
       }
     }

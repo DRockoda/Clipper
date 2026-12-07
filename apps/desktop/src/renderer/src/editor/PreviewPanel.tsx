@@ -8,6 +8,7 @@ import { loadBundledFonts } from '../fonts';
 import { useContent } from '../state/content';
 import { activeShort, mediaAsset, notify, setMode, useEditor, type EditorMode } from '../state/editor';
 import { doneEditingSource, useLayoutEdit } from '../state/layout-edit';
+import { isMaskEditing, selectedVideo, stopMaskEditing, useMaskUi } from '../state/masks';
 import {
   attachPlayer,
   reportTime,
@@ -21,6 +22,7 @@ import {
 } from '../state/playback';
 import { Segmented, useElementSize } from './common';
 import { LayoutWindows, SourceRects, useLayoutItem } from './LayoutOverlay';
+import { MaskOverlay } from './MaskOverlay';
 import { TransformOverlay } from './TransformOverlay';
 
 /** The short (or source clip) the preview shows, and the key its playhead is remembered under. */
@@ -52,6 +54,18 @@ export function PreviewPanel() {
   const sourceItemId = useLayoutEdit((s) => s.sourceItemId);
   const editingItem = layoutItem && layoutItem.id === sourceItemId ? layoutItem : null;
   const editingId = editingItem?.id ?? null;
+
+  // Mask editing: the preview shows the selected clip's mask handles instead of its transform box.
+  const maskEditing = useMaskUi(isMaskEditing);
+  const maskId = useMaskUi((s) => s.maskId);
+  const maskItem = useEditor((s) => (mode === 'timeline' ? selectedVideo(activeShort(s), s.selection) : null));
+  const maskItemId = maskItem?.id ?? null;
+  const maskStillThere = !!maskItem && (!maskId || maskItem.masks.some((m) => m.id === maskId));
+  useEffect(() => {
+    // The clip was deselected or the mask removed (undo, delete): leave mask editing.
+    if (maskEditing && (!maskItemId || !maskStillThere)) stopMaskEditing();
+  }, [maskEditing, maskItemId, maskStillThere]);
+  const maskOverlay = maskEditing && !editingItem && maskItem && mode === 'timeline' ? maskItem : null;
   const editingMedia = useEditor((s) => (editingItem ? mediaAsset(editingItem.mediaId, s) : null));
   const sourceW = editingMedia?.width || 1920;
   const sourceH = editingMedia?.height || 1080;
@@ -173,9 +187,12 @@ export function PreviewPanel() {
             </div>
           )}
           {short && mode === 'timeline' && safeZones && zone && <SafeZones zone={zone} width={display.width} height={display.height} />}
-          {short && mode === 'timeline' && !editingItem && <TransformOverlay short={short} width={display.width} height={display.height} />}
+          {short && mode === 'timeline' && !editingItem && !maskOverlay && (
+            <TransformOverlay short={short} width={display.width} height={display.height} />
+          )}
+          {short && maskOverlay && <MaskOverlay item={maskOverlay} width={display.width} height={display.height} />}
           {short && editingItem && <SourceRects short={short} item={editingItem} width={display.width} height={display.height} />}
-          {short && layoutItem && !editingItem && (
+          {short && layoutItem && !editingItem && !maskOverlay && (
             <LayoutWindows short={short} item={layoutItem} width={display.width} height={display.height} />
           )}
         </div>

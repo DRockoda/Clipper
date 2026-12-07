@@ -78,6 +78,7 @@ import { useContent } from '../../state/content';
 import { usePresets } from '../../state/presets';
 import { MEDIA_DRAG_TYPE } from '../MediaPanel';
 import { openContextMenu } from '../ContextMenu';
+import { popOutMaskArea, useMaskUi } from '../../state/masks';
 import { canReplaceClip, openReplaceMedia, replaceClipMedia } from '../../state/replace';
 import { rulerLabel, rulerTicks } from './ruler';
 import { TimelineItemView } from './TimelineItem';
@@ -659,8 +660,17 @@ function TimelineBody({ short }: { short: Short }) {
     e.preventDefault();
     setMode('timeline');
     if (!selection.includes(id)) select([id]);
+    const ref = findItem(short, id);
+    const clip = ref?.item.type === 'video' ? ref.item : null;
+    const masks = clip?.masks ?? [];
+    // The mask being edited, else the last one drawn.
+    const maskId = useMaskUi.getState().maskId;
+    const popId = masks.find((m) => m.id === maskId)?.id ?? masks[masks.length - 1]?.id;
     openContextMenu(e.clientX, e.clientY, [
       { label: 'Replace media…', disabled: !canReplaceClip(id), onSelect: () => openReplaceMedia(id) },
+      ...(clip && popId
+        ? [{ label: 'Copy masked area to new layer', separator: true, onSelect: () => popOutMaskArea(clip.id, popId) }]
+        : []),
     ]);
   };
 

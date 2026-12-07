@@ -10,6 +10,10 @@ import { resolveStatic, type ParamDef } from './params';
  * - 'pixel' effects change the picture (blur, colour, grain…), applied in stack order.
  * - 'geometry' effects move the layer (punch-in, Ken Burns, shake); they combine with the transform.
  * - 'opacity' effects fade the layer.
+ *
+ * Pixel effects run before the clip's masks cut the picture, except those with `stage: 'post-mask'`
+ * (outline, drop shadow), which work on the cut shape. Pixel effects can also be limited to the inside
+ * or outside of the masks (`Effect.scope`).
  */
 
 export type EffectCategory = 'blur' | 'color' | 'motion' | 'stylize' | 'fade' | 'key';
@@ -24,6 +28,8 @@ export interface EffectDef {
   params: readonly ParamDef[];
   /** Item types it can be added to. */
   appliesTo: ReadonlyArray<'video' | 'text'>;
+  /** 'post-mask': runs after the masks have cut the picture (it needs the shape's edge). */
+  stage?: 'post-mask';
 }
 
 const effects = new Map<string, EffectDef>();

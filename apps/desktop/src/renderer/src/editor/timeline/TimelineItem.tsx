@@ -139,6 +139,7 @@ function clipBadges(item: Item): string[] {
   const out: string[] = [];
   if (item.type !== 'text') {
     if (item.type === 'video' && item.layout) out.push(layoutModeInfo(item.layout.mode).label);
+    if (item.type === 'video' && item.masks.some((m) => m.enabled)) out.push('Mask');
     if (item.type === 'video' && item.freeze) out.push('Freeze');
     else if (item.speed !== 1) out.push(`${Math.round(item.speed * 100) / 100}×`);
   }

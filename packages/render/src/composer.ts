@@ -1,7 +1,9 @@
-import { coverUv, type UvRect } from '@clipper/core';
+import { coverUv, type EffectScope, type ResolvedMask, type UvRect } from '@clipper/core';
 import type { Compositor, LayerTexture, RGBA, RenderTarget } from './compositor';
 import { gpuEffect, type Values } from './effects';
 import { FULL_UV, type Rect } from './geometry';
+import { rasterizeMasks } from './masks';
+import { HEADER } from './shaders';
 import { gpuTransition } from './transitions';
 
 /**
@@ -31,8 +33,13 @@ export interface PreparedLayer {
    * that picture is the layer (the rectangle above is then the canvas, moved and scaled by the transform).
    */
   layout?: PreparedLayout;
-  /** Pixel effects in stack order, with their values for this frame. */
-  effects: ReadonlyArray<{ type: string; values: Values }>;
+  /**
+   * Pixel effects in stack order, with their values for this frame. `scope` limits one to the inside or
+   * outside of the masks; `post` runs it after the masks have cut the picture (outline, shadow).
+   */
+  effects: ReadonlyArray<{ type: string; values: Values; scope?: EffectScope; post?: boolean }>;
+  /** Masks of the clip at this frame (outlines in fractions of the layer's own picture). */
+  masks?: ReadonlyArray<ResolvedMask>;
   /** Seconds since the item's start, and its length. */
   time: number;
   duration: number;
@@ -78,10 +85,32 @@ void main() {
   outColor = mix(u_from, u_to, t);
 }`;
 
+/** Keeps the picture where the coverage (u_tex1, alpha) is. */
+const MASK_CUT = `${HEADER}
+uniform sampler2D u_tex1;
+void main() {
+  float m = texture(u_tex1, vec2(v_uv.x, 1.0 - v_uv.y)).a;
+  outColor = texture(u_tex0, v_uv) * m;
+}`;
+
+/** Shows the effect's result (u_tex1) where the coverage (u_tex2, alpha) is, or where it is not when u_outside is set. */
+const MASK_MIX = `${HEADER}
+uniform sampler2D u_tex1;
+uniform sampler2D u_tex2;
+uniform float u_outside;
+void main() {
+  float m = texture(u_tex2, vec2(v_uv.x, 1.0 - v_uv.y)).a;
+  m = mix(m, 1.0 - m, u_outside);
+  outColor = mix(texture(u_tex0, v_uv), texture(u_tex1, v_uv), m);
+}`;
+
 /** Effect buffers are capped at this multiple of the canvas size (a 10× zoom doesn't need a 10× buffer). */
 const MAX_BUFFER_SCALE = 1.5;
 
 export class FrameComposer {
+  /** Coverage pictures of the masks last drawn (for cutting, and for effects limited to a mask), kept while they don't change. */
+  private readonly maskSlots = new Map<string, { tex: LayerTexture; key: string }>();
+
   constructor(readonly c: Compositor) {}
 
   compose(tracks: ReadonlyArray<PreparedTrack>, background: RGBA): void {
@@ -112,29 +141,58 @@ export class FrameComposer {
 
     const effects = l.effects.flatMap((e) => {
       const impl = gpuEffect(e.type);
-      return impl ? [{ impl, values: e.values }] : [];
+      return impl ? [{ impl, values: e.values, scope: e.scope ?? 'all', post: !!e.post }] : [];
     });
-    if (effects.length) {
+    const masks = l.masks?.length ? l.masks : null;
+    if (effects.length || masks) {
       const k = Math.min(1, (Math.max(W, H) * MAX_BUFFER_SCALE) / Math.max(l.width, l.height));
       const bw = Math.max(2, Math.round(l.width * k));
       const bh = Math.max(2, Math.round(l.height * k));
       const frame = { time: l.time, duration: l.duration, pxScale: (W / 1080) * (bw / l.width) };
       let cur: RenderTarget | null = null;
-      for (const { impl, values } of effects) {
-        if (impl.isNoop?.(values, frame)) continue;
+      const ensure = (): RenderTarget => {
         if (!cur) {
           cur = c.acquire(bw, bh);
           c.copyInto(tex, cur, crop);
         }
-        const out: RenderTarget = impl.apply(c, cur, values, frame);
-        if (out !== cur) {
-          c.release(cur);
-          cur = out;
+        return cur;
+      };
+      // Effects limited to a mask work on all of the masks; the clip is cut by those that cut.
+      const cutters = masks ? masks.filter((m) => m.cut) : [];
+      const cutCoverage = cutters.length ? this.coverage('cut', cutters, bw, bh, frame.pxScale) : null;
+      const needRegion = !!masks && effects.some((e) => e.scope !== 'all' && !e.post);
+      const coverage = !needRegion
+        ? null
+        : cutters.length === masks!.length
+          ? cutCoverage
+          : this.coverage('region', masks!, bw, bh, frame.pxScale);
+      const run = (post: boolean): void => {
+        for (const { impl, values, scope, post: isPost } of effects) {
+          if (isPost !== post || impl.isNoop?.(values, frame)) continue;
+          const before = ensure();
+          const out: RenderTarget = impl.apply(c, before, values, frame);
+          if (out === before) continue;
+          if (coverage && !post && scope !== 'all') {
+            // Limited to the inside or outside of the masks: blend the result back over the original.
+            cur = this.mixByMask(before, out, coverage, scope === 'outside');
+            c.release(before);
+            c.release(out);
+          } else {
+            c.release(before);
+            cur = out;
+          }
         }
+      };
+      run(false);
+      if (cutCoverage) {
+        const before = ensure();
+        cur = this.cut(before, cutCoverage);
+        c.release(before);
       }
+      run(true);
       if (cur) {
         buffer = cur;
-        tex = cur.layer;
+        tex = (cur as RenderTarget).layer;
         crop = FULL_UV;
       }
     }
@@ -162,6 +220,40 @@ export class FrameComposer {
     });
     if (buffer) c.release(buffer);
     if (layoutBuffer) c.release(layoutBuffer);
+  }
+
+  /** The masks' coverage as a texture (alpha), redrawn only when the masks or the buffer change. */
+  private coverage(slot: string, masks: ReadonlyArray<ResolvedMask>, width: number, height: number, pxScale: number): LayerTexture {
+    const c = this.c;
+    const key = `${width}x${height}|${pxScale.toFixed(4)}|${JSON.stringify(masks)}`;
+    let entry = this.maskSlots.get(slot);
+    if (!entry) {
+      entry = { tex: c.createTexture(), key: '' };
+      this.maskSlots.set(slot, entry);
+    }
+    if (key !== entry.key) {
+      const canvas = rasterizeMasks(masks, width, height, pxScale);
+      c.upload(entry.tex, canvas, canvas.width, canvas.height, 0, true);
+      entry.key = key;
+    }
+    return entry.tex;
+  }
+
+  /** The picture where the coverage is, see-through elsewhere. */
+  private cut(src: RenderTarget, coverage: LayerTexture): RenderTarget {
+    const c = this.c;
+    const dst = c.acquire(src.width, src.height);
+    c.pass(c.passProgram('mask-cut', MASK_CUT), [src.layer, coverage], dst);
+    return dst;
+  }
+
+  private mixByMask(before: RenderTarget, after: RenderTarget, coverage: LayerTexture, outside: boolean): RenderTarget {
+    const c = this.c;
+    const dst = c.acquire(before.width, before.height);
+    c.pass(c.passProgram('mask-mix', MASK_MIX), [before.layer, after.layer, coverage], dst, (u, gl) => {
+      gl.uniform1f(u('u_outside'), outside ? 1 : 0);
+    });
+    return dst;
   }
 
   /** Renders a speaker layout (background, windows, dividers) into a canvas-sized buffer. */

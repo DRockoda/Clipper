@@ -85,8 +85,8 @@ describe('packs', () => {
     expect(p.success).toBe(true);
     const raw = pack({
       effectPresets: [
-        { id: 'ok', name: 'OK', effects: [{ type: 'blur', enabled: true, params: {} }] },
-        { id: 'future', name: 'Future', effects: [{ type: 'hologram', enabled: true, params: {} }] },
+        { id: 'ok', name: 'OK', effects: [{ type: 'blur', enabled: true, scope: 'all', params: {} }] },
+        { id: 'future', name: 'Future', effects: [{ type: 'hologram', enabled: true, scope: 'all', params: {} }] },
       ],
     });
     const broken = { ...raw, looks: [{ id: 'bad', name: 'Bad', cube: 'LUT_3D_SIZE 2' }] };

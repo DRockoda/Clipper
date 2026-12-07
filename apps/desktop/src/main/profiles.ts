@@ -26,9 +26,9 @@ export function safeAssetName(name: string): string {
   const ext = extname(name)
     .replace(/[^.a-zA-Z0-9]/g, '')
     .slice(0, 10);
-  // eslint-disable-next-line no-control-regex -- control characters are exactly what is being stripped from file names
   const stem =
     basename(name, extname(name))
+      // eslint-disable-next-line no-control-regex -- control characters are exactly what is being stripped from file names
       .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
       .replace(/^\.+/, '')
       .slice(0, 60) || 'file';

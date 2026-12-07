@@ -5,6 +5,7 @@ import {
   effectValues,
   layerGeometry,
   resolveLayout,
+  resolveMasks,
   textAnimationFrame,
   transitionValues,
   type LayerState,
@@ -163,6 +164,7 @@ export class ShortRenderer {
       opacity: g.opacity,
       blurFill: item.fit === 'blur-fill',
       effects: pixelEffects(item, state.local),
+      masks: item.masks.length ? resolveMasks(item, state.local, g.width / Math.max(1, g.height)) : undefined,
       time: state.local / 1e6,
       duration: item.duration / 1e6,
     };
@@ -213,6 +215,7 @@ export class ShortRenderer {
       blurFill: false,
       layout,
       effects: pixelEffects(item, state.local),
+      masks: item.masks.length ? resolveMasks(item, state.local, W / Math.max(1, H)) : undefined,
       time: state.local / 1e6,
       duration: item.duration / 1e6,
     };
@@ -322,7 +325,12 @@ export class ShortRenderer {
 function pixelEffects(item: VideoItem | TextItem, local: number): PreparedLayer['effects'] {
   return activeEffects(item)
     .filter(({ def }) => def.kind === 'pixel')
-    .map(({ effect }) => ({ type: effect.type, values: effectValues(effect, item, local) }));
+    .map(({ effect, def }) => ({
+      type: effect.type,
+      values: effectValues(effect, item, local),
+      scope: effect.scope,
+      post: def.stage === 'post-mask',
+    }));
 }
 
 /** Moves a centre by a shift given in the layer's own (rotated) frame. */

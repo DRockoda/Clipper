@@ -46,6 +46,7 @@ import { EffectsSection } from './inspector/EffectsSection';
 import { EaseControl, KeyedNumber, KeyedSlider, ParamField, useItemEdit, useLocalTime, useShortEdit } from './inspector/fields';
 import { CardSection } from './inspector/CardSection';
 import { LayoutSection } from './inspector/LayoutSection';
+import { MaskSection } from './inspector/MaskSection';
 import { TextSection } from './inspector/TextSection';
 
 export function Inspector({ title = 'Inspector' }: { title?: ReactNode }) {
@@ -74,6 +75,7 @@ export function Inspector({ title = 'Inspector' }: { title?: ReactNode }) {
         {video && !text && <LayoutSection key={`l-${video.id}`} item={video} />}
         {visual && <TransformSection key={`t-${visual.id}`} item={visual} />}
         {video && !text && !video.layout && <CropSection key={`c-${video.id}`} item={video} />}
+        {video && !text && <MaskSection key={`m-${video.id}`} item={video} />}
         {visual && <EffectsSection key={`e-${visual.id}`} item={visual} />}
         {(video ?? audio) && !text && <TimeSection key={`s-${(video ?? audio)!.id}`} item={(video ?? audio)!} />}
         {audio && !text && <AudioSection key={`a-${audio.id}`} item={audio} />}

@@ -18,7 +18,10 @@
  * - templates (v0.6): --templates-only runs just the template gallery, profile, three-shorts-by-swapping-media,
  *   replace media, .clipprofile round trip and shortcut remap checks.
  *
- * Usage: node scripts/run-e2e.mjs [--skip-build] [--templates-only] [--skip-sync] [--golden-only] [--update-golden] [--link[=<url>]] [--link-only]
+ * - masks (v0.5): --masks-only runs just the mask checks: an ellipse drawn with the mouse, a point dragged, a blur limited to
+ *   the mask that follows by keyframes (measured in rendered frames), Delete/Escape, copy to a new layer, undo and export.
+ *
+ * Usage: node scripts/run-e2e.mjs [--skip-build] [--templates-only] [--masks-only] [--skip-sync] [--golden-only] [--update-golden] [--link[=<url>]] [--link-only]
  * Screenshots and the report go to bench-results/e2e/.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -37,9 +40,10 @@ const fixtures = join(root, 'fixtures');
 const goldenOnly = process.argv.includes('--golden-only');
 const linkOnly = process.argv.includes('--link-only');
 const templatesOnly = process.argv.includes('--templates-only');
+const masksOnly = process.argv.includes('--masks-only');
 const linkArg = process.argv.find((a) => a === '--link' || a.startsWith('--link='));
 const link = linkArg || linkOnly ? linkArg?.split('=').slice(1).join('=') || 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' : null;
-const skipSync = goldenOnly || linkOnly || templatesOnly || process.argv.includes('--skip-sync');
+const skipSync = goldenOnly || linkOnly || templatesOnly || masksOnly || process.argv.includes('--skip-sync');
 
 /** Thresholds. */
 const MAX_GOLDEN_DIFF = 6; // mean absolute difference, 0..255, at 64 px wide
@@ -72,6 +76,7 @@ if (process.argv.includes('--update-golden')) env.CLIPPER_GOLDEN_UPDATE = '1';
 if (goldenOnly) env.CLIPPER_CAPTURE_ONLY = 'golden';
 if (linkOnly) env.CLIPPER_CAPTURE_ONLY = 'link';
 if (templatesOnly) env.CLIPPER_CAPTURE_ONLY = 'templates';
+if (masksOnly) env.CLIPPER_CAPTURE_ONLY = 'masks';
 if (link) env.CLIPPER_CAPTURE_LINK = link;
 else delete env.CLIPPER_CAPTURE_LINK;
 if (!skipSync) env.CLIPPER_CAPTURE_SYNC = sync;
@@ -155,6 +160,50 @@ const check = (ok, text) => {
   if (!ok) failures.push(text);
 };
 
+/** v0.5: masks drawn with the mouse, a blur that follows by keyframes, delete/escape, pop-out, export. */
+function checkMasks() {
+  const m = report.masks;
+  if (!m) return check(false, 'masks: not run');
+  check(m.inspector === true, 'masks: the Inspector has the Masks section and its tools');
+  check(
+    m.drawn?.length === 1 && m.drawn[0].shape === 'ellipse' && m.drawn[0].points >= 4,
+    `masks: an ellipse drawn with the mouse on the preview (${JSON.stringify(m.drawn)})`,
+  );
+  check(m.pointDragMoved === true, 'masks: dragging a point with the mouse reshapes the outline');
+  const e = m.blurEarly;
+  const l = m.blurLate;
+  check(
+    e?.share > 0.03 && e.share < 0.45 && l?.share > 0.03 && l.share < 0.45,
+    `masks: the blur and desaturation are limited to the inside of the mask (${Math.round((e?.share ?? 0) * 100)} % and ${Math.round((l?.share ?? 0) * 100)} % of the frame affected)`,
+  );
+  check(
+    e?.x >= 0 && l?.x - e?.x > 0.15,
+    `masks: the keyframed mask carries the effect across the frame (centre x ${e?.x?.toFixed(2)} to ${l?.x?.toFixed(2)})`,
+  );
+  const d = m.delete;
+  check(
+    d?.before === 2 && d.after === 1 && d.clips === 1,
+    `masks: Delete removes the mask, not the clip (${d?.before} to ${d?.after} masks, ${d?.clips} clip)`,
+  );
+  check(m.escLeaves === true, 'masks: Escape leaves mask editing');
+  const p = m.popOut ?? [];
+  const popped = p.find((c) => c.effects.includes('punch-in') && c.effects.includes('outline') && c.effects.includes('drop-shadow'));
+  check(
+    p.length === 2 && popped?.masks === 1,
+    `masks: the masked area is copied to a new layer with zoom, outline and shadow (${JSON.stringify(p.map((c) => c.effects))})`,
+  );
+  check(
+    m.popSpot?.share > 0 && m.popSpot.share < 0.4,
+    `masks: the new layer is the one colourful, sharp area over the greyed clip (${Math.round((m.popSpot?.share ?? 0) * 100)} % of the frame)`,
+  );
+  check(m.undoClips === 1, `masks: undo takes the new layer away (${m.undoClips} clip)`);
+  const x = m.export;
+  check(
+    x?.clips === 2 && Math.abs((x.durationSec ?? 0) - 6) <= MAX_DURATION_ERROR && x.streams.some((s) => s.startsWith('video')),
+    `masks: the short exports with both layers (${x?.durationSec?.toFixed(2)} s)`,
+  );
+}
+
 /** v0.6: template gallery, profile, three shorts by swapping media, replace media, .clipprofile, shortcuts. */
 function checkTemplates() {
   const t = report.templates;
@@ -229,6 +278,11 @@ if (link) {
       `link import: ${l.fromLink} shorts cut from the section and batch-exported (${batch.map((f) => `${f.short} ${f.durationSec?.toFixed(2)} s`).join(', ')})`,
     );
   } else check(false, 'link import: not run');
+}
+if (masksOnly) {
+  checkMasks();
+  console.log(`\n${lines.join('\n')}\n\nScreenshots and report: ${outDir}`);
+  process.exit(failures.length ? 1 : 0);
 }
 if (templatesOnly) {
   checkTemplates();
@@ -447,6 +501,7 @@ if (!goldenOnly && !linkOnly) {
 }
 
 if (!goldenOnly && !linkOnly) checkTemplates();
+if (!goldenOnly && !linkOnly) checkMasks();
 
 if (!goldenOnly) {
   const s = report.settings;

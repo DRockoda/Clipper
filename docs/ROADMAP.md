@@ -100,13 +100,16 @@ Built; decisions in [ADR 0006](adr/0006-v0.4-layouts.md).
 - [x] `npm run e2e` does it through the UI: stacks two speakers, drags a rectangle and the divider, splits, switches to one speaker, exports and checks the pixels.
 
 ### v0.5 "Masks" (req #6)
-- Pen (Bézier), rectangle, rounded rectangle, ellipse, polygon, lasso.
-- Feather, expansion, opacity, invert, multi-mask modes (add/subtract/intersect/difference).
-- **Keyframed** mask path and transform.
-- Effects **inside or outside** a mask (spotlight blur, censor blur).
-- **Copy masked area to new layer** (pop-out with default style) and **copy/paste mask shapes** (with or without keyframes).
+Built (after v0.6, so the app that has it is 0.7.0); decisions in [ADR 0008](adr/0008-v0.5-masks.md).
+
+- [x] Pen (Bézier), rectangle, rounded rectangle, ellipse, polygon, lasso, drawn and edited in the preview.
+- [x] Feather, expansion, opacity, invert, multi-mask modes (add/subtract/intersect/difference).
+- [x] **Keyframed** mask path and transform.
+- [x] Effects **inside or outside** a mask (spotlight blur, censor blur); new Pixelate, Outline and Drop shadow effects.
+- [x] **Copy masked area to new layer** (pop-out with default style) and **copy/paste mask shapes** (with or without keyframes).
 
 **Exit:** a gameplay short with an animated pop-out zoom on a detail, plus a blurred-out face that follows the person with keyframes.
+- [x] `npm run e2e -- --masks-only` does it through the app: draws a mask with the mouse, limits a blur to it, moves it by keyframes and measures the effect follow it in rendered frames, copies the area to a new layer with a zoom, outline and shadow, and exports. *(tracking a face automatically is not part of v1; the mask follows by keyframes)*
 
 ### v0.6 "Templates & Profiles" (req #8, #12)
 Built; decisions in [ADR 0007](adr/0007-v0.6-templates-profiles.md).

@@ -1,10 +1,11 @@
 import { z } from 'zod';
 
 /**
- * Project file schema, version 4 (docs/SPEC.md §8.3). v2 added keyframes, effects, transitions,
- * text styling and audio processing; v3 added speaker layouts on video clips; v4 adds slot tags,
- * card faces on text items and the template / profile a short came from. Every new field has
- * a default, so older files read as the current version.
+ * Project file schema, version 5 (docs/SPEC.md §8.3). v2 added keyframes, effects, transitions,
+ * text styling and audio processing; v3 added speaker layouts on video clips; v4 added slot tags,
+ * card faces on text items and the template / profile a short came from; v5 adds masks on video
+ * clips and the mask scope of an effect. Every new field has a default, so older files read as
+ * the current version.
  *
  * Fields are added in later stages; any change old files can't satisfy needs a new schema version
  * plus a migration in `../migrations.ts`. Times are integer microseconds on the short's frame grid.
@@ -12,7 +13,7 @@ import { z } from 'zod';
  * media cache by fingerprint.
  */
 
-export const CURRENT_PROJECT_SCHEMA_VERSION = 4;
+export const CURRENT_PROJECT_SCHEMA_VERSION = 5;
 
 export const RationalSchema = z.object({
   num: z.number().int().positive(),
@@ -133,11 +134,16 @@ export const KeyframesSchema = z.record(z.string(), z.array(KeyframeSchema));
 export const ParamValueSchema = z.union([z.number(), z.string(), z.boolean()]);
 export const ParamsSchema = z.record(z.string(), ParamValueSchema);
 
+/** Where an effect works: the whole picture, only inside the clip's masks, or only outside them. */
+export const EffectScopeSchema = z.enum(['all', 'inside', 'outside']);
+
 /** One entry in a clip's effect stack. `type` is an effect registry key (SPEC §9.2). */
 export const EffectSchema = z.object({
   id: z.string().min(1),
   type: z.string().min(1),
   enabled: z.boolean().default(true),
+  /** Pixel effects can be limited to the inside or the outside of the clip's masks (SPEC §6.7). */
+  scope: EffectScopeSchema.default('all'),
   /** Missing params take the registry default. */
   params: ParamsSchema.default({}),
 });
@@ -285,6 +291,63 @@ export const LayoutSchema = z.object({
   params: LayoutParamsSchema.prefault({}),
 });
 
+// ---------------------------------------------------------------------------------------------
+// Masks (SPEC §6.7): a closed outline on a clip's picture
+// ---------------------------------------------------------------------------------------------
+
+export const MaskShapeSchema = z.enum(['pen', 'rect', 'roundrect', 'ellipse', 'polygon', 'lasso']);
+
+/** How a mask combines with the ones before it. */
+export const MaskModeSchema = z.enum(['add', 'subtract', 'intersect', 'difference']);
+
+/**
+ * One point of a mask outline. Coordinates are fractions of the clip's picture (0,0 is its top left,
+ * 1,1 its bottom right; outside is allowed). `in` and `out` are Bézier handles as offsets from the
+ * point; both zero is a corner.
+ */
+export const MaskPointSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  inX: z.number().default(0),
+  inY: z.number().default(0),
+  outX: z.number().default(0),
+  outY: z.number().default(0),
+});
+
+/**
+ * A mask: a closed outline plus how it shapes the clip. The outline, `x`, `y`, `scale`, `rotation`,
+ * `feather`, `expansion` and `opacity` can be keyframed (paths 'mask.<id>.x', 'mask.<id>.p3.y' …, see
+ * mask-paths.ts). Pixel sizes are on a 1080-wide canvas. The transform turns and scales the outline
+ * about its anchor, then moves it by `x`, `y`.
+ */
+export const MaskSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().default(''),
+  shape: MaskShapeSchema,
+  enabled: z.boolean().default(true),
+  points: z.array(MaskPointSchema).min(2).max(256),
+  anchorX: z.number().default(0.5),
+  anchorY: z.number().default(0.5),
+  x: z.number().default(0),
+  y: z.number().default(0),
+  scale: z.number().positive().default(1),
+  /** Degrees, clockwise. */
+  rotation: z.number().default(0),
+  /** Width of the soft edge, pixels. */
+  feather: z.number().min(0).max(400).default(0),
+  /** Grows (positive) or shrinks (negative) the outline, pixels. */
+  expansion: z.number().min(-400).max(400).default(0),
+  opacity: z.number().min(0).max(1).default(1),
+  /** Keeps what is outside the outline instead of what is inside. */
+  invert: z.boolean().default(false),
+  mode: MaskModeSchema.default('add'),
+  /**
+   * On (the default): the clip shows only what the masks keep. Off: the mask leaves the picture whole and
+   * only marks the inside / outside that effects limited to a mask work on (a face to blur, a spotlight).
+   */
+  cut: z.boolean().default(true),
+});
+
 export const VideoItemSchema = ItemBaseSchema.extend({
   type: z.literal('video'),
   ...SourceFields,
@@ -295,6 +358,8 @@ export const VideoItemSchema = ItemBaseSchema.extend({
   freeze: z.boolean().default(false),
   /** A speaker layout: when set, the clip draws these regions instead of one picture (crop and fit are ignored). */
   layout: LayoutSchema.nullable().default(null),
+  /** Masks, combined in order: what is left shows, the rest is see-through. */
+  masks: z.array(MaskSchema).max(8).default([]),
   effects: z.array(EffectSchema).default([]),
   keyframes: KeyframesSchema.default({}),
 });
@@ -447,6 +512,11 @@ export type Keyframes = z.infer<typeof KeyframesSchema>;
 export type ParamValue = z.infer<typeof ParamValueSchema>;
 export type Params = z.infer<typeof ParamsSchema>;
 export type Effect = z.infer<typeof EffectSchema>;
+export type EffectScope = z.infer<typeof EffectScopeSchema>;
+export type Mask = z.infer<typeof MaskSchema>;
+export type MaskPoint = z.infer<typeof MaskPointSchema>;
+export type MaskShape = z.infer<typeof MaskShapeSchema>;
+export type MaskMode = z.infer<typeof MaskModeSchema>;
 export type Transition = z.infer<typeof TransitionSchema>;
 export type TextStyle = z.infer<typeof TextStyleSchema>;
 export type TextAnimation = z.infer<typeof TextAnimationSchema>;

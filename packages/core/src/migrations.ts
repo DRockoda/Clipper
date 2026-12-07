@@ -21,6 +21,8 @@ const MIGRATIONS: Record<number, Migration> = {
   2: (v2) => ({ ...v2, schemaVersion: 3 }),
   // v4 adds slot tags (`slotId`), card faces on text items (`card`) and `templateRef` / `profileRef` on shorts.
   3: (v3) => ({ ...v3, schemaVersion: 4 }),
+  // v5 adds masks on video clips (`masks`, empty by default) and the mask scope of effects (`scope`, 'all').
+  4: (v4) => ({ ...v4, schemaVersion: 5 }),
 };
 
 export class ProjectVersionError extends Error {

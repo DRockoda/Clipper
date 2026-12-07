@@ -85,6 +85,7 @@ export function insertFreezeFrame(short: Short, itemId: string, time: Micros, du
     crop: { ...item.crop },
     fit: item.fit,
     layout: item.layout,
+    masks: item.masks.map((m) => ({ ...m, points: m.points.map((p) => ({ ...p })) })),
     effects: item.effects.map((e) => ({ ...e, id: createId('fx'), params: { ...e.params } })),
   });
   const tracks = [...next.tracks];
@@ -286,7 +287,7 @@ export function addDefaultTransitions(
 
 export function newEffect(type: string, params?: Params): Effect {
   const def = effectDef(type);
-  return { id: createId('fx'), type, enabled: true, params: { ...(def ? defaultParams(def.params) : {}), ...params } };
+  return { id: createId('fx'), type, enabled: true, scope: 'all', params: { ...(def ? defaultParams(def.params) : {}), ...params } };
 }
 
 export function addEffect<T extends VisualItem>(item: T, effect: Effect, index?: number): T {
@@ -316,10 +317,16 @@ export function updateEffect<T extends VisualItem>(item: T, effectId: string, fn
 /** Replaces an item's stack with copies of `effects` (applying a saved preset). Keyframes are not part of presets. */
 export function applyEffectStack<T extends VisualItem>(
   item: T,
-  effects: ReadonlyArray<Pick<Effect, 'type' | 'enabled' | 'params'>>,
+  effects: ReadonlyArray<Pick<Effect, 'type' | 'enabled' | 'params'> & Partial<Pick<Effect, 'scope'>>>,
   append = false,
 ): T {
-  const copies = effects.map((e) => ({ id: createId('fx'), type: e.type, enabled: e.enabled, params: { ...e.params } }));
+  const copies = effects.map((e) => ({
+    id: createId('fx'),
+    type: e.type,
+    enabled: e.enabled,
+    scope: e.scope ?? 'all',
+    params: { ...e.params },
+  }));
   const base = append ? item : removeAllEffects(item);
   return { ...base, effects: [...base.effects, ...copies] };
 }

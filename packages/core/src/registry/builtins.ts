@@ -157,6 +157,15 @@ export const BUILTIN_EFFECTS: EffectDef[] = [
     appliesTo: ['video', 'text'],
     params: [n('amount', 'Amount', 0, 100, 24, { unit: 'px' }), n('angle', 'Angle', 0, 360, 0, { unit: 'deg' })],
   },
+  {
+    type: 'pixelate',
+    name: 'Pixelate',
+    category: 'blur',
+    kind: 'pixel',
+    description: 'Big square pixels: hides a face or a licence plate (use it inside a mask).',
+    appliesTo: ['video', 'text'],
+    params: [n('size', 'Block size', 2, 120, 24, { unit: 'px' })],
+  },
   // ---- colour
   {
     type: 'color',
@@ -231,6 +240,36 @@ export const BUILTIN_EFFECTS: EffectDef[] = [
       n('split', 'RGB split', 0, 60, 12, { unit: 'px' }),
       n('blocks', 'Blocks', 0, 1, 0.3, { step: 0.01, unit: 'percent' }),
       n('speed', 'Speed', 0, 30, 10, { unit: 'Hz', step: 0.5 }),
+    ],
+  },
+  {
+    type: 'outline',
+    name: 'Outline',
+    category: 'stylize',
+    kind: 'pixel',
+    stage: 'post-mask',
+    description: 'A line around the edge of the picture or of its mask.',
+    appliesTo: ['video'],
+    params: [
+      n('width', 'Width', 0, 60, 6, { unit: 'px' }),
+      color('color', 'Colour', '#ffffff'),
+      n('opacity', 'Opacity', 0, 1, 1, { step: 0.01, unit: 'percent' }),
+    ],
+  },
+  {
+    type: 'drop-shadow',
+    name: 'Drop shadow',
+    category: 'stylize',
+    kind: 'pixel',
+    stage: 'post-mask',
+    description: 'A soft shadow behind the picture or its mask.',
+    appliesTo: ['video'],
+    params: [
+      color('color', 'Colour', '#000000'),
+      n('opacity', 'Opacity', 0, 1, 0.55, { step: 0.01, unit: 'percent' }),
+      n('blur', 'Softness', 0, 80, 18, { unit: 'px' }),
+      n('distance', 'Distance', 0, 120, 12, { unit: 'px' }),
+      n('angle', 'Direction', 0, 360, 90, { unit: 'deg', hint: '90° is straight down.' }),
     ],
   },
   // ---- keying
