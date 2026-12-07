@@ -51,10 +51,19 @@ const masksOnly = process.argv.includes('--masks-only');
 const musicOnly = process.argv.includes('--music-only');
 const framesOnly = process.argv.includes('--frames-only');
 const importOnly = process.argv.includes('--import-only');
+const uiOnly = process.argv.includes('--ui-only');
 const linkArg = process.argv.find((a) => a === '--link' || a.startsWith('--link='));
 const link = linkArg || linkOnly ? linkArg?.split('=').slice(1).join('=') || 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' : null;
 const skipSync =
-  goldenOnly || linkOnly || templatesOnly || masksOnly || musicOnly || framesOnly || importOnly || process.argv.includes('--skip-sync');
+  goldenOnly ||
+  linkOnly ||
+  templatesOnly ||
+  masksOnly ||
+  musicOnly ||
+  framesOnly ||
+  importOnly ||
+  uiOnly ||
+  process.argv.includes('--skip-sync');
 
 /** Thresholds. */
 const MAX_GOLDEN_DIFF = 6; // mean absolute difference, 0..255, at 64 px wide
@@ -91,6 +100,7 @@ if (masksOnly) env.CLIPPER_CAPTURE_ONLY = 'masks';
 if (musicOnly) env.CLIPPER_CAPTURE_ONLY = 'music';
 if (framesOnly) env.CLIPPER_CAPTURE_ONLY = 'frames';
 if (importOnly) env.CLIPPER_CAPTURE_ONLY = 'import';
+if (uiOnly) env.CLIPPER_CAPTURE_ONLY = 'ui';
 if (link) env.CLIPPER_CAPTURE_LINK = link;
 else delete env.CLIPPER_CAPTURE_LINK;
 if (!skipSync) env.CLIPPER_CAPTURE_SYNC = sync;
@@ -467,6 +477,57 @@ function checkFrames() {
 }
 
 /** v0.9: the music and sound-effect browser against a stand-in Openverse. */
+function checkUi() {
+  const u = report.ui;
+  if (!u) return check(false, 'ui: not run');
+  const t = u.textCards ?? {};
+  check(t.cards >= 15 && t.moving >= 5, `ui: the text styles play their animation (${t.moving} of ${t.cards} cards moving between frames)`);
+  check(t.placed >= 3, `ui: the cards show the text where it will be placed (${t.placed} different heights)`);
+  check(u.zoneIcons >= 8, `ui: the safe zones are drawn with the app's icons (${u.zoneIcons} icons)`);
+  check(u.textCardAdded === 1, `ui: right-click on a text style adds it at the playhead (${u.textCardAdded} text clip added)`);
+  const m = u.menus ?? {};
+  const has = (list, ...labels) => labels.every((l) => (list ?? []).some((x) => x.includes(l)));
+  check(has(m.textCard, 'Add at the playhead'), `ui: text style menu (${(m.textCard ?? []).join(' | ')})`);
+  check(
+    has(m.media, 'Open in Source', 'Add to the short', 'Make a new short', 'Show in folder', 'Relink', 'Remove from the project'),
+    `ui: media menu (${(m.media ?? []).join(' | ')})`,
+  );
+  check(has(m.short, 'Open in the timeline', 'Rename', 'Duplicate', 'Export', 'Delete'), `ui: short menu (${(m.short ?? []).join(' | ')})`);
+  check(
+    has(m.preview, 'Play / pause', 'safe zones', 'TikTok', 'Playback resolution'),
+    `ui: preview menu (${(m.preview ?? []).join(' | ')})`,
+  );
+  check(
+    has(m.clip, 'Split at the playhead', 'Copy', 'Cut', 'Paste', 'Cross dissolve', 'Replace media', 'Delete'),
+    `ui: clip menu (${(m.clip ?? []).join(' | ')})`,
+  );
+  check(has(m.track, 'Lock track', 'track', 'Delete track'), `ui: track menu (${(m.track ?? []).join(' | ')})`);
+  check(
+    has(m.lane, 'Paste here', 'Add a marker here', 'Add a video track', 'Add an audio track', 'Zoom to fit'),
+    `ui: empty timeline menu (${(m.lane ?? []).join(' | ')})`,
+  );
+  check(
+    u.tracks?.added === 1 && u.tracks?.afterDelete === 0,
+    `ui: a track added from the menu can be deleted from its label (${JSON.stringify(u.tracks)})`,
+  );
+  const pb = u.playbar;
+  check(
+    !!pb &&
+      pb.playCentre != null &&
+      Math.abs(pb.playCentre - pb.previewCentre) <= 2 &&
+      Math.abs(pb.barCentre - pb.previewCentre) <= 2 &&
+      pb.barTop >= pb.previewBottom - 1 &&
+      (pb.timelineTop == null || pb.barTop < pb.timelineTop),
+    `ui: play and pause sit under the preview, centred on it (${JSON.stringify(pb)})`,
+  );
+  const posts = Object.entries(u.posts ?? {});
+  check(
+    posts.length === 8 &&
+      posts.every(([id, p]) => p.kind === id.replace(/-(light|dark)$/, '') && p.theme === id.split('-').pop() && p.hasWindow),
+    `ui: the post templates (X, Instagram, Threads, LinkedIn; light and dark) put your video in a window on the card (${posts.length} made)`,
+  );
+}
+
 function checkMusic() {
   const m = report.music;
   if (!m) return check(false, 'music: not run');
@@ -690,6 +751,11 @@ if (link) {
     );
   } else check(false, 'link import: not run');
 }
+if (uiOnly) {
+  checkUi();
+  console.log(`\n${lines.join('\n')}\n\nScreenshots and report: ${outDir}`);
+  process.exit(failures.length ? 1 : 0);
+}
 if (importOnly) {
   checkImport();
   console.log(`\n${lines.join('\n')}\n\nScreenshots and report: ${outDir}`);
@@ -873,6 +939,10 @@ if (content) {
       `content: ${c.looks.length} looks in the Filter effect, ${c.starters.length} starter presets, ${c.textPresets.length} text presets, zones ${c.zones.join(', ')}`,
     );
     check(c.zoneShown === 'tiktok', `content: preview shows the ${c.zoneShown} safe zones`);
+    check(
+      ['tiktok', 'reels', 'shorts'].every((z) => c.safeMock?.[z]?.mock && c.safeMock[z].icons >= 8 && c.safeMock[z].words.length > 20),
+      `content: each platform's safe zones are drawn as its screen with icons and sample text (${['tiktok', 'reels', 'shorts'].map((z) => z + ' ' + c.safeMock?.[z]?.icons + ' icons').join(', ')})`,
+    );
     check(
       maxDiff(c.still, c.plain) >= 6 && maxDiff(c.cover, c.still) <= 4,
       `content: Golden hour look changes the frame by ${maxDiff(c.still, c.plain).toFixed(1)}/255; export window matches the preview within ${maxDiff(c.cover, c.still).toFixed(1)}/255 (preview ${c.still}, export cover ${c.cover})`,

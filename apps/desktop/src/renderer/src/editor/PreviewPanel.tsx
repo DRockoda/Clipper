@@ -1,4 +1,4 @@
-import { frameShape, shortDuration, sourceViewShort, type SafeZone, type Short } from '@clipper/core';
+import { frameShape, shortDuration, sourceViewShort, type Short } from '@clipper/core';
 import { IconButton, Panel, Tooltip } from '@clipper/ui';
 import { Grid2x2 } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
@@ -17,12 +17,16 @@ import {
   setSafeZoneId,
   setSafeZones,
   switchContext,
+  togglePlay,
   usePlayback,
   type PlaybackQuality,
 } from '../state/playback';
 import { Segmented, useElementSize } from './common';
 import { LayoutWindows, SourceRects, useLayoutItem } from './LayoutOverlay';
 import { MaskOverlay } from './MaskOverlay';
+import { openContextMenu, type ContextMenuItem } from './ContextMenu';
+import { PlaybackBar } from './PlaybackBar';
+import { SafeZones } from './SafeZones';
 import { TransformOverlay } from './TransformOverlay';
 
 /** The short (or source clip) the preview shows, and the key its playhead is remembered under. */
@@ -173,7 +177,14 @@ export function PreviewPanel() {
         </div>
       }
     >
-      <div ref={stageRef} className="relative m-3 flex min-h-0 flex-1 items-center justify-center">
+      <div
+        ref={stageRef}
+        className="relative m-3 flex min-h-0 flex-1 items-center justify-center"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openContextMenu(e.clientX, e.clientY, previewMenu(shapeZones, zone?.id ?? null, safeZones, quality, !!short));
+        }}
+      >
         <div className="relative bg-canvas shadow-panel" style={{ width: display.width, height: display.height }}>
           <canvas ref={canvasRef} data-preview className="block size-full" />
           {!short && (
@@ -198,6 +209,7 @@ export function PreviewPanel() {
         </div>
       </div>
       {mode === 'source' && short && <SourceScrubber short={short} />}
+      <PlaybackBar short={short} />
     </Panel>
   );
 }
@@ -241,30 +253,39 @@ function SourceScrubber({ short }: { short: Short }) {
   );
 }
 
-/**
- * What the platform draws over the video (shaded, labelled where there's room) and the area to
- * keep important things in (dashed). Zones come from content packs, so they can follow app redesigns.
- */
-function SafeZones({ zone, width, height }: { zone: SafeZone; width: number; height: number }) {
-  const { top, bottom, left, right } = zone.area;
-  const pc = (v: number): string => `${v * 100}%`;
-  return (
-    <div className="pointer-events-none absolute inset-0" data-safe-zone={zone.id}>
-      {zone.regions.map((r, i) => (
-        <div
-          key={i}
-          className="absolute overflow-hidden bg-black/40"
-          style={{ left: pc(r.x), top: pc(r.y), width: pc(r.w), height: pc(r.h) }}
-        >
-          {r.label && r.h * height >= 16 && r.w * width >= 36 && (
-            <span className="block truncate px-1 pt-0.5 text-[9px] leading-tight text-white/70">{r.label}</span>
-          )}
-        </div>
-      ))}
-      <div
-        className="absolute rounded border border-dashed border-white/40"
-        style={{ top: pc(top), bottom: pc(bottom), left: pc(left), right: pc(right) }}
-      />
-    </div>
-  );
+/** Right-click on the preview: play, the safe-zone overlay and which app it imitates, and the playback resolution. */
+function previewMenu(
+  zones: Array<{ id: string; name: string }>,
+  zoneId: string | null,
+  safeZonesOn: boolean,
+  quality: PlaybackQuality,
+  hasShort: boolean,
+): ContextMenuItem[] {
+  const tick = (on: boolean): string => (on ? '✓ ' : '    ');
+  const items: ContextMenuItem[] = [
+    { label: 'Play / pause', shortcut: 'Space', disabled: !hasShort, onSelect: togglePlay },
+    { label: 'Back to the start', shortcut: 'Home', disabled: !hasShort, onSelect: () => seek(0) },
+    { label: safeZonesOn ? 'Hide safe zones' : 'Show safe zones', separator: true, onSelect: () => setSafeZones(!safeZonesOn) },
+  ];
+  for (const z of zones) {
+    items.push({
+      label: `${tick(safeZonesOn && z.id === zoneId)}Safe zones: ${z.name}`,
+      onSelect: () => {
+        setSafeZoneId(z.id);
+        setSafeZones(true);
+      },
+    });
+  }
+  for (const [value, label] of [
+    [1, 'Full'],
+    [0.5, '1/2'],
+    [0.25, '1/4'],
+  ] as const) {
+    items.push({
+      label: `${tick(quality === value)}Playback resolution: ${label}`,
+      separator: value === 1,
+      onSelect: () => setQuality(value),
+    });
+  }
+  return items;
 }

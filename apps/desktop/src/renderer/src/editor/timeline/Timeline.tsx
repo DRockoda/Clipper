@@ -78,6 +78,7 @@ import { useContent } from '../../state/content';
 import { usePresets } from '../../state/presets';
 import { MEDIA_DRAG_TYPE } from '../MediaPanel';
 import { openContextMenu } from '../ContextMenu';
+import { clipMenu, laneMenu, trackMenu } from './menus';
 import { popOutMaskArea, useMaskUi } from '../../state/masks';
 import { canReplaceClip, openReplaceMedia, replaceClipMedia } from '../../state/replace';
 import { rulerLabel, rulerTicks } from './ruler';
@@ -673,11 +674,28 @@ function TimelineBody({ short }: { short: Short }) {
     });
   };
 
+  /** Right-click: a clip, the label at the start of a lane, or empty space on a lane or the ruler. */
   const onContextMenu = (e: React.MouseEvent): void => {
-    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
-    if (!id) return;
+    const target = e.target as HTMLElement;
+    const id = target.closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
+    const header = target.closest<HTMLElement>('[data-track-id]')?.dataset.trackId;
+    if (!id && !header) {
+      // Empty space: the time under the pointer is where Paste and Add marker act.
+      if (target.closest('[data-marker-id], button, input')) return;
+      e.preventDefault();
+      setMode('timeline');
+      const p = toContent(e);
+      openContextMenu(e.clientX, e.clientY, laneMenu(short, snapFrame(timeAt(p.x)), zoomToFit));
+      return;
+    }
     e.preventDefault();
     setMode('timeline');
+    if (header) {
+      const track = short.tracks.find((t) => t.id === header);
+      if (track) openContextMenu(e.clientX, e.clientY, trackMenu(short, track));
+      return;
+    }
+    if (!id) return;
     if (!selection.includes(id)) select([id]);
     const ref = findItem(short, id);
     const clip = ref?.item.type === 'video' ? ref.item : null;
@@ -685,12 +703,14 @@ function TimelineBody({ short }: { short: Short }) {
     // The mask being edited, else the last one drawn.
     const maskId = useMaskUi.getState().maskId;
     const popId = masks.find((m) => m.id === maskId)?.id ?? masks[masks.length - 1]?.id;
-    openContextMenu(e.clientX, e.clientY, [
-      { label: 'Replace media…', disabled: !canReplaceClip(id), onSelect: () => openReplaceMedia(id) },
-      ...(clip && popId
-        ? [{ label: 'Copy masked area to new layer', separator: true, onSelect: () => popOutMaskArea(clip.id, popId) }]
-        : []),
-    ]);
+    openContextMenu(
+      e.clientX,
+      e.clientY,
+      clipMenu(short, id, [
+        { label: 'Replace media…', separator: true, disabled: !canReplaceClip(id), onSelect: () => openReplaceMedia(id) },
+        ...(clip && popId ? [{ label: 'Copy masked area to new layer', onSelect: () => popOutMaskArea(clip.id, popId) }] : []),
+      ]),
+    );
   };
 
   // ---------------------------------------------------------------- render
@@ -907,6 +927,7 @@ function TrackHeader({ short, lane }: { short: Short; lane: Lane }) {
     updateShort(short.id, label, (s) => ({ ...s, tracks: s.tracks.map((x) => (x.id === t.id ? { ...x, ...patch } : x)) }));
   return (
     <div
+      data-track-id={t.id}
       className="sticky left-0 z-10 flex shrink-0 items-center gap-0.5 border-r border-b border-border bg-surface px-2"
       style={{ width: HEADER_W }}
     >

@@ -11,12 +11,14 @@ import {
 } from '@clipper/core';
 import { IconButton, Tooltip } from '@clipper/ui';
 import { Plus, Trash2 } from 'lucide-react';
-import { type CSSProperties, type ReactNode } from 'react';
+import { type MouseEvent, type ReactNode } from 'react';
 import { useContent } from '../state/content';
 import { activeShort, addEffectTo, addTextFromPreset, addTransitionAt, applyEffectPresetTo, useEditor } from '../state/editor';
 import { shortTime } from '../state/playback';
 import { removePreset, usePresets } from '../state/presets';
 import { addSelectedTextToProfile, removeProfileTextPreset, useActiveProfile } from '../state/profiles';
+import { openContextMenu } from './ContextMenu';
+import { AnimatedTextCard, animationNames, type PreviewText } from './TextPreview';
 import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, TRANSITION_DRAG_TYPE } from './drag-types';
 
 function playhead(): number {
@@ -35,69 +37,35 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 // ------------------------------------------------------------------ text
 
-/** A rough CSS look-alike of a text style, for library cards. */
-export function previewCss(style: Partial<TextStyle>, scale: number): CSSProperties {
-  const css: CSSProperties = {
-    fontFamily: `"${style.font ?? 'Montserrat'}", "Segoe UI Emoji", sans-serif`,
-    fontWeight: style.weight ?? 800,
-    fontSize: Math.max(9, (style.size ?? 96) * scale),
-    lineHeight: style.lineHeight ?? 1.1,
-    letterSpacing: style.letterSpacing ? `${style.letterSpacing}em` : undefined,
-    textTransform: style.uppercase ? 'uppercase' : undefined,
-    color: style.color ?? '#ffffff',
-  };
-  if (style.gradient) {
-    css.backgroundImage = `linear-gradient(${style.gradient.angle + 90}deg, ${style.gradient.from}, ${style.gradient.to})`;
-    css.backgroundClip = 'text';
-    css.WebkitBackgroundClip = 'text';
-    css.color = 'transparent';
-  }
-  const stroke = style.strokes?.[0];
-  if (stroke) {
-    css.WebkitTextStroke = `${Math.max(0.5, stroke.width * scale)}px ${stroke.color}`;
-    css.paintOrder = 'stroke fill';
-  }
-  if (style.shadow)
-    css.textShadow = `${style.shadow.x * scale}px ${style.shadow.y * scale}px ${style.shadow.blur * scale}px ${style.shadow.color}`;
-  if (style.box) {
-    const { color, opacity, padding, radius } = style.box;
-    const alpha = Math.round(opacity * 255)
-      .toString(16)
-      .padStart(2, '0');
-    css.background = `${color}${alpha}`;
-    css.padding = `${padding * scale * 0.6}px ${padding * scale}px`;
-    css.borderRadius = radius * scale;
-  }
-  return css;
-}
-
 function TextCard({
   name,
-  content,
-  style,
+  text,
   onAdd,
   onRemove,
+  onMenu,
 }: {
   name: string;
-  content: string;
-  style: Partial<TextStyle>;
+  text: PreviewText;
   onAdd: () => void;
   onRemove?: () => void;
+  onMenu?: (e: MouseEvent<HTMLElement>) => void;
 }) {
+  const motion = animationNames(text.animation);
   return (
-    <div className="group relative">
+    <div className="group relative" onContextMenu={onMenu}>
       <button
         type="button"
         onClick={onAdd}
         title={`Add “${name}” at the playhead`}
-        className="flex h-16 w-full items-center justify-center overflow-hidden rounded-md border border-border bg-[repeating-conic-gradient(#262636_0%_25%,#1d1d2a_0%_50%)] bg-[length:12px_12px] px-1.5 hover:border-accent"
+        className="block w-full overflow-hidden rounded-md border border-border p-0 hover:border-accent"
       >
-        <span className="max-w-full truncate text-center" style={previewCss(style, 0.24)}>
-          {content}
-        </span>
+        <AnimatedTextCard text={text} className="rounded-none" />
       </button>
       <div className="mt-0.5 flex items-center gap-1 px-0.5 text-[10px] text-subtle">
-        <span className="min-w-0 flex-1 truncate">{name}</span>
+        <span className="min-w-0 flex-1 truncate">
+          <span className="text-muted">{name}</span>
+          {motion && <span className="block truncate text-[9px]">{motion}</span>}
+        </span>
         {onRemove && (
           <button
             type="button"
@@ -113,6 +81,48 @@ function TextCard({
   );
 }
 
+/** The first tile of the Text tab: plain text of your own, to type and style in the Inspector. */
+function CustomTextTile() {
+  return (
+    <div>
+      <button
+        type="button"
+        data-custom-text
+        aria-label="Custom text"
+        onClick={() =>
+          addTextFromPreset(
+            { content: 'Your text', style: TextStyleSchema.parse({}), animation: {}, placement: 'center', duration: 3_000_000 },
+            playhead(),
+          )
+        }
+        title="Add your own text at the playhead, then type it and choose the font, size and look in the Inspector"
+        className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-1 rounded-md border border-dashed border-accent/60 bg-accent/10 text-text hover:border-accent hover:bg-accent/20"
+      >
+        <span className="text-2xl leading-none font-semibold">Aa</span>
+        <Plus size={14} className="text-accent" />
+      </button>
+      <div className="mt-0.5 px-0.5 text-[10px] text-muted">Custom text</div>
+    </div>
+  );
+}
+
+/** Right-click on a style card. */
+function textCardMenu(e: MouseEvent<HTMLElement>, name: string, add: () => void, remove?: () => void): void {
+  e.preventDefault();
+  openContextMenu(e.clientX, e.clientY, [
+    { label: 'Add at the playhead', onSelect: add },
+    ...(remove ? [{ label: `Delete “${name}”`, separator: true, danger: true, onSelect: remove }] : []),
+  ]);
+}
+
+/** A saved style goes on the timeline as "Your text" in that look. */
+function addSaved(p: { style: Partial<TextStyle>; animation?: TextPreset['animation'] }): void {
+  addTextFromPreset(
+    { content: 'Your text', style: p.style, animation: p.animation ?? {}, placement: 'center', duration: 3_000_000 },
+    playhead(),
+  );
+}
+
 export function TextLibrary() {
   const saved = usePresets((s) => s.text);
   const presets = useContent((s) => s.library.textPresets);
@@ -125,25 +135,28 @@ export function TextLibrary() {
   if (!hasShort) return <p className="p-2 text-xs text-muted">Open or create a short to add text.</p>;
   return (
     <>
-      <button
-        type="button"
-        data-custom-text
-        onClick={() =>
-          addTextFromPreset(
-            { content: 'Your text', style: TextStyleSchema.parse({}), animation: {}, placement: 'center', duration: 3_000_000 },
-            playhead(),
-          )
-        }
-        title="Add your own text at the playhead, then type it and choose the font, size and look in the Inspector"
-        className="mb-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-accent/60 bg-accent/10 text-xs font-medium text-text hover:bg-accent/20"
-      >
-        <Plus size={13} />
-        Custom text
-      </button>
-      <p className="mb-2 px-0.5 text-[11px] text-subtle">
-        Or click a style to add it at the playhead. Drag the text on the preview to place it; change the words, font, size and look in the
-        Inspector. Templates with ready-made text are in the Templates tab.
-      </p>
+      <Group title="Your own text">
+        <div className="grid grid-cols-2 gap-1.5">
+          <CustomTextTile />
+          {saved.map((p) => (
+            <TextCard
+              key={p.id}
+              name={p.name}
+              text={{ content: p.name, style: p.style, animation: p.animation }}
+              onAdd={() => addSaved(p)}
+              onRemove={() => void removePreset('text', p.id)}
+              onMenu={(e) =>
+                textCardMenu(
+                  e,
+                  p.name,
+                  () => addSaved(p),
+                  () => void removePreset('text', p.id),
+                )
+              }
+            />
+          ))}
+        </div>
+      </Group>
       {profile && (
         <Group title={`${profile.name} styles`}>
           <div className="grid grid-cols-2 gap-1.5">
@@ -151,10 +164,17 @@ export function TextLibrary() {
               <TextCard
                 key={p.id}
                 name={p.name}
-                content={p.content}
-                style={p.style}
+                text={p}
                 onAdd={() => addTextFromPreset(p, playhead())}
                 onRemove={() => void removeProfileTextPreset(p.id)}
+                onMenu={(e) =>
+                  textCardMenu(
+                    e,
+                    p.name,
+                    () => addTextFromPreset(p, playhead()),
+                    () => void removeProfileTextPreset(p.id),
+                  )
+                }
               />
             ))}
           </div>
@@ -168,34 +188,19 @@ export function TextLibrary() {
           </button>
         </Group>
       )}
-      {saved.length > 0 && (
-        <Group title="My styles">
-          <div className="grid grid-cols-2 gap-1.5">
-            {saved.map((p) => (
-              <TextCard
-                key={p.id}
-                name={p.name}
-                content={p.name}
-                style={p.style}
-                onAdd={() =>
-                  addTextFromPreset(
-                    { content: 'Your text', style: p.style, animation: p.animation, placement: 'center', duration: 3_000_000 },
-                    playhead(),
-                  )
-                }
-                onRemove={() => void removePreset('text', p.id)}
-              />
-            ))}
-          </div>
-        </Group>
-      )}
       {TEXT_CATEGORIES.map((c) => (
         <Group key={c.id} title={c.label}>
           <div className="grid grid-cols-2 gap-1.5">
             {presets
               .filter((p) => p.category === c.id)
               .map((p: TextPreset) => (
-                <TextCard key={p.id} name={p.name} content={p.content} style={p.style} onAdd={() => addTextFromPreset(p, playhead())} />
+                <TextCard
+                  key={p.id}
+                  name={p.name}
+                  text={p}
+                  onAdd={() => addTextFromPreset(p, playhead())}
+                  onMenu={(e) => textCardMenu(e, p.name, () => addTextFromPreset(p, playhead()))}
+                />
               ))}
           </div>
         </Group>

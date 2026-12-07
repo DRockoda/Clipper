@@ -2,7 +2,9 @@ import { CANVAS_PRESETS, shortDuration, type Short } from '@clipper/core';
 import { Button, cn, IconButton, Tooltip } from '@clipper/ui';
 import { Copy, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { deleteShort, duplicateShort, setActiveShort, updateShort, useEditor } from '../state/editor';
+import { deleteShort, duplicateShort, setActiveShort, setMode, updateShort, useEditor } from '../state/editor';
+import { openContextMenu } from './ContextMenu';
+import { useApp } from '../store';
 import { useActiveProfile } from '../state/profiles';
 import { addShortWithProfile, newShortFromProfile } from '../state/templates';
 import { formatDuration } from './common';
@@ -65,6 +67,23 @@ function ShortRow({ short, active, current }: { short: Short; active: boolean; c
   return (
     <li
       onClick={() => setActiveShort(short.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setActiveShort(short.id);
+        openContextMenu(e.clientX, e.clientY, [
+          {
+            label: 'Open in the timeline',
+            onSelect: () => {
+              setActiveShort(short.id);
+              setMode('timeline');
+            },
+          },
+          { label: 'Rename', onSelect: () => setEditing(true) },
+          { label: 'Duplicate', onSelect: () => duplicateShort(short.id) },
+          { label: 'Export this short…', shortcut: 'Ctrl+E', separator: true, onSelect: () => useApp.getState().openDialog('export') },
+          { label: 'Delete', danger: true, separator: true, onSelect: () => deleteShort(short.id) },
+        ]);
+      }}
       className={cn(
         'group flex cursor-default items-center gap-2 rounded-md border p-1.5 transition-colors',
         active ? 'border-accent bg-accent-soft' : current ? 'border-border bg-surface-2' : 'border-transparent hover:bg-surface-2',

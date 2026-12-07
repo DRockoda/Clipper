@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { cardData, cardDef, CARD_DEFS, cardSummary, parseChatLine, parseTierLine } from './cards';
 import { ContentPackSchema } from './content';
+import { isPostKind, postGeometry } from './post-cards';
 import { createShort } from './project';
 import { replaceMedia } from './replace-media';
 import { ShortSchema, type MediaAsset, type Short } from './schema/project';
@@ -205,6 +206,37 @@ describe('filling', () => {
     expect(card.card.data['name']).toBe('Pat Doe');
     expect(card.card.data['text']).toBe('Hello there');
     expect(card.content).toBe('Pat Doe');
+  });
+
+  it('lays the video window of a post template exactly over the media area of its card', () => {
+    const posts = pack.templates.filter((t) => t.id.startsWith('post-'));
+    expect(posts.map((t) => t.id).sort()).toEqual(
+      ['instagram', 'linkedin', 'threads', 'x'].flatMap((app) => ['dark', 'light'].map((theme) => `post-${app}-${theme}`)).sort(),
+    );
+    for (const tpl of posts) {
+      for (const lines of [1, 3, 8]) {
+        const short = instantiateTemplate(tpl, { ...slotDefaults(tpl), ...mediaValues(tpl, ['main']), lines }, { media: lookup });
+        const card = items(short).find((i) => i.slotId === 'post');
+        const video = items(short).find((i) => i.slotId === 'main' && i.type === 'video');
+        if (card?.type !== 'text' || !card.card || video?.type !== 'video' || !video.layout) throw new Error('post template parts');
+        expect(isPostKind(card.card.kind), card.card.kind).toBe(true);
+        if (!isPostKind(card.card.kind)) continue;
+        expect(card.card.data['textLines']).toBe(lines);
+        const geo = postGeometry(card.card.kind, lines);
+        const { width: W, height: H } = short.canvas;
+        const left = card.transform.x * W - 470;
+        const top = card.transform.y * H - geo.height / 2;
+        const dst = video.layout.regions[0]!.dst;
+        const label = `${tpl.id}, ${lines} lines`;
+        expect(dst.x * W, label).toBeCloseTo(left + geo.media.x, 3);
+        expect(dst.y * H, label).toBeCloseTo(top + geo.media.y, 3);
+        expect(dst.width * W, label).toBeCloseTo(geo.media.width, 3);
+        expect(dst.height * H, label).toBeCloseTo(geo.media.height, 3);
+        // The whole card is on the frame.
+        expect(top).toBeGreaterThanOrEqual(0);
+        expect(top + geo.height).toBeLessThanOrEqual(H);
+      }
+    }
   });
 
   it('edits slots again on a short that has been changed since', () => {

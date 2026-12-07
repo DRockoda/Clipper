@@ -58,6 +58,16 @@ export function exposeTestHooks(): void {
         pool.dispose();
       }
     },
+    /** One frame rendered the way exports render it, as a base64 PNG (to look at). */
+    async stillPng(shortId: string, timeMicros: number, width = 540, height = 960): Promise<string> {
+      const png = await renderStill(findShort(shortId), exportResolver(editor.useEditor.getState().media), { width, height }, timeMicros);
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(new Blob([png]));
+      });
+    },
     /** Mean RGB (0..255) of one 180×320 frame rendered the way exports render it; `plain` strips every effect first. */
     async stillMean(shortId: string, timeMicros: number, plain = false): Promise<number[]> {
       let short = findShort(shortId);

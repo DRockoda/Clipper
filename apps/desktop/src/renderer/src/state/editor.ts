@@ -660,6 +660,11 @@ export function toggleLinkSelection(): void {
   else if (sel.length > 1) commitShort('Link', (s) => linkItems(s, sel));
 }
 
+/** True when something has been copied that Paste can put on the timeline. */
+export function hasClipboard(): boolean {
+  return clipboard !== null;
+}
+
 export function copySelection(): boolean {
   const short = activeShort();
   const sel = get().selection;

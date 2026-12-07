@@ -42,6 +42,7 @@ export interface CaptureRequest {
   musicOnly: boolean;
   framesOnly: boolean;
   importOnly: boolean;
+  uiOnly: boolean;
 }
 
 export function captureRequest(): CaptureRequest | null {
@@ -69,6 +70,7 @@ export function captureRequest(): CaptureRequest | null {
     musicOnly: only === 'music',
     framesOnly: only === 'frames',
     importOnly: only === 'import',
+    uiOnly: only === 'ui',
   };
 }
 
@@ -346,6 +348,16 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(900);
     await shot('08f-content-pack-dark');
     const zoneShown = await exec<string | null>(`document.querySelector('[data-safe-zone]')?.getAttribute('data-safe-zone') ?? null`);
+    // Each platform's overlay is a stand-in of its screen (icons and sample words), not just shaded boxes.
+    const safeMock: Record<string, { mock: boolean; icons: number; words: string }> = {};
+    for (const zid of ['tiktok', 'reels', 'shorts']) {
+      await exec(`${T}.playback.setSafeZoneId('${zid}')`);
+      await sleep(400);
+      safeMock[zid] = await exec(
+        `(() => { const z = document.querySelector('[data-safe-zone]'); return { mock: z?.getAttribute('data-safe-zone-mock') === '${zid}', icons: z?.querySelectorAll('svg').length ?? 0, words: z?.textContent ?? '' }; })()`,
+      );
+      await shot(`08g-safe-zone-${zid}-dark`);
+    }
     await exec(`${T}.playback.setSafeZones(false)`);
     const still = await exec<number[]>(`${T}.stillMean(${JSON.stringify(shortId)}, 1.2e6)`);
     const plain = await exec<number[]>(`${T}.stillMean(${JSON.stringify(shortId)}, 1.2e6, true)`);
@@ -362,7 +374,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       download = await exec(
         `${T}.content.checkContentNow().then((s) => { const lib = ${C}.library; return { state: s.state, message: s.message, packs: s.info.map((p) => p.id + '@' + p.version + ':' + p.source), look: lib.looks.some((l) => l.id === 'e2e-look'), text: lib.textPresets.some((p) => p.id === 'e2e-title'), filter: ${T}.core.effectDef('filter').params[0].options.some((o) => o.value === 'e2e-look') }; })`,
       );
-    return { ...loaded, zoneShown, still, plain, cover, download };
+    return { ...loaded, zoneShown, safeMock, still, plain, cover, download };
   };
 
   /** Drags the centre of an element by (dx, dy) with real mouse events. */
@@ -844,6 +856,149 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
    * for its turn can be cancelled, so can the one being converted (its half-made cache folder is deleted and the next
    * file carries on), and "Cancel all" stops everything left. Cancelled files are never added to the project.
    */
+  /**
+   * The editor's look and its right-click menus: the text styles play their animations on a small screen, the safe zones
+   * are drawn as each app's screen, and every place with a right-click menu offers the entries it should.
+   */
+  const uiFlow = async (videoId: string): Promise<Record<string, unknown>> => {
+    const out: Record<string, unknown> = {};
+    const tab = async (label: string): Promise<void> => {
+      await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(label)})?.click()`);
+      await sleep(500);
+    };
+    /** Right-clicks the element found by `find` (an expression that returns it) and returns the menu's entries. */
+    const rightClick = async (find: string, shotName?: string): Promise<string[]> => {
+      await exec(
+        `(() => { const el = ${find}; if (!el) throw new Error('nothing to right-click'); const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + Math.min(r.width / 2, 60), clientY: r.top + Math.min(r.height / 2, 14), button: 2 })); })()`,
+      );
+      await waitFor('a menu', `document.querySelector('[role=menu]')`, 3000);
+      await sleep(200);
+      if (shotName) await shot(shotName);
+      return exec<string[]>(`[...document.querySelectorAll('[role=menu] [role=menuitem]')].map((b) => b.textContent.trim())`);
+    };
+    const pickItem = async (label: string): Promise<void> => {
+      await exec(
+        `(() => { const b = [...document.querySelectorAll('[role=menu] [role=menuitem]')].find((x) => x.textContent.includes(${JSON.stringify(label)})); if (!b) throw new Error('no menu entry ' + ${JSON.stringify(label)}); b.click(); })()`,
+      );
+      await sleep(300);
+    };
+    const closeMenu = async (): Promise<void> => {
+      await exec(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await sleep(150);
+    };
+    const trackCount = (): Promise<number> => exec<number>(`${T}.editor.activeShort().tracks.length`);
+    const textItems = (): Promise<number> =>
+      exec<number>(`${T}.editor.activeShort().tracks.flatMap((t) => t.items).filter((i) => i.type === 'text').length`);
+
+    await exec(
+      `${T}.editor.selectMedia(${JSON.stringify(videoId)}); ${T}.editor.setSourceRange(${JSON.stringify(videoId)}, { in: 1e6, out: 7e6 })`,
+    );
+    await sleep(300);
+    await exec(`${T}.editor.createShortFromSource(${JSON.stringify(videoId)})`);
+    await waitFor('timeline', `${T}.state().mode === 'timeline'`, 5000);
+    await sleep(1200);
+
+    // 1. Text styles play their animation on a small screen.
+    await tab('Text');
+    await waitFor('text cards', `document.querySelectorAll('[data-text-preview]').length >= 15`, 15_000);
+    const snap = (): Promise<string[]> =>
+      exec<string[]>(
+        `[...document.querySelectorAll('[data-text-block]')].map((b) => b.style.transform + '|' + b.style.opacity + '|' + [...b.querySelectorAll('span')].slice(0, 6).map((s) => s.style.transform + s.style.opacity).join(','))`,
+      );
+    const a = await snap();
+    await sleep(450);
+    const b = await snap();
+    await sleep(450);
+    const c = await snap();
+    out['textCards'] = {
+      cards: a.length,
+      moving: a.filter((x, i) => x !== b[i] || b[i] !== c[i]).length,
+      placed: await exec<number>(
+        `new Set([...document.querySelectorAll('[data-text-preview] > div:last-child')].map((d) => d.style.top)).size`,
+      ),
+    };
+    await sleep(400);
+    await shot('21a-text-presets-animated-dark');
+
+    // 2. Safe zones as each app's screen (the pictures are taken in the content step too).
+    await exec(`${T}.playback.setSafeZoneId('tiktok'); ${T}.playback.setSafeZones(true)`);
+    await sleep(600);
+    await shot('21b-safe-zones-tiktok-dark');
+    out['zoneIcons'] = await exec<number>(`document.querySelector('[data-safe-zone-mock]')?.querySelectorAll('svg').length ?? 0`);
+    await exec(`${T}.playback.setSafeZones(false)`);
+
+    // 3. Right-click menus.
+    const menus: Record<string, string[]> = {};
+    // A style card: add it at the playhead.
+    const textBefore = await textItems();
+    menus['textCard'] = await rightClick(`document.querySelector('[data-text-preview]').closest('.group')`);
+    await pickItem('Add at the playhead');
+    out['textCardAdded'] = (await textItems()) - textBefore;
+    await sleep(300);
+    await tab('Media');
+    menus['media'] = await rightClick(`document.querySelector('li[draggable]')`, '21c-menu-media-dark');
+    await closeMenu();
+    await tab('Shorts');
+    menus['short'] = await rightClick(`document.querySelector('li.group')`);
+    await closeMenu();
+    menus['preview'] = await rightClick(`document.querySelector('[data-preview]').parentElement`, '21d-menu-preview-dark');
+    await closeMenu();
+    // The timeline: a clip, a track label, empty space (add a track, then take it away).
+    await exec(`${T}.playback.seek(2e6)`);
+    await sleep(300);
+    menus['clip'] = await rightClick(`document.querySelector('[data-item-id]')`, '21e-menu-clip-dark');
+    await closeMenu();
+    menus['track'] = await rightClick(`document.querySelector('[data-track-id]')`, '21f-menu-track-dark');
+    await closeMenu();
+    const tracksBefore = await trackCount();
+    menus['lane'] = await rightClick(
+      `(() => { const clip = document.querySelector('[data-item-id]'); const r = clip.getBoundingClientRect(); return document.elementFromPoint(r.right + 120, r.top + 10) ?? clip; })()`,
+      '21g-menu-lane-dark',
+    );
+    await pickItem('Add an audio track');
+    const tracksAdded = (await trackCount()) - tracksBefore;
+    // The new, empty track is the last one: its label menu can delete it.
+    menus['emptyTrack'] = await rightClick(`[...document.querySelectorAll('[data-track-id]')].pop()`);
+    await pickItem('Delete track');
+    out['tracks'] = { added: tracksAdded, afterDelete: (await trackCount()) - tracksBefore };
+    out['menus'] = menus;
+    await shot('21h-ui-end-dark');
+
+    // 4. The play controls sit under the preview, centred on it.
+    out['playbar'] = await exec(
+      `(() => { const bar = document.querySelector('[data-playback-bar]'); const view = document.querySelector('[data-preview]'); const tl = document.querySelector('[data-track-id]'); if (!bar || !view) return null; const b = bar.getBoundingClientRect(); const v = view.getBoundingClientRect(); const play = [...bar.querySelectorAll('button')].find((x) => /^(Play|Pause)/.test(x.getAttribute('aria-label') ?? '')); const p = play ? play.getBoundingClientRect() : null; return { barCentre: b.left + b.width / 2, previewCentre: v.left + v.width / 2, playCentre: p ? p.left + p.width / 2 : null, barTop: b.top, previewBottom: v.bottom, timelineTop: tl ? tl.getBoundingClientRect().top : null, barInsidePreviewColumn: b.left >= v.left - v.width && b.right <= v.right + v.width }; })()`,
+    );
+    await shot('21i-playbar-dark');
+
+    // 5. Social post templates: the video plays inside the post card, in light and dark.
+    const posts: Record<string, unknown> = {};
+    for (const id of [
+      'post-x-light',
+      'post-x-dark',
+      'post-instagram-light',
+      'post-instagram-dark',
+      'post-threads-light',
+      'post-threads-dark',
+      'post-linkedin-light',
+      'post-linkedin-dark',
+    ]) {
+      await exec(
+        `(async () => { const t = ${T}.templates.findTemplate(${JSON.stringify(id)}); const values = { ...${T}.templates.startingValues(t), main: { mediaId: ${JSON.stringify(videoId)}, sourceIn: 0 } }; await ${T}.templates.createShortFromTemplate(t, values); })()`,
+      );
+      await sleep(1000);
+      await exec(`${T}.playback.seek(2e6)`);
+      await sleep(900);
+      posts[id] = await exec(
+        `(() => { const its = ${T}.editor.activeShort().tracks.flatMap((t) => t.items); const card = its.find((i) => i.card); const clip = its.find((i) => i.type === 'video' && i.layout); return { kind: card?.card?.kind ?? null, theme: card?.card?.data?.theme ?? null, hasWindow: !!clip }; })()`,
+      );
+      await shot(`22-${id}-dark`);
+      const still = await exec<string>(`${T}.stillPng(${T}.editor.activeShort().id, 2e6)`);
+      await writeFile(join(request.dir, `23-${id}-frame.png`), Buffer.from(still, 'base64'));
+    }
+    out['posts'] = posts;
+    return out;
+  };
+
   const importFlow = async (): Promise<Record<string, unknown>> => {
     const out: Record<string, unknown> = {};
     const make = async (name: string): Promise<string> => {
@@ -1661,7 +1816,8 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       !request.masksOnly &&
       !request.musicOnly &&
       !request.framesOnly &&
-      !request.importOnly
+      !request.importOnly &&
+      !request.uiOnly
     )
       report['goldenFrames'] = await goldenFrames(exec, request);
     if (request.goldenOnly) {
@@ -1693,6 +1849,12 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       if (request.masksOnly) {
         if (!video) throw new Error('No video was imported');
         report['masks'] = await masksFlow(video.id);
+        report['ok'] = true;
+        return;
+      }
+      if (request.uiOnly) {
+        if (!video) throw new Error('No video was imported');
+        report['ui'] = await uiFlow(video.id);
         report['ok'] = true;
         return;
       }

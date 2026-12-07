@@ -1234,12 +1234,200 @@ textCardTemplate({
   });
 }
 
+// =============================================================================================
+// Social posts with your video inside
+// =============================================================================================
+
+/**
+ * A post card with a media area, your video playing inside it (like an embedded post), in light and dark.
+ * The card reserves "lines" of room for its text, so where its media area is does not depend on the words: the
+ * video window below sits on it. These numbers are the same ones as postGeometry() in core/post-cards.ts (a test
+ * checks they agree): the card is centred, so the window's top moves with the number of lines.
+ */
+const POST_PLAN = {
+  'post-x': { fixed: 858, perLine: 60, mediaTop: 180, mediaPerLine: 60, x: 40, width: 860, height: 484, radius: 28 },
+  'post-instagram': { fixed: 1296, perLine: 46, mediaTop: 120, mediaPerLine: 0, x: 0, width: 940, height: 940, radius: 0 },
+  'post-threads': { fixed: 865, perLine: 50, mediaTop: 108, mediaPerLine: 50, x: 136, width: 764, height: 573, radius: 28 },
+  'post-linkedin': { fixed: 873, perLine: 52, mediaTop: 182, mediaPerLine: 52, x: 0, width: 940, height: 529, radius: 0 },
+};
+
+const POST_APPS = {
+  'post-x': {
+    label: 'X',
+    tags: ['x', 'twitter', 'tweet', 'post', 'embed'],
+    themes: THEME3,
+    lines: 3,
+    data: {
+      name: 'Alex Rivers',
+      handle: '@alexrivers',
+      verified: true,
+      text: 'Announcing our new app: edit an entire short in minutes.',
+      time: '8:31 AM · Dec 6, 2026',
+      likes: '7.6K',
+      accent: '#6e4fff',
+    },
+    slots: (h) => [
+      textSlot('name', 'Name', 'Alex Rivers', field(h, 'name'), { group: 'Post', maxLength: 40 }),
+      textSlot('handle', 'Handle', '@alexrivers', field(h, 'handle'), { group: 'Post', maxLength: 30 }),
+      toggleSlot('verified', 'Verified badge', true, field(h, 'verified'), { group: 'Post' }),
+      textSlot('text', 'Post', 'Announcing our new app: edit an entire short in minutes.', field(h, 'text'), {
+        group: 'Post',
+        multiline: true,
+        maxLength: 280,
+      }),
+      textSlot('time', 'Time', '8:31 AM · Dec 6, 2026', field(h, 'time'), { group: 'Post', maxLength: 40 }),
+      textSlot('likes', 'Likes', '7.6K', field(h, 'likes'), { group: 'Post', maxLength: 10 }),
+    ],
+  },
+  'post-instagram': {
+    label: 'Instagram',
+    tags: ['instagram', 'insta', 'ig', 'post', 'embed'],
+    themes: THEME2,
+    lines: 2,
+    data: {
+      name: 'alex.rivers',
+      location: 'Lisbon, Portugal',
+      verified: true,
+      text: 'Golden hour never gets old ✨ #shorts #editing',
+      likes: '12,481',
+      time: '2 HOURS AGO',
+      accent: '#ff2d6a',
+    },
+    slots: (h) => [
+      textSlot('name', 'Username', 'alex.rivers', field(h, 'name'), { group: 'Post', maxLength: 30 }),
+      textSlot('location', 'Place', 'Lisbon, Portugal', field(h, 'location'), { group: 'Post', optional: true, maxLength: 40 }),
+      toggleSlot('verified', 'Verified badge', true, field(h, 'verified'), { group: 'Post' }),
+      textSlot('text', 'Caption', 'Golden hour never gets old ✨ #shorts #editing', field(h, 'text'), {
+        group: 'Post',
+        multiline: true,
+        maxLength: 200,
+      }),
+      textSlot('likes', 'Likes', '12,481', field(h, 'likes'), { group: 'Post', maxLength: 10 }),
+      textSlot('time', 'Time', '2 HOURS AGO', field(h, 'time'), { group: 'Post', maxLength: 24 }),
+    ],
+  },
+  'post-threads': {
+    label: 'Threads',
+    tags: ['threads', 'meta', 'post', 'embed'],
+    themes: THEME2,
+    lines: 3,
+    data: {
+      name: 'alexrivers',
+      verified: true,
+      text: 'Three tricks that make a short feel twice as fast. Number two is my favourite.',
+      time: '2h',
+      replies: '86',
+      likes: '1,204',
+      accent: '#7c5cff',
+    },
+    slots: (h) => [
+      textSlot('name', 'Username', 'alexrivers', field(h, 'name'), { group: 'Post', maxLength: 30 }),
+      toggleSlot('verified', 'Verified badge', true, field(h, 'verified'), { group: 'Post' }),
+      textSlot('text', 'Post', 'Three tricks that make a short feel twice as fast. Number two is my favourite.', field(h, 'text'), {
+        group: 'Post',
+        multiline: true,
+        maxLength: 280,
+      }),
+      textSlot('time', 'Time', '2h', field(h, 'time'), { group: 'Post', maxLength: 12 }),
+      textSlot('replies', 'Replies', '86', field(h, 'replies'), { group: 'Post', maxLength: 10 }),
+      textSlot('likes', 'Likes', '1,204', field(h, 'likes'), { group: 'Post', maxLength: 10 }),
+    ],
+  },
+  'post-linkedin': {
+    label: 'LinkedIn',
+    tags: ['linkedin', 'professional', 'post', 'embed'],
+    themes: THEME2,
+    lines: 3,
+    data: {
+      name: 'Alex Rivers',
+      headline: 'Founder at Rivers Studio · 1st',
+      text: 'We shipped a new editor this week. Here is what we learned from 10,000 short videos.',
+      time: '3h',
+      reactions: '1,204',
+      comments: '86 comments',
+      accent: '#0a66c2',
+    },
+    slots: (h) => [
+      textSlot('name', 'Name', 'Alex Rivers', field(h, 'name'), { group: 'Post', maxLength: 40 }),
+      textSlot('headline', 'Headline', 'Founder at Rivers Studio · 1st', field(h, 'headline'), { group: 'Post', maxLength: 60 }),
+      textSlot('text', 'Post', 'We shipped a new editor this week. Here is what we learned from 10,000 short videos.', field(h, 'text'), {
+        group: 'Post',
+        multiline: true,
+        maxLength: 300,
+      }),
+      textSlot('time', 'Time', '3h', field(h, 'time'), { group: 'Post', maxLength: 12 }),
+      textSlot('reactions', 'Reactions', '1,204', field(h, 'reactions'), { group: 'Post', maxLength: 10 }),
+      textSlot('comments', 'Comments', '86 comments', field(h, 'comments'), { group: 'Post', maxLength: 20 }),
+    ],
+  },
+};
+
+function postTemplate(kind, theme) {
+  const app = POST_APPS[kind];
+  const plan = POST_PLAN[kind];
+  const lines = app.lines;
+  const light = theme === 'light';
+  const bg = light ? '#2b3a67' : '#e6eaf2';
+  const yMul = (plan.mediaPerLine - plan.perLine / 2) / 1920;
+  const yAdd = (960 - plan.fixed / 2 + plan.mediaTop) / 1920;
+  const main = clip('main', {
+    layout: win(
+      { x: (70 + plan.x) / 1080, y: yAdd + yMul * lines, width: plan.width / 1080, height: plan.height / 1920 },
+      { radius: plan.radius },
+    ),
+  });
+  const data = { ...app.data, textLines: lines, theme };
+  add({
+    id: kind + '-' + theme,
+    name: app.label + ' post (' + theme + ')',
+    category: 'social',
+    description:
+      'Your video plays inside an ' +
+      app.label +
+      ' post card, like an embedded post. ' +
+      (light ? 'Light' : 'Dark') +
+      ' mode; switch the theme in the fields.',
+    tags: [...app.tags, theme + ' mode'],
+    timing: mediaTiming('main', { stretch: ['main', 'post', 'bg', 'music'] }),
+    short: shortOf(
+      [
+        track('video', 'V1', [vid('bg')]),
+        track('video', 'V2', [cardItem('post', kind, data, data.name, { y: 0.5, anim: { in: { type: 'fade', duration: 350_000 } } })]),
+        track('video', 'V3', [main[0]]),
+        track('audio', 'A1', [main[1]]),
+        track('audio', 'A2', [musicItem()]),
+      ],
+      bg,
+    ),
+    slots: [
+      mediaSlot('main', 'Your video', { hint: 'Plays inside the post. Sets the length and the sound.' }),
+      ...app.slots('post'),
+      numSlot(
+        'lines',
+        'Room for the text (lines)',
+        lines,
+        1,
+        8,
+        1,
+        [at('post', 'card.data.textLines'), at('main', 'layout.regions.0.dst.y', { mul: yMul, add: yAdd })],
+        { group: 'Post', hint: 'More lines for a longer text. The video moves down with it.' },
+      ),
+      selSlot('theme', 'Theme', theme, app.themes, field('post', 'theme')),
+      colorSlot('accent', 'Avatar colour', app.data.accent, field('post', 'accent'), { brand: 0 }),
+      ...bgSlots(bg),
+      music(),
+    ],
+  });
+}
+for (const kind of Object.keys(POST_APPS)) for (const theme of ['light', 'dark']) postTemplate(kind, theme);
+
 export default {
   format: 1,
   id: 'templates',
   name: 'Templates',
-  version: 1,
+  version: 2,
   minAppVersion: '0.6.0',
-  description: 'Social post cards, gameplay and streamer layouts, podcast and talking-head formats, and text-driven shorts.',
+  description:
+    'Social post cards (also X, Instagram, Threads and LinkedIn posts with your video inside, light and dark), gameplay and streamer layouts, podcast and talking-head formats, and text-driven shorts.',
   templates: pack,
 };

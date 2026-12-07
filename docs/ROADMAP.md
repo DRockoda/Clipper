@@ -126,6 +126,7 @@ Built; decisions in [ADR 0007](adr/0007-v0.6-templates-profiles.md).
 - [x] **Text templates straight onto the timeline** (no video asked for), "Text only" for the others, a **Custom text** button, 10 more fonts in groups, italic and underline ([ADR 0011](adr/0011-frames-and-text.md)).
 
 **Exit:** set up a profile once, then produce three new shorts from three new videos by only swapping media; send the profile file to a friend and get an identical result on their PC.
+- [x] **Posts with your video inside**: X, Instagram, Threads and LinkedIn post cards (light and dark) with a picture or video area; the video sits in a window on the card, whose place is fixed by "room for the text (lines)" (`core/post-cards.ts`, a test keeps the templates and the drawing in step). The play controls moved under the preview, and **Custom text** became the first tile of the Text tab.
 - [x] `npm run e2e -- --templates-only` does it through the app: a profile with logo and music, three shorts from three videos that differ only in media, the logo in an exported frame, and a `.clipprofile` that imports back with identical files. The same file on a second PC is covered at the store level (pack on one root, unpack on another).
 
 ---

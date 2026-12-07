@@ -1,4 +1,4 @@
-import { cardData, cardDef, parseChatLine, parseTierLine, type Card } from '@clipper/core';
+import { cardData, cardDef, parseChatLine, parseTierLine, postGeometry, type Card } from '@clipper/core';
 
 /**
  * Card drawing (SPEC §6.10): each card kind (core/cards.ts) is drawn with the 2D canvas into a
@@ -927,6 +927,310 @@ function drawKaraoke(g: Pen, d: Data, t: number, dur: number): Layout {
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Posts with a picture or video area (X, Instagram, Threads, LinkedIn)
+// ---------------------------------------------------------------------------------------------
+
+const ICONS: Record<string, string[]> = {
+  heart: [
+    'M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z',
+  ],
+  comment: ['M7.9 20A9 9 0 1 0 4 16.1L2 22Z'],
+  send: ['m22 2-7 20-4-9-9-4Z', 'M22 2 11 13'],
+  bookmark: ['m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z'],
+  link: ['M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71', 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'],
+  repost: ['m17 2 4 4-4 4', 'M3 11v-1a4 4 0 0 1 4-4h14', 'm7 22-4-4 4-4', 'M21 13v1a4 4 0 0 1-4 4H3'],
+  thumb: [
+    'M7 10v12',
+    'M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z',
+  ],
+};
+
+/** A line icon in a `size` square whose top left corner is (x, y), all in raster pixels. */
+function icon(ctx: Ctx, name: keyof typeof ICONS, x: number, y: number, size: number, color: string, fill?: string): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 24, size / 24);
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = color;
+  for (const d of ICONS[name] ?? []) {
+    const p = new Path2D(d);
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill(p);
+    }
+    ctx.stroke(p);
+  }
+  ctx.restore();
+}
+
+function dots(ctx: Ctx, cx: number, cy: number, r: number, gap: number, color: string): void {
+  ctx.fillStyle = color;
+  for (const dx of [-gap, 0, gap]) {
+    ctx.beginPath();
+    ctx.arc(cx + dx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function badge(ctx: Ctx, k: number, cx: number, cy: number, r: number, color: string): void {
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = r * 0.22;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 0.45, cy + r * 0.04);
+  ctx.lineTo(cx - r * 0.1, cy + r * 0.4);
+  ctx.lineTo(cx + r * 0.5, cy - r * 0.38);
+  ctx.stroke();
+  void k;
+}
+
+/** The empty picture or video area: a soft scene with a play button. A clip laid over it hides it. */
+function mediaPlaceholder(ctx: Ctx, k: number, m: { x: number; y: number; width: number; height: number }, radius: number): void {
+  const x = m.x * k;
+  const y = m.y * k;
+  const w = m.width * k;
+  const h = m.height * k;
+  ctx.save();
+  rr(ctx, x, y, w, h, radius * k);
+  ctx.clip();
+  const grad = ctx.createLinearGradient(x, y, x + w, y + h);
+  grad.addColorStop(0, '#6f8f6a');
+  grad.addColorStop(0.55, '#3f5f7f');
+  grad.addColorStop(1, '#1f2a40');
+  ctx.fillStyle = grad;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const r = Math.min(w, h) * 0.12;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 0.3, cy - r * 0.48);
+  ctx.lineTo(cx - r * 0.3, cy + r * 0.48);
+  ctx.lineTo(cx + r * 0.52, cy);
+  ctx.closePath();
+  ctx.fillStyle = '#1f2a40';
+  ctx.fill();
+}
+
+/** The colours of a post card: light and dark for each app (X also has dim). */
+function postPalette(kind: string, theme: string): Palette {
+  const light = theme === 'light';
+  if (kind === 'post-instagram') {
+    return light
+      ? { bg: '#ffffff', fg: '#262626', sub: '#737373', line: '#dbdbdb', chip: '#efefef' }
+      : { bg: '#000000', fg: '#f5f5f5', sub: '#a8a8a8', line: '#262626', chip: '#1a1a1a' };
+  }
+  if (kind === 'post-threads') {
+    return light
+      ? { bg: '#ffffff', fg: '#101010', sub: '#8a8a8a', line: '#e0e0e0', chip: '#f3f3f3' }
+      : { bg: '#101010', fg: '#f3f5f7', sub: '#777777', line: '#2e2e2e', chip: '#1c1c1c' };
+  }
+  if (kind === 'post-linkedin') {
+    return light
+      ? { bg: '#ffffff', fg: '#191919', sub: '#666666', line: '#e0dfdc', chip: '#f3f2ef' }
+      : { bg: '#1b1f23', fg: '#e9e9e9', sub: '#a0a4a8', line: '#38434f', chip: '#2a3138' };
+  }
+  return palette(theme);
+}
+
+/** The text lines of a post: wrapped to the space reserved for them. */
+function postLines(g: Pen, d: Data, font: string, width: number): string[] {
+  return g.wrap(str(d, 'text'), font, width, Math.max(1, Math.round(num(d, 'textLines'))));
+}
+
+function drawPostX(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const pal = postPalette('post-x', str(d, 'theme'));
+  const geo = postGeometry('post-x', num(d, 'textLines'));
+  const pad = 40;
+  const body = postLines(g, d, g.font(400, 44), geo.bodyWidth);
+  const H = geo.height;
+  return {
+    height: H * k,
+    bleed: 44 * k,
+    paint: (ctx) => {
+      shadowCard(ctx, 0, 0, 940 * k, H * k, 36 * k, pal.bg, k);
+      avatar(ctx, (pad + 36) * k, (pad + 36) * k, 36 * k, str(d, 'accent'), str(d, 'name'), k);
+      const nameFont = g.font(700, 36);
+      text(ctx, str(d, 'name'), (pad + 90) * k, (pad + 30) * k, nameFont, pal.fg);
+      if (bool(d, 'verified')) badge(ctx, k, (pad + 90 + g.width(str(d, 'name'), nameFont) + 28) * k, (pad + 19) * k, 16 * k, '#1d9bf0');
+      text(ctx, str(d, 'handle'), (pad + 90) * k, (pad + 72) * k, g.font(400, 31), pal.sub);
+      text(ctx, 'X', (940 - pad) * k, (pad + 40) * k, g.font(800, 42, BOLD), pal.fg, 'right');
+      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + i * geo.lineHeight + 44) * k, g.font(400, 44), pal.fg));
+      mediaPlaceholder(ctx, k, geo.media, geo.mediaRadius);
+      const timeY = geo.media.y + geo.media.height + 22;
+      text(ctx, str(d, 'time'), pad * k, (timeY + 28) * k, g.font(400, 29), pal.sub);
+      const ruleY = timeY + 38 + 24;
+      ctx.fillStyle = pal.line;
+      ctx.fillRect(pad * k, ruleY * k, (940 - pad * 2) * k, 2 * k);
+      const rowY = ruleY + 2 + 24;
+      const font = g.font(500, 32);
+      const cy = rowY + 22;
+      icon(ctx, 'heart', pad * k, (cy - 16) * k, 32 * k, '#f91880', '#f91880');
+      text(ctx, str(d, 'likes'), (pad + 46) * k, (cy + 11) * k, font, pal.sub);
+      icon(ctx, 'comment', (pad + 250) * k, (cy - 16) * k, 32 * k, pal.sub);
+      text(ctx, 'Reply', (pad + 296) * k, (cy + 11) * k, font, pal.sub);
+      icon(ctx, 'link', (pad + 520) * k, (cy - 16) * k, 32 * k, pal.sub);
+      text(ctx, 'Copy link', (pad + 566) * k, (cy + 11) * k, font, pal.sub);
+    },
+  };
+}
+
+function drawPostInstagram(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const pal = postPalette('post-instagram', str(d, 'theme'));
+  const geo = postGeometry('post-instagram', num(d, 'textLines'));
+  const name = str(d, 'name');
+  const nameFont = g.font(700, 34);
+  const bodyFont = g.font(400, 34);
+  const lead = `${name} `;
+  const lines = Math.max(1, Math.round(num(d, 'textLines')));
+  const caption = g.wrap(`${lead}${str(d, 'text')}`, bodyFont, geo.bodyWidth, lines);
+  const H = geo.height;
+  return {
+    height: H * k,
+    bleed: 44 * k,
+    paint: (ctx) => {
+      shadowCard(ctx, 0, 0, 940 * k, H * k, 30 * k, pal.bg, k);
+      // Header: avatar with a ring, username, place and the menu dots.
+      const ax = 32 + 38;
+      ctx.beginPath();
+      ctx.arc(ax * k, 60 * k, 41 * k, 0, Math.PI * 2);
+      const ring = ctx.createLinearGradient(ax * k - 40 * k, 100 * k, ax * k + 40 * k, 20 * k);
+      ring.addColorStop(0, '#feda75');
+      ring.addColorStop(0.5, '#d62976');
+      ring.addColorStop(1, '#4f5bd5');
+      ctx.fillStyle = ring;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(ax * k, 60 * k, 37 * k, 0, Math.PI * 2);
+      ctx.fillStyle = pal.bg;
+      ctx.fill();
+      avatar(ctx, ax * k, 60 * k, 33 * k, str(d, 'accent'), name, k);
+      const tx = 32 + 76 + 22;
+      const place = str(d, 'location').trim();
+      text(ctx, name, tx * k, (place ? 52 : 70) * k, nameFont, pal.fg);
+      if (bool(d, 'verified')) badge(ctx, k, (tx + g.width(name, nameFont) + 20) * k, (place ? 41 : 59) * k, 12 * k, '#0095f6');
+      if (place) text(ctx, place, tx * k, 88 * k, g.font(400, 26), pal.sub);
+      dots(ctx, (940 - 48) * k, 60 * k, 4.5 * k, 14 * k, pal.fg);
+      mediaPlaceholder(ctx, k, geo.media, 0);
+      // Icons under the picture.
+      const iy = geo.media.y + geo.media.height + 24;
+      icon(ctx, 'heart', 32 * k, iy * k, 52 * k, pal.fg);
+      icon(ctx, 'comment', (32 + 82) * k, iy * k, 52 * k, pal.fg);
+      icon(ctx, 'send', (32 + 164) * k, iy * k, 52 * k, pal.fg);
+      icon(ctx, 'bookmark', (940 - 32 - 52) * k, iy * k, 52 * k, pal.fg);
+      text(ctx, `${str(d, 'likes')} likes`, 32 * k, (iy + 52 + 52) * k, g.font(700, 33), pal.fg);
+      caption.forEach((line, i) => {
+        const y = (geo.bodyTop + i * geo.lineHeight + 34) * k;
+        if (i === 0 && line.startsWith(lead)) {
+          text(ctx, name, geo.bodyX * k, y, nameFont, pal.fg);
+          text(ctx, line.slice(lead.length), (geo.bodyX + g.width(lead, nameFont)) * k, y, bodyFont, pal.fg);
+        } else text(ctx, line, geo.bodyX * k, y, bodyFont, pal.fg);
+      });
+      text(ctx, str(d, 'time'), 32 * k, (geo.bodyTop + geo.lineHeight * lines + 12 + 28) * k, g.font(400, 24), pal.sub);
+    },
+  };
+}
+
+function drawPostThreads(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const pal = postPalette('post-threads', str(d, 'theme'));
+  const geo = postGeometry('post-threads', num(d, 'textLines'));
+  const pad = 40;
+  const body = postLines(g, d, g.font(400, 38), geo.bodyWidth);
+  const H = geo.height;
+  return {
+    height: H * k,
+    bleed: 44 * k,
+    paint: (ctx) => {
+      shadowCard(ctx, 0, 0, 940 * k, H * k, 36 * k, pal.bg, k);
+      const name = str(d, 'name');
+      avatar(ctx, (pad + 36) * k, (pad + 36) * k, 36 * k, str(d, 'accent'), name, k);
+      // The thread line runs down from the avatar beside the text and the picture.
+      const lineTop = pad + 36 + 36 + 12;
+      const lineBottom = geo.media.y + geo.media.height - 30;
+      fillRR(ctx, (pad + 34) * k, lineTop * k, 4 * k, (lineBottom - lineTop) * k, 2 * k, pal.line);
+      const nameFont = g.font(700, 34);
+      text(ctx, name, geo.bodyX * k, (pad + 34) * k, nameFont, pal.fg);
+      if (bool(d, 'verified')) badge(ctx, k, (geo.bodyX + g.width(name, nameFont) + 20) * k, (pad + 23) * k, 12 * k, '#0095f6');
+      text(ctx, str(d, 'time'), (940 - pad - 70) * k, (pad + 34) * k, g.font(400, 30), pal.sub, 'right');
+      dots(ctx, (940 - pad - 20) * k, (pad + 22) * k, 3.6 * k, 12 * k, pal.sub);
+      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + i * geo.lineHeight + 36) * k, g.font(400, 38), pal.fg));
+      mediaPlaceholder(ctx, k, geo.media, geo.mediaRadius);
+      const iy = geo.media.y + geo.media.height + 24 + 12;
+      const size = 44;
+      ['heart', 'comment', 'repost', 'send'].forEach((glyph, i) => icon(ctx, glyph, (geo.bodyX + i * 94) * k, iy * k, size * k, pal.fg));
+      text(ctx, `${str(d, 'replies')} replies · ${str(d, 'likes')} likes`, geo.bodyX * k, (iy + size + 46) * k, g.font(400, 30), pal.sub);
+    },
+  };
+}
+
+function drawPostLinkedIn(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const pal = postPalette('post-linkedin', str(d, 'theme'));
+  const geo = postGeometry('post-linkedin', num(d, 'textLines'));
+  const body = postLines(g, d, g.font(400, 36), geo.bodyWidth);
+  const H = geo.height;
+  return {
+    height: H * k,
+    bleed: 44 * k,
+    paint: (ctx) => {
+      shadowCard(ctx, 0, 0, 940 * k, H * k, 22 * k, pal.bg, k);
+      avatar(ctx, 76 * k, 72 * k, 44 * k, str(d, 'accent'), str(d, 'name'), k);
+      text(ctx, str(d, 'name'), 140 * k, 62 * k, g.font(700, 36), pal.fg);
+      const head = g.wrap(str(d, 'headline'), g.font(400, 27), 940 - 140 - 90, 1)[0] ?? '';
+      text(ctx, head, 140 * k, 96 * k, g.font(400, 27), pal.sub);
+      text(ctx, `${str(d, 'time')} · 🌐`, 140 * k, 126 * k, g.font(400, 25), pal.sub);
+      dots(ctx, (940 - 56) * k, 52 * k, 4 * k, 13 * k, pal.sub);
+      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + i * geo.lineHeight + 38) * k, g.font(400, 36), pal.fg));
+      mediaPlaceholder(ctx, k, geo.media, 0);
+      const ry = geo.media.y + geo.media.height;
+      // Reactions: two round marks, the count and the comments.
+      for (const [i, color] of ['#378fe9', '#e0555f'].entries()) {
+        ctx.beginPath();
+        ctx.arc((40 + 16 + i * 22) * k, (ry + 33) * k, 16 * k, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = pal.bg;
+        ctx.lineWidth = 3 * k;
+        ctx.stroke();
+      }
+      text(ctx, str(d, 'reactions'), (40 + 80) * k, (ry + 43) * k, g.font(400, 28), pal.sub);
+      text(ctx, str(d, 'comments'), (940 - 40) * k, (ry + 43) * k, g.font(400, 28), pal.sub, 'right');
+      ctx.fillStyle = pal.line;
+      ctx.fillRect(40 * k, (ry + 64) * k, 860 * k, 2 * k);
+      const ay = ry + 64 + 2;
+      const actions: Array<[keyof typeof ICONS, string]> = [
+        ['thumb', 'Like'],
+        ['comment', 'Comment'],
+        ['repost', 'Repost'],
+        ['send', 'Send'],
+      ];
+      actions.forEach(([name, label], i) => {
+        const cx = 940 / 8 + (i * 940) / 4;
+        const font = g.font(600, 27);
+        const labelW = g.width(label, font);
+        const start = cx - (36 + 12 + labelW) / 2;
+        icon(ctx, name, start * k, (ay + 22) * k, 36 * k, pal.sub);
+        text(ctx, label, (start + 36 + 12) * k, (ay + 50) * k, font, pal.sub);
+      });
+    },
+  };
+}
+
 function drawUnknown(g: Pen): Layout {
   return {
     height: 120 * g.k,
@@ -940,6 +1244,10 @@ function drawUnknown(g: Pen): Layout {
 
 const DRAWERS: Record<string, Drawer> = {
   tweet: drawTweet,
+  'post-x': drawPostX,
+  'post-instagram': drawPostInstagram,
+  'post-threads': drawPostThreads,
+  'post-linkedin': drawPostLinkedIn,
   reddit: drawReddit,
   comment: drawComment,
   chat: drawChat,

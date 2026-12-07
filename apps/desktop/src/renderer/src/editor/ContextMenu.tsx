@@ -8,6 +8,10 @@ export interface ContextMenuItem {
   disabled?: boolean;
   /** A line above this entry. */
   separator?: boolean;
+  /** Shown in red: it removes something. */
+  danger?: boolean;
+  /** The keyboard shortcut for it, shown on the right. */
+  shortcut?: string;
 }
 
 interface ContextMenuState {
@@ -84,11 +88,12 @@ export function ContextMenuHost() {
               item.onSelect();
             }}
             className={cn(
-              'flex h-7 w-full items-center rounded px-2 text-left text-xs',
-              item.disabled ? 'text-subtle' : 'text-text hover:bg-surface-3',
+              'flex h-7 w-full items-center gap-6 rounded px-2 text-left text-xs',
+              item.disabled ? 'text-subtle' : item.danger ? 'text-danger hover:bg-surface-3' : 'text-text hover:bg-surface-3',
             )}
           >
-            {item.label}
+            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            {item.shortcut && <span className="tabular shrink-0 text-[11px] text-subtle">{item.shortcut}</span>}
           </button>
         </div>
       ))}

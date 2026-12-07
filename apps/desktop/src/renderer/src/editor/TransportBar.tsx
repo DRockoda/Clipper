@@ -1,30 +1,23 @@
-import { formatTimecode, shortDuration, type Rational } from '@clipper/core';
 import { Button, IconButton, Tooltip } from '@clipper/ui';
-import { ChevronFirst, ChevronLast, Clapperboard, Pause, Play, Plus, Redo2, SkipBack, SkipForward, Undo2 } from 'lucide-react';
+import { Clapperboard, Plus, Redo2, Undo2 } from 'lucide-react';
 import { activeShort, addSourceToShort, createShortFromSource, redo, setSourceRange, undo, useEditor } from '../state/editor';
-import { seek, shortTime, stepFrames, togglePlay, usePlayback } from '../state/playback';
+import { shortTime, usePlayback } from '../state/playback';
 import { usePreviewTarget } from './PreviewPanel';
 
-const DEFAULT_FPS: Rational = { num: 30, den: 1 };
-
 /**
- * The row above the timeline: undo and redo on the left, playback in the middle, and in Source
- * mode the In / Out / Create short / Add to short buttons on the right.
+ * The row above the timeline: undo and redo on the left and, in Source mode, the In / Out / Create short /
+ * Add to short buttons on the right. Playback (play, pause, frames) is under the preview, see PlaybackBar.
  */
 export function TransportBar() {
-  const { short, mode } = usePreviewTarget();
+  const { mode } = usePreviewTarget();
   const time = usePlayback((s) => s.time);
-  const playing = usePlayback((s) => s.playing);
   const mediaId = useEditor((s) => s.selectedMediaId);
   const range = useEditor((s) => (s.selectedMediaId ? s.sourceRanges[s.selectedMediaId] : undefined));
   const targetShort = useEditor((s) => activeShort(s));
   const history = useEditor((s) => s.history);
-  const fps = short?.canvas.fps ?? DEFAULT_FPS;
-  const duration = short ? shortDuration(short) : 0;
-  const disabled = !short || duration === 0;
 
   return (
-    <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-border bg-surface px-2">
+    <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-2">
       <div className="flex items-center gap-0.5">
         <IconButton
           label={history.undoLabel ? `Undo ${history.undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
@@ -42,27 +35,6 @@ export function TransportBar() {
         >
           <Redo2 size={15} />
         </IconButton>
-      </div>
-
-      <div className="flex items-center gap-1">
-        <IconButton label="Go to start (Home)" size="sm" disabled={disabled} onClick={() => seek(0)}>
-          <SkipBack size={15} />
-        </IconButton>
-        <IconButton label="Previous frame (←)" size="sm" disabled={disabled} onClick={() => stepFrames(-1, fps)}>
-          <ChevronFirst size={16} />
-        </IconButton>
-        <IconButton label={playing ? 'Pause (Space)' : 'Play (Space)'} disabled={disabled} onClick={togglePlay}>
-          {playing ? <Pause size={18} /> : <Play size={18} />}
-        </IconButton>
-        <IconButton label="Next frame (→)" size="sm" disabled={disabled} onClick={() => stepFrames(1, fps)}>
-          <ChevronLast size={16} />
-        </IconButton>
-        <IconButton label="Go to end (End)" size="sm" disabled={disabled} onClick={() => seek(Math.max(0, duration - 1))}>
-          <SkipForward size={15} />
-        </IconButton>
-        <span className="tabular ml-2 shrink-0 font-mono text-xs whitespace-nowrap text-muted">
-          <span className="text-text">{formatTimecode(time, fps)}</span> / {formatTimecode(duration, fps)}
-        </span>
       </div>
 
       <div className="flex items-center justify-end gap-1">

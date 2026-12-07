@@ -90,7 +90,9 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 - **Frame rate** and a **Background** colour.
 - **Template:** save this short as a template (see [Templates](#13-templates)).
 
-**Safe zones.** The grid button above the preview overlays the areas where TikTok, Reels or Shorts put their buttons and captions. Keep text out of them. Pick which app's zones to show next to the button.
+**Safe zones.** The grid button above the preview lays a stand-in of the app on top of your video: for TikTok, Instagram Reels or YouTube Shorts you see the tabs along the top, the like, comment and share buttons down the right, the name, caption and sound at the bottom left, and the bar along the bottom, drawn with the real kind of icons and sample words. Keep your text and faces inside the dashed line and clear of those. Pick which app to show next to the button, or right-click the preview.
+
+**Play and pause.** The play controls (start, previous frame, play / pause, next frame, end, and the time) sit centred right under the preview. `Space` works anywhere. Undo and redo, and in Source mode the In / Out buttons, are in the bar above the timeline.
 
 **Playback quality.** The Full / 1/2 / 1/4 menu above the preview lowers the preview resolution if playback stutters. Export is always full quality.
 
@@ -125,7 +127,15 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Copy, cut, paste.** `Ctrl+C`, `Ctrl+X`, `Ctrl+V` work on clips. Pasted clips go to the playhead.
 
-**Right-click a clip** for **Replace media…** (swap the footage but keep everything you did to the clip) and, on a clip with masks, **Copy masked area to new layer**.
+**Right-click menus.** Right-click almost anywhere to get the options for what is under the pointer. The keys shown beside an entry do the same thing.
+
+- **A clip:** Split at the playhead, Copy, Cut, Paste, Link or unlink video and sound, Cross dissolve, **Replace media…** (swap the footage but keep everything you did to the clip), **Copy masked area to new layer** on a clip with masks, Delete, and Delete and close the gap.
+- **Empty space on the timeline or the ruler:** Paste here, Add a marker here, add a video or an audio track, and Zoom to fit.
+- **A track label (V1, A1…):** Lock, Hide or Mute, add a track, and delete the track (with its clips; one Undo brings it back).
+- **A file in Media:** Open in Source, Add to the short at the playhead, Make a new short from it, Show in folder, Relink, and Remove from the project.
+- **A short in the Shorts tab:** Open in the timeline, Rename, Duplicate, Export and Delete.
+- **The preview:** Play, back to the start, safe zones on or off and for which app, and the playback resolution.
+- **A text style in the Text tab:** Add at the playhead, and Delete for your own styles.
 
 ---
 
@@ -172,7 +182,7 @@ Text style values such as size and colour are not keyframed. Text moves through 
 
 ## 7. Text
 
-Open the **Text** tab. Press **Custom text** to add your own words at the playhead, or pick one of the **presets** (hook titles, captions, quotes and more) to add that look instead. Presets can also be dragged onto the timeline. Text goes on its own track above the picture, and you can drag it anywhere on the preview.
+Open the **Text** tab. The first tile, **Custom text**, adds your own words at the playhead (then type them and pick the font, size and look in the Inspector). Or pick one of the **presets** (hook titles, captions, quotes and more) to add that look instead. Each preset is shown on a small phone screen **playing its animation**, in the place on the screen where it will land (the animations it uses are named under it), so you can see how it looks before you add it. Presets can also be dragged onto the timeline. **Right-click** a preset to add it, or to delete one of your own styles. Text goes on its own track above the picture, and you can drag it anywhere on the preview.
 
 With a text clip selected, the Inspector offers:
 
@@ -364,9 +374,10 @@ A template is a finished short with slots you fill in: pick your video, type you
 
 **Text without video.** Templates made of text (Text story, Quote / fact card, Top-N countdown, Tier list and the others in the text category) don't need any video: **Add to timeline** puts the text or card straight on the open short at the playhead, with no form, as ordinary text clips you can drag around the preview and change in the Inspector. It is cut to the length of the clip it goes over. **With video…** still opens the form, for a whole new short with a video behind the text. Templates in other categories have a **Text only** button that adds just their text (the tweet, the headline, the captions) over the clip that is there.
 
-**What is in the gallery (26 templates).**
+**What is in the gallery (34 templates).**
 
 - *Post cards:* Tweet over video, Tweet above video, Reddit story, Comment reply, Text-message story.
+- *Posts with your video inside:* **X**, **Instagram**, **Threads** and **LinkedIn** posts, each in a **light** and a **dark** version. Your video plays inside the post, like an embedded post (name, handle, text, time and likes are all fields you can type). **Room for the text (lines)** makes space for longer text, and the video moves down with it. The Theme field switches light and dark (X also has Dim), and you can put a picture or video behind the post.
 - *Gameplay and streamer:* Gameplay split, Reaction split, Streamer facecam + gameplay, Before / after, Green-screen reaction.
 - *Talking and podcast:* Podcast two-speaker stack, Talking head with punch-ins, Blurred-background fill, Headline hook bar, Audiogram, Two-character dialogue.
 - *Text-driven:* Text story, Did-you-know / rapid facts, Quote / fact card, Top-N countdown, Tier list, Would you rather, Quiz with timer, Lyric / karaoke captions, POV text hook, Meme caption.

@@ -3,7 +3,10 @@ import { AlertTriangle, FolderOpen, Globe, HardDrive, ImageIcon, Link, Link2, Mu
 import { useEffect, useState, type ReactNode } from 'react';
 import type { CacheInfo } from '../../../shared/ipc';
 import {
+  activeShort,
+  addSourceToShort,
   cancelImport,
+  createShortFromSource,
   dismissPending,
   importFiles,
   relinkMedia,
@@ -12,7 +15,9 @@ import {
   useEditor,
   type MediaRuntime,
 } from '../state/editor';
-import type { MediaAsset } from '@clipper/core';
+import { mediaFilePath, type MediaAsset } from '@clipper/core';
+import { openContextMenu, type ContextMenuItem } from './ContextMenu';
+import { shortTime } from '../state/playback';
 import { useApp } from '../store';
 import { formatDuration } from './common';
 import { DownloadRow, useVisibleDownloads } from './Downloads';
@@ -137,6 +142,24 @@ export function MediaPanel({ title = 'Media' }: { title?: ReactNode }) {
 
 const EMPTY: MediaAsset[] = [];
 
+/** Right-click on a file in the library. */
+function mediaMenu(media: MediaAsset, ready: boolean): ContextMenuItem[] {
+  const path = mediaFilePath(media.origin);
+  const short = activeShort();
+  return [
+    { label: 'Open in Source', disabled: !ready, onSelect: () => selectMedia(media.id) },
+    {
+      label: 'Add to the short at the playhead',
+      disabled: !ready || !short,
+      onSelect: () => addSourceToShort(media.id, short ? shortTime(short.id) : 0),
+    },
+    { label: 'Make a new short from this', disabled: !ready, onSelect: () => createShortFromSource(media.id) },
+    ...(path ? [{ label: 'Show in folder', separator: true, onSelect: () => void window.clipper.app.revealPath(path) }] : []),
+    { label: 'Relink: find the file…', separator: !path, onSelect: () => void relinkMedia(media.id) },
+    { label: 'Remove from the project', danger: true, separator: true, onSelect: () => removeMedia(media.id) },
+  ];
+}
+
 function MediaRow({ media, runtime, selected }: { media: MediaAsset; runtime: MediaRuntime | undefined; selected: boolean }) {
   const status = runtime?.status ?? 'importing';
   const summary = runtime?.summary;
@@ -152,6 +175,11 @@ function MediaRow({ media, runtime, selected }: { media: MediaAsset; runtime: Me
       }}
       onClick={() => selectMedia(media.id)}
       onDoubleClick={() => selectMedia(media.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        selectMedia(media.id);
+        openContextMenu(e.clientX, e.clientY, mediaMenu(media, ready));
+      }}
       className={cn(
         'group flex cursor-default gap-2 rounded-md border p-1.5 transition-colors',
         selected ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-surface-2',
