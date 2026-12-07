@@ -118,6 +118,8 @@ export class AudioScheduler {
   private notBefore = 0;
   private generation = 0;
   private readonly sinks = new Map<string, Promise<AudioBufferSink | null>>();
+  /** Clips that were restarted once after their file was closed under them (so it can't loop). */
+  private readonly reopened = new Set<string>();
   onError?: (clip: AudioClip, error: unknown) => void;
 
   /**
@@ -135,6 +137,7 @@ export class AudioScheduler {
   /** Starts a new schedule: timeline time `anchor.timeline` plays at context time `anchor.ctx`. */
   start(anchor: ClockAnchor): void {
     this.stop();
+    this.reopened.clear();
     this.anchor = anchor;
     this.notBefore = anchor.timeline;
   }
@@ -187,6 +190,11 @@ export class AudioScheduler {
   dispose(): void {
     this.stop();
     this.sinks.clear();
+  }
+
+  /** The file at `url` was closed: a decoder made from it is no good any more, so the next clip using it opens it afresh. */
+  forget(url: string): void {
+    this.sinks.delete(url);
   }
 
   private createStream(clip: AudioClip): ClipStream {
@@ -286,6 +294,14 @@ export class AudioScheduler {
       }
     } catch (err) {
       if (gen !== this.generation) return;
+      // The file was closed while this clip was reading it: open it again once and carry on, instead of staying silent.
+      if (/disposed/i.test(String(err)) && !this.reopened.has(clip.id)) {
+        this.reopened.add(clip.id);
+        this.sinks.delete(clip.url);
+        this.dropStream(stream);
+        this.streams.delete(clip.id);
+        return;
+      }
       stream.done = true;
       this.onError?.(clip, err);
     }

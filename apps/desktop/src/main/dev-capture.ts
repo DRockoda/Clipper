@@ -1499,6 +1499,49 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     out['fileKept'] = existsSync(file.path);
     out['filePath'] = file.path;
 
+    // 9a. The short's sound is played once (its files are opened), then another short is shown for a while: the player
+    // closes files the shown short doesn't use, and coming back the sound must still play (it used to fail with
+    // "Input has been disposed"). The check is after 9b, which is where the other short is shown.
+    await exec(`${T}.playback.seek(0); ${T}.playback.togglePlay()`);
+    await sleep(2000);
+    await exec(`${T}.playback.pause()`);
+
+    // 9b. On a short made from a template (tall stack of tracks) a track added from the Music tab is brought into view.
+    const audioIds = (): Promise<string[]> =>
+      exec<string[]>(`${T}.editor.activeShort().tracks.flatMap((t) => t.items).filter((i) => i.type === 'audio').map((i) => i.id)`);
+    await exec(
+      `(async () => { const t = ${T}.templates.findTemplate('talking-head'); await ${T}.templates.createShortFromTemplate(t, { ...${T}.templates.startingValues(t), main: { mediaId: ${id}, sourceIn: 0 } }); })()`,
+    );
+    await sleep(1500);
+    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Music')?.click()`);
+    await sleep(500);
+    const origShortId = await exec<string>(`${T}.state().doc.project.shorts[0].id`);
+    const idsBefore = await audioIds();
+    await exec(`${T}.playback.seek(0.5e6)`);
+    await clickButton('Add effect', '[data-track]');
+    await waitFor(
+      'effect added to the template short',
+      `${T}.editor.activeShort().tracks.flatMap((t) => t.items).filter((i) => i.type === 'audio').length > ${idsBefore.length}`,
+      30_000,
+    );
+    await sleep(800);
+    const idsAfter = await audioIds();
+    const newId = idsAfter.find((x) => !idsBefore.includes(x)) ?? '';
+    out['templateAdd'] = await exec<{ found: boolean; visible: boolean; tab: string }>(
+      `(() => { const el = document.querySelector('[data-item-id=${JSON.stringify(newId)}]'); if (!el) return { found: false, visible: false, tab: '' }; const sc = el.closest('.overflow-auto'); const r = el.getBoundingClientRect(); const c = sc.getBoundingClientRect(); return { found: true, visible: r.top >= c.top + 20 && r.bottom <= c.bottom + 1, tab: document.querySelector('[role=tab][aria-selected=true]')?.textContent ?? '' }; })()`,
+    );
+    await shot('19g-music-added-template-short-dark');
+    // Left alone for a while, then back to the short the rest of this flow (and its export) is about; its sound plays.
+    await sleep(7000);
+    await exec(`${T}.editor.setActiveShort(${JSON.stringify(origShortId)})`);
+    await sleep(800);
+    await exec(`${T}.playback.seek(0); ${T}.playback.togglePlay()`);
+    await sleep(3000);
+    out['soundAfterSource'] = await exec<string[]>(
+      `${T}.state().notices.map((n) => n.text).filter((t) => /Audio for a clip|disposed/.test(t))`,
+    );
+    await exec(`${T}.playback.pause()`);
+
     // 10. A rate-limited source gives a plain message, not a crash.
     await clickButton('Music', '[role=group][aria-label="What to search for"]');
     await sleep(300);

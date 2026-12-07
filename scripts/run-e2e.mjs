@@ -520,6 +520,14 @@ function checkMusic() {
     m.afterUndo === 0 && m.afterRedo === 1,
     `music: one undo removes the track and its credit; redo brings both back (${m.afterUndo}, ${m.afterRedo})`,
   );
+  check(
+    Array.isArray(m.soundAfterSource) && m.soundAfterSource.length === 0,
+    `music: the sound still plays on returning to a short after another was shown for a while (${JSON.stringify(m.soundAfterSource)})`,
+  );
+  check(
+    m.templateAdd?.found === true && m.templateAdd.visible === true && m.templateAdd.tab === 'Music',
+    `music: on a short made from a template the added track is scrolled into view and the Music tab stays open (${JSON.stringify(m.templateAdd)})`,
+  );
   const both = m.bothCredits?.split('\n') ?? [];
   check(
     both.length === 2 && both.some((l) => l.startsWith('Sound effect: ')) && both.some((l) => l.startsWith('Music: ')),

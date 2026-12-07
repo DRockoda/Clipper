@@ -180,6 +180,7 @@ function TimelinePanel() {
 function TimelineBody({ short }: { short: Short }) {
   const pxPerSec = useEditor((s) => s.pxPerSec);
   const selection = useEditor((s) => s.selection);
+  const revealItemId = useEditor((s) => s.revealItemId);
   const tool = useEditor((s) => s.tool);
   const snapping = useEditor((s) => s.snapping);
   const insertMode = useEditor((s) => s.insertMode);
@@ -279,6 +280,24 @@ function TimelineBody({ short }: { short: Short }) {
     scrollerRef.current!.scrollLeft = pendingScroll.current;
     pendingScroll.current = null;
   }, [pxPerSec]);
+
+  // A clip that is selected, or one just added from the Music tab, is brought into view, so a new audio lane under a
+  // tall stack of tracks doesn't look like nothing happened.
+  useEffect(() => {
+    const el = scrollerRef.current;
+    const id = revealItemId ?? selection[0];
+    // A reveal is used once, so a later selection isn't overridden by it.
+    if (revealItemId) useEditor.setState({ revealItemId: null });
+    if (!el || !id || drag.current?.kind === 'box') return;
+    const lane = lanes.find((l) => l.track.items.some((it) => it.id === id));
+    if (!lane) return;
+    const top = RULER_H + lane.top;
+    const bottom = top + lane.height;
+    // The ruler stays pinned at the top, so the lanes are seen between its bottom edge and the panel's.
+    if (top < el.scrollTop + RULER_H) el.scrollTop = Math.max(0, top - RULER_H);
+    else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new selection moves the view
+  }, [selection, revealItemId]);
 
   // Keep the playhead in view while playing.
   useEffect(() => {

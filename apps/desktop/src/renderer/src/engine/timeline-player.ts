@@ -84,7 +84,10 @@ export class TimelinePlayer {
     this.master = ctx ? ctx.createGain() : null;
     if (ctx && this.master) {
       this.master.connect(ctx.destination);
-      this.scheduler = new AudioScheduler(ctx, this.master, async (url) => (await this.pool.get(url)).audio);
+      const scheduler = new AudioScheduler(ctx, this.master, async (url) => (await this.pool.get(url)).audio);
+      this.scheduler = scheduler;
+      // A file the pool closes must not stay behind in the scheduler as a decoder that can no longer read.
+      this.pool.onClosed = (url) => scheduler.forget(url);
       this.scheduler.onError = (clip, err) => this.onError?.(`Audio for a clip couldn't play: ${errorText(err)} (${clip.id})`);
     } else {
       this.scheduler = null;

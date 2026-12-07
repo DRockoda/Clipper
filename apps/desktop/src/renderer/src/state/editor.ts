@@ -150,6 +150,8 @@ export interface EditorState {
   /** Timeline zoom, pixels per second. */
   pxPerSec: number;
   notices: Notice[];
+  /** A clip the timeline should scroll into view without selecting it (one just added from the Music tab). */
+  revealItemId: string | null;
   recents: RecentProject[];
   recoverable: RecoverableProject[];
   /** Set while the "save changes?" dialog is open. */
@@ -186,6 +188,7 @@ export const useEditor = create<EditorState>(() => ({
   insertMode: false,
   pxPerSec: 40,
   notices: [],
+  revealItemId: null,
   recents: [],
   recoverable: [],
   unsavedPrompt: null,

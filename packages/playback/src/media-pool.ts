@@ -7,6 +7,8 @@ import { openMedia, type OpenedMedia } from './media';
 export class MediaPool {
   private readonly media = new Map<string, Promise<OpenedMedia>>();
   private readonly images = new Map<string, Promise<ImageBitmap>>();
+  /** Called with a URL whose file has just been closed, so anything holding a decoder made from it lets go. */
+  onClosed?: (url: string) => void;
 
   get(url: string): Promise<OpenedMedia> {
     let entry = this.media.get(url);
@@ -39,6 +41,7 @@ export class MediaPool {
     for (const [url, entry] of this.media) {
       if (keep.has(url)) continue;
       this.media.delete(url);
+      this.onClosed?.(url);
       void entry.then((m) => m.dispose()).catch(() => undefined);
     }
     for (const [url, entry] of this.images) {

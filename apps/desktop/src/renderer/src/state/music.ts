@@ -325,18 +325,20 @@ export async function addTrack(track: MusicTrack, to: 'timeline' | 'media'): Pro
     if (!asset) throw new Error("The track couldn't be added to the project.");
     // The title, not the file's id, is what the media list and the timeline clip show.
     const withCredit: MediaAsset = { ...asset, name: track.title, credit };
-    let placed = false;
+    const placed: { id: string | null } = { id: null };
     commitProject(wantTimeline ? 'Add music' : 'Add to media', (p) => {
       const media = p.media.map((m) => (m.id === asset.id ? withCredit : m));
       const target = wantTimeline ? p.shorts.find((s) => s.id === short?.id) : undefined;
       if (!target) return { ...p, media };
       const at = shortTime(target.id);
       const r = placeAudioTrack(target, { media: withCredit, at, kind, shortEnd: shortDuration(target) });
-      placed = r.id !== null;
+      placed.id = r.id;
       return replaceShort({ ...p, media }, r.short);
     });
+    // The timeline scrolls to the new clip (its lane can be below the visible part); the side panel stays on Music.
+    if (placed.id) useEditor.setState({ revealItemId: placed.id });
     const problem = creditProblem(credit);
-    if (wantTimeline && placed)
+    if (wantTimeline && placed.id)
       notify(problem ?? `Added "${track.title}" to the timeline. The credit is in the Music tab.`, problem ? 'error' : 'info');
     else if (wantTimeline) notify(`"${track.title}" has no sound to add.`, 'error');
     else notify(`Added "${track.title}" to Media.`);
