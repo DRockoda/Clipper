@@ -1887,7 +1887,9 @@ function drawBigNumber(g: Pen, d: Data, t: number): Layout {
   const pal = graphicPalette(str(d, 'theme'));
   const k = g.k;
   const W = 900;
-  const decimals = Math.round(num(d, 'decimals'));
+  // At least as many decimals as the number that was typed has (1.8 is never shown as 2).
+  const typed = String(num(d, 'value')).split('.')[1]?.length ?? 0;
+  const decimals = Math.min(3, Math.max(Math.round(num(d, 'decimals')), typed));
   const v = num(d, 'value') * grow(d, t);
   const shown = `${str(d, 'prefix')}${v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}${str(d, 'suffix')}`;
   const label = g.wrap(str(d, 'label'), g.font(600, 42), W - 100, 3);

@@ -44,7 +44,16 @@ import { openTemplateDialog, setShortFormat, useAllTemplates } from '../state/te
 import { NumberField, SectionTitle, Segmented } from './common';
 import { SITE_NAME } from './LinkImportDialog';
 import { EffectsSection } from './inspector/EffectsSection';
-import { EaseControl, KeyedNumber, KeyedSlider, ParamField, useItemEdit, useLocalTime, useShortEdit } from './inspector/fields';
+import {
+  BlurFillControls,
+  EaseControl,
+  KeyedNumber,
+  KeyedSlider,
+  ParamField,
+  useItemEdit,
+  useLocalTime,
+  useShortEdit,
+} from './inspector/fields';
 import { CanvasSection } from './inspector/CanvasSection';
 import { CardSection } from './inspector/CardSection';
 import { LayoutSection } from './inspector/LayoutSection';
@@ -173,6 +182,27 @@ function TransformSection({ item }: { item: VisualItem }) {
             { value: 'fit', label: 'Fit', title: 'Show the whole picture (bars)' },
             { value: 'blur-fill', label: 'Blur fill', title: 'Fit, with a blurred copy behind it' },
           ]}
+        />
+      )}
+      {item.type === 'video' && !item.layout && item.fit === 'blur-fill' && (
+        <BlurFillControls
+          amount={item.fillBlur}
+          zoom={item.fillZoom}
+          onStart={edit.start}
+          onChange={(patch, final) =>
+            edit.change(
+              'Background blur',
+              (it) =>
+                it.type === 'video'
+                  ? {
+                      ...it,
+                      ...(patch.amount !== undefined ? { fillBlur: patch.amount } : {}),
+                      ...(patch.zoom !== undefined ? { fillZoom: patch.zoom } : {}),
+                    }
+                  : it,
+              final,
+            )
+          }
         />
       )}
       <div className="grid grid-cols-2 gap-1.5">

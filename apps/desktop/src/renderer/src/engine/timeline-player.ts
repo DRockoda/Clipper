@@ -71,6 +71,8 @@ export class TimelinePlayer {
   private sync = { frames: 0, sumLag: 0, maxLag: 0, late: 0 };
   onTime?: (micros: number, playing: boolean) => void;
   onError?: (message: string) => void;
+  /** Called right after a frame is drawn on the canvas (the one moment its picture can be copied). */
+  onPresent?: (canvas: HTMLCanvasElement) => void;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new ShortRenderer(canvas);
@@ -96,6 +98,11 @@ export class TimelinePlayer {
       if (this.playingState) this.startAudio(this.now(), 0.03);
     };
     this.raf = requestAnimationFrame(this.tick);
+  }
+
+  /** Draws the current frame again on the next tick (the phone panel opened and wants a picture). */
+  requestPresent(): void {
+    this.needsDraw = true;
   }
 
   /** Redraws on the next frame (e.g. fonts finished loading). */
@@ -289,6 +296,7 @@ export class TimelinePlayer {
       this.lastFrames = frames;
       this.lastDrawnMicros = micros;
       this.needsDraw = false;
+      this.onPresent?.(this.canvas);
     }
     if (this.playingState) this.emit(false);
   };

@@ -32,7 +32,7 @@ import {
 } from '../../state/layout-edit';
 import { openSideTab } from '../SidePanel';
 import { NumberField, SectionTitle, Segmented } from '../common';
-import { EaseControl, KeyedNumber, SliderGesture, useItemEdit, useLocalTime } from './fields';
+import { EaseControl, KeyedNumber, SliderGesture, useItemEdit, useLocalTime, BlurFillControls } from './fields';
 
 /** Colours that tell the speakers' rectangles apart (the same on the source frame, the canvas and here). */
 export const REGION_COLORS = ['#6e4fff', '#31c48d', '#f5a524', '#f05252', '#3f83f8', '#e74694', '#14b8a6', '#a3a3a3'];
@@ -594,7 +594,7 @@ function BackgroundControls({ item, edit }: { item: VideoItem; edit: Edit }) {
         onChange={(type) =>
           set(
             type === 'blur'
-              ? { type, dim: 0.25 }
+              ? { type, dim: 0.25, amount: 0.5, zoom: 1 }
               : type === 'color'
                 ? { type, color: '#000000' }
                 : type === 'gradient'
@@ -609,6 +609,14 @@ function BackgroundControls({ item, edit }: { item: VideoItem; edit: Edit }) {
         <p className="text-[11px] leading-snug text-subtle">
           Put a picture or video on a track below this clip to use it as the background.
         </p>
+      )}
+      {bg.type === 'blur' && (
+        <BlurFillControls
+          amount={bg.amount}
+          zoom={bg.zoom}
+          onStart={edit.start}
+          onChange={(patch, final) => set({ ...bg, ...patch }, 'Background blur', final)}
+        />
       )}
       {bg.type === 'blur' && (
         <div className="flex items-center gap-2">

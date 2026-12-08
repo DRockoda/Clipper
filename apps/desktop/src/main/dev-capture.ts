@@ -989,7 +989,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       await sleep(500);
       await waitFor(
         'settled text lower down',
-        `(() => { const top = [...document.querySelectorAll('[data-text-block]')].filter((b) => b.getBoundingClientRect().top > 140 && b.getBoundingClientRect().top < 400); return top.filter((b) => Number(b.style.opacity) > 0.95).length >= 2; })()`,
+        `[...document.querySelectorAll('[data-text-block]')].filter((b) => { const r = b.getBoundingClientRect(); return r.top > 100 && r.bottom < 560 && Number(b.style.opacity) > 0.95; }).length >= 2`,
         12_000,
       );
       await shot(name);
@@ -1104,7 +1104,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       10_000,
     );
     await shot('24y-text-tab-styles-dark');
-    // The cards are not in the Text tab any more: they are in Graphics, under the social, review and data graphics.
+    // The Text tab ends with the cards made of words (quotes, stories, captions); the other cards are in Graphics.
     out['textTabCards'] = await exec<number>(`document.querySelectorAll('[data-card-thumb]').length`);
     await tab('Graphics');
     await waitFor('graphic tiles', `document.querySelectorAll('[data-graphic-tile]').length >= 12`, 15_000);
@@ -1188,6 +1188,17 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       const clip = s.tracks.flatMap((t) => t.items).find((i) => i.type === 'video' && !i.layout);
       return { title: document.querySelector('[data-canvas-section]')?.textContent?.slice(0, 40) ?? null, fit: clip?.fit ?? null };
     })()`);
+    // The blur and zoom sliders of the Gaussian-blur fill change the clip (and undo puts them back).
+    const sliders = await exec<number>(`document.querySelectorAll('[data-canvas-section] [data-blur-fill] [role=slider]').length`);
+    // Blur all the way up (it starts in the middle), then Zoom all the way up.
+    await dragElement('[data-canvas-section] [data-blur-fill] > div:nth-child(1) [role=slider]', 400, 0);
+    await dragElement('[data-canvas-section] [data-blur-fill] > div:nth-child(2) [role=slider]', 400, 0);
+    formats['blurSliders'] = {
+      sliders,
+      ...(await exec<Record<string, unknown>>(
+        `(() => { const c = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => i.type === 'video' && !i.layout); return { blur: c?.fillBlur, zoom: c?.fillZoom }; })()`,
+      )),
+    };
     await shot('24e-canvas-none-dark');
     out['formats'] = formats;
 
@@ -1381,6 +1392,63 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       cropped,
       bar,
     };
+    // A big number: the number typed in the Inspector is the one it counts up to.
+    await tab('Graphics');
+    await waitFor('graphic tiles', `document.querySelectorAll('[data-graphic-tile="bignumber"]').length >= 1`, 15_000);
+    await exec(`document.querySelector('[data-graphic-tile="bignumber"]').click()`);
+    await sleep(1500);
+    const typeNumber = async (label: string, value: string): Promise<void> => {
+      await exec(`(() => {
+        const l = [...document.querySelectorAll('label')].find((x) => x.querySelector('span')?.textContent.trim() === ${JSON.stringify(label)});
+        if (!l) throw new Error('No field ' + ${JSON.stringify(label)} + ' in: ' + [...document.querySelectorAll('label')].map((x) => x.textContent).join(' | ') + ' sel=' + ${T}.state().selection.length);
+        const i = l.querySelector('input');
+        i.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(value)});
+        i.dispatchEvent(new Event('input', { bubbles: true }));
+        i.blur();
+      })()`);
+      await sleep(300);
+    };
+    const counter = (): Promise<Record<string, unknown>> =>
+      exec(
+        `(() => { const sel = ${T}.state().selection; const it = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => sel.includes(i.id)); return { kind: it?.card?.kind ?? null, ...(it?.card?.data ?? {}) }; })()`,
+      );
+    await typeNumber('Number', '9250');
+    const typedWhole = await counter();
+    await typeNumber('Number', '1.8');
+    await typeNumber('Decimals', '1');
+    await typeNumber('Number', '36.5');
+    const typedDecimal = await counter();
+    out['bigNumber'] = { typedWhole, typedDecimal };
+    // Undo it all, so what follows starts as it did.
+    for (let i = 0; i < 12; i++) {
+      if (!(await exec<boolean>(`${T}.editor.activeShort().tracks.some((t) => t.items.some((i) => i.type === 'text'))`))) break;
+      await exec(`${T}.editor.undo()`);
+      await sleep(150);
+    }
+
+    // The phone preview: a phone with the real screen shape shows the picture, for every model.
+    await exec(`${T}.editor.setMode('timeline')`);
+    await sleep(300);
+    await exec(`document.querySelector('button[aria-label="Preview on a phone"]').click()`);
+    await waitFor('phone panel', `document.querySelector('[data-phone-preview] canvas')`, 10_000);
+    const phoneDrawn = (): Promise<boolean> =>
+      exec<boolean>(
+        `(() => { const k = document.querySelector('[data-phone-canvas]'); if (!k || !k.width) return false; const d = k.getContext('2d').getImageData(0, 0, k.width, k.height).data; let lit = 0; for (let i = 0; i < d.length; i += 64) if (d[i] + d[i + 1] + d[i + 2] > 60) lit++; return lit > 200; })()`,
+      );
+    const phones: Record<string, unknown> = {};
+    const models = await exec<string[]>(`[...document.querySelectorAll('[data-phone-preview] select option')].map((o) => o.value)`);
+    for (const id of models) {
+      await exec(
+        `(() => { const s = document.querySelector('[data-phone-preview] select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(id)}); s.dispatchEvent(new Event('change', { bubbles: true })); })()`,
+      );
+      await sleep(700);
+      phones[id] = await phoneDrawn();
+      if (id === 'iphone-18-pro-max' || id === 'iphone-se' || id === 'galaxy-a16') await shot(`24p-phone-${id}`);
+    }
+    out['phones'] = phones;
+    await exec(`document.querySelector('button[aria-label="Close the phone preview"]').click()`);
+    await sleep(300);
     return out;
   };
 
@@ -1968,7 +2036,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const videosBefore = await items('video');
     const textBefore = await items('text');
     await tab('Graphics');
-    await waitFor('card tiles', `document.querySelectorAll('button[aria-label^="Add card"]').length >= 14`, 15_000);
+    await waitFor('card tiles', `document.querySelectorAll('button[aria-label^="Add card"]').length >= 8`, 15_000);
     out['cardTiles'] = await exec<string[]>(
       `[...document.querySelectorAll('button[aria-label^="Add card"]')].map((b) => b.getAttribute('aria-label'))`,
     );
@@ -1978,6 +2046,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       `!!document.querySelector('button[aria-label="Canvas Quote / fact card"], button[aria-label="Canvas Would you rather"]')`,
     );
     await tab('Graphics');
+    await exec(`document.querySelector('button[aria-label="Add card Quote / fact card"]')?.scrollIntoView({ block: 'center' })`);
     await sleep(600);
     await shot('19f-text-tab-cards-dark');
     await exec(`document.querySelector('button[aria-label="Add card Quote / fact card"]').click()`);

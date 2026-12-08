@@ -3,6 +3,7 @@ import { Button } from '@clipper/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { updateShort, useEditor } from '../../state/editor';
 import {
+  canvasBlurOf,
   canvasClipKinds,
   canvasFillOf,
   editTemplateFrame,
@@ -10,10 +11,12 @@ import {
   removeTemplateFrame,
   setCanvasFill,
   setCanvasMargin,
+  withCanvasBlur,
   shortValues,
   type CanvasFill,
 } from '../../state/templates';
 import { NumberField, SectionTitle, Segmented } from '../common';
+import { BlurFillControls, useShortEdit } from './fields';
 import { SlotForm } from '../templates/SlotForm';
 
 /**
@@ -45,6 +48,8 @@ function NoCanvasOptions({ short }: { short: Short }) {
   const kinds = canvasClipKinds(short);
   // Crop enlarges one picture to cover the frame: windows are cropped to their frames already, so a short of windows only has no Crop.
   const options = kinds.plain || !kinds.layouts ? FILLS : FILLS.filter((f) => f.value !== 'crop');
+  const edit = useShortEdit();
+  const blur = canvasBlurOf(short);
   return (
     <div className="space-y-2.5" data-canvas-fill>
       <p className="text-[11px] text-subtle">
@@ -60,6 +65,14 @@ function NoCanvasOptions({ short }: { short: Short }) {
           options={options}
         />
       </div>
+      {fill === 'blur' && (
+        <BlurFillControls
+          amount={blur.amount}
+          zoom={blur.zoom}
+          onStart={edit.start}
+          onChange={(patch, final) => edit.change('Background blur', (s) => withCanvasBlur(s, patch), final)}
+        />
+      )}
       <div className="flex items-center gap-2">
         <input
           type="color"

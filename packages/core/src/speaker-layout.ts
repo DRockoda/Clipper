@@ -360,7 +360,7 @@ export function rearrange(layout: Layout, canvas: Size, source: Size): Layout {
  */
 export function buildLayout(mode: LayoutMode, canvas: Size, source: Size, previous: Layout | null = null): Layout {
   const params = previous?.params ?? LayoutParamsSchema.parse({});
-  const background: LayoutBackground = previous?.background ?? { type: 'blur', dim: 0.25 };
+  const background: LayoutBackground = previous?.background ?? { type: 'blur', dim: 0.25, amount: 0.5, zoom: 1 };
   if (mode === 'custom') {
     const regions: Region[] = previous?.regions ?? [
       {

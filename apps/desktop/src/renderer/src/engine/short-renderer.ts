@@ -169,6 +169,8 @@ export class ShortRenderer {
       flipV: g.flipV,
       opacity: g.opacity,
       blurFill: item.fit === 'blur-fill',
+      blurAmount: item.fillBlur,
+      blurZoom: item.fillZoom,
       effects: pixelEffects(item, state.local),
       masks: item.masks.length ? resolveMasks(item, state.local, g.width / Math.max(1, g.height)) : undefined,
       time: state.local / 1e6,
@@ -194,7 +196,7 @@ export class ShortRenderer {
         : bg.type === 'gradient'
           ? { type: 'gradient', from: parseColor(bg.from), to: parseColor(bg.to), angle: bg.angle }
           : bg.type === 'blur'
-            ? { type: 'blur', dim: bg.dim }
+            ? { type: 'blur', dim: bg.dim, amount: bg.amount, zoom: bg.zoom }
             : { type: 'none' };
     const layout: PreparedLayout = {
       background,

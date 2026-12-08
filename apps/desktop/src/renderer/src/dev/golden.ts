@@ -123,6 +123,12 @@ export function goldenCases(): GoldenCase[] {
   const cases: GoldenCase[] = [];
   cases.push({ name: 'base', time: S, short: withItems([[clip('a', 0, 4 * S)]]) });
   cases.push({ name: 'fit-blur-fill', time: S, short: withItems([[clip('a', 0, 4 * S, { fit: 'blur-fill' })]]) });
+  cases.push({ name: 'fit-blur-fill-soft', time: S, short: withItems([[clip('a', 0, 4 * S, { fit: 'blur-fill', fillBlur: 0.1 })]]) });
+  cases.push({
+    name: 'fit-blur-fill-strong-zoom',
+    time: S,
+    short: withItems([[clip('a', 0, 4 * S, { fit: 'blur-fill', fillBlur: 1, fillZoom: 2 })]]),
+  });
 
   // Keyframed transform, halfway between two keyframes.
   let kf = clip('a', 0, 4 * S, { fit: 'fit' });
@@ -434,6 +440,19 @@ export function goldenCases(): GoldenCase[] {
   for (const preset of GRAPHIC_PRESETS) {
     const item = graphicItem(preset, { start: 0, canvas: { width: 1080, height: 1920 } });
     cases.push({ name: `graphic-${preset.id}`, time: Math.round(3 * S), short: withItems([[clip('a', 0, item.duration)], [item]]) });
+  }
+  // ---- a number counts up to the number that was typed (not to the one the preset came with), whatever its size
+  const counter = GRAPHIC_PRESETS.find((g) => g.id === 'data-number-clear')!;
+  for (const [name, value, t] of [
+    ['count-250-start', 250, 0.5],
+    ['count-250-end', 250, 3],
+    ['count-big-end', 4_800_000, 3],
+  ] as const) {
+    const item = graphicItem(
+      { ...counter, data: { ...counter.data, value, suffix: '', prefix: '', decimals: 0 } },
+      { start: 0, canvas: { width: 1080, height: 1920 } },
+    );
+    cases.push({ name: `graphic-${name}`, time: Math.round(t * S), short: withItems([[clip('a', 0, item.duration)], [item]]) });
   }
   return cases;
 }

@@ -28,6 +28,9 @@ export interface PreparedLayer {
   opacity: number;
   /** Draw a blurred copy covering the frame behind it. */
   blurFill: boolean;
+  /** How strongly the blurred copy is blurred (0.5 is the usual look) and how far it is enlarged (1 just covers the frame). */
+  blurAmount?: number;
+  blurZoom?: number;
   /**
    * A speaker layout: the texture is drawn as several windows onto a canvas-sized picture first, and
    * that picture is the layer (the rectangle above is then the canvas, moved and scaled by the transform).
@@ -45,8 +48,19 @@ export interface PreparedLayer {
   duration: number;
 }
 
+/** A part of a picture, shrunk towards its middle so it shows enlarged by `zoom` (1 leaves it as it is). */
+function zoomUv(
+  uv: { x: number; y: number; width: number; height: number },
+  zoom: number,
+): { x: number; y: number; width: number; height: number } {
+  const z = Math.max(1, zoom);
+  const width = uv.width / z;
+  const height = uv.height / z;
+  return { x: uv.x + (uv.width - width) / 2, y: uv.y + (uv.height - height) / 2, width, height };
+}
+
 export type PreparedBackground =
-  | { type: 'blur'; dim: number }
+  | { type: 'blur'; dim: number; amount: number; zoom: number }
   | { type: 'color'; color: RGBA }
   | { type: 'gradient'; from: RGBA; to: RGBA; angle: number }
   | { type: 'none' };
@@ -205,13 +219,16 @@ export class FrameComposer {
     if (l.blurFill) {
       const visible = { width: tex.width * crop.width, height: tex.height * crop.height };
       const cover = coverUv({ width: W, height: H }, visible);
-      const uv = {
-        x: crop.x + cover.x * crop.width,
-        y: crop.y + cover.y * crop.height,
-        width: cover.width * crop.width,
-        height: cover.height * crop.height,
-      };
-      c.drawBlurred(tex, { x: 0, y: 0, width: W, height: H }, uv, 3, l.opacity);
+      const uv = zoomUv(
+        {
+          x: crop.x + cover.x * crop.width,
+          y: crop.y + cover.y * crop.height,
+          width: cover.width * crop.width,
+          height: cover.height * crop.height,
+        },
+        l.blurZoom ?? 1,
+      );
+      c.drawBlurred(tex, { x: 0, y: 0, width: W, height: H }, uv, 3, l.opacity, l.blurAmount ?? 0.5);
       c.fillRect({ x: 0, y: 0, width: W, height: H }, [0, 0, 0, 0.2 * l.opacity]);
     }
     c.draw(tex, {
@@ -288,7 +305,7 @@ export class FrameComposer {
     } else if (bg.type === 'blur' && source.width > 0) {
       // The whole source, enlarged to cover the canvas and blurred.
       const cover = coverUv({ width: W, height: H }, source);
-      c.drawBlurred(source, full, cover, 3, 1);
+      c.drawBlurred(source, full, zoomUv(cover, bg.zoom), 3, 1, bg.amount);
       if (bg.dim > 0) c.fillRect(full, [0, 0, 0, bg.dim]);
     }
     for (const r of layout.regions) {

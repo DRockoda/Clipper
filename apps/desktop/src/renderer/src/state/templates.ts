@@ -310,7 +310,12 @@ export function setCanvasFill(fill: CanvasFill, color?: string): void {
           if (!it.layout) return { ...it, fit: FILL_FIT[fill] };
           if (fill === 'blur') {
             const was = it.layout.background;
-            return setLayoutBackground(it, { type: 'blur', dim: was.type === 'blur' ? was.dim : 0.25 });
+            return setLayoutBackground(it, {
+              type: 'blur',
+              dim: was.type === 'blur' ? was.dim : 0.25,
+              amount: was.type === 'blur' ? was.amount : 0.5,
+              zoom: was.type === 'blur' ? was.zoom : 1,
+            });
           }
           if (fill === 'color') return setLayoutBackground(it, { type: 'color', color: background });
           return it;
@@ -318,6 +323,39 @@ export function setCanvasFill(fill: CanvasFill, color?: string): void {
       })),
     };
   });
+}
+
+/** The blur and zoom of the blurred fill the short's clips have (the first clip's when they differ). */
+export function canvasBlurOf(short: Short | null | undefined): { amount: number; zoom: number } {
+  for (const it of fillClips(short)) {
+    if (it.layout) {
+      if (it.layout.background.type === 'blur') return { amount: it.layout.background.amount, zoom: it.layout.background.zoom };
+    } else if (it.fit === 'blur-fill') return { amount: it.fillBlur, zoom: it.fillZoom };
+  }
+  return { amount: 0.5, zoom: 1 };
+}
+
+/** Sets how strongly the blurred fill is blurred and how far it is enlarged, on every clip that has one. */
+export function withCanvasBlur(short: Short, patch: { amount?: number; zoom?: number }): Short {
+  return {
+    ...short,
+    tracks: short.tracks.map((t) => ({
+      ...t,
+      items: t.items.map((it) => {
+        if (it.type !== 'video' || it.slotId) return it;
+        if (it.layout) {
+          const bg = it.layout.background;
+          return bg.type === 'blur' ? setLayoutBackground(it, { ...bg, ...patch }) : it;
+        }
+        if (it.fit !== 'blur-fill') return it;
+        return {
+          ...it,
+          ...(patch.amount !== undefined ? { fillBlur: patch.amount } : {}),
+          ...(patch.zoom !== undefined ? { fillZoom: patch.zoom } : {}),
+        };
+      }),
+    })),
+  };
 }
 
 /** Changes the space round the picture of the canvas on the short. */

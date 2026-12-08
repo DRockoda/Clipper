@@ -21,6 +21,7 @@ export interface GraphicPreset {
 
 export type GraphicGroup = 'social' | 'reviews' | 'data';
 
+/** The groups of the Graphics tab. */
 export const GRAPHIC_GROUPS: ReadonlyArray<{ id: GraphicGroup; label: string }> = [
   { id: 'social', label: 'Social' },
   { id: 'reviews', label: 'Reviews and quotes' },
@@ -156,7 +157,7 @@ export const GRAPHIC_PRESETS: readonly GraphicPreset[] = [
   },
   {
     id: 'data-number',
-    name: 'Big number',
+    name: 'Counter card',
     group: 'data',
     kind: 'bignumber',
     data: {},
@@ -166,7 +167,7 @@ export const GRAPHIC_PRESETS: readonly GraphicPreset[] = [
   },
   {
     id: 'data-number-clear',
-    name: 'Number, no card',
+    name: 'Big number',
     group: 'data',
     kind: 'bignumber',
     data: { value: 1.8, decimals: 1, prefix: '$', suffix: 'M', label: 'raised in the first year', theme: 'clear', accent: '#ffffff' },

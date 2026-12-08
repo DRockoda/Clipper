@@ -57,7 +57,8 @@ function Control({ field, value, onChange, onStart }: FieldEditorProps) {
           max={field.max}
           step={field.step}
           suffix={field.unit}
-          digits={field.step && field.step < 1 ? 2 : 0}
+          // Shows the number as it was typed: a fraction is never rounded away.
+          digits={field.step && field.step < 1 ? 2 : typeof value === 'number' && !Number.isInteger(value) ? 3 : 0}
           onScrubStart={onStart}
           onChange={(v, final) => onChange(v, final)}
         />

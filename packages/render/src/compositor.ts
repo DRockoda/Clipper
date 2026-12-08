@@ -475,10 +475,15 @@ export class Compositor {
    * Draws a heavily blurred copy of `texture` into `dst`, e.g. the blurred background behind a
    * horizontal video in a vertical frame. Blurs at quarter resolution for speed.
    */
-  drawBlurred(texture: LayerTexture, dst: Rect, crop: Rect = FULL_UV, passes = 3, opacity = 1): void {
+  drawBlurred(texture: LayerTexture, dst: Rect, crop: Rect = FULL_UV, passes = 3, opacity = 1, amount = 0.5): void {
     const gl = this.gl;
-    const w = Math.max(1, Math.round(dst.width / 4));
-    const h = Math.max(1, Math.round(dst.height / 4));
+    // 0.5 is the usual look. Softer keeps the size of the blur steps and takes them away; stronger works on a smaller copy, so
+    // the same few passes reach further without showing steps.
+    const s = Math.min(1, Math.max(0, amount)) / 0.5;
+    const down = 4 * Math.max(1, s * s);
+    const spreadScale = Math.min(1, s);
+    const w = Math.max(1, Math.round(dst.width / down));
+    const h = Math.max(1, Math.round(dst.height / down));
     const [a, b] = this.framebufferPair(w, h);
     const back = this.current;
 
@@ -497,7 +502,7 @@ export class Compositor {
     gl.uniform1i(u.u_rot!, 0);
     gl.uniform1i(u.u_flipY!, 1);
     for (let i = 0; i < passes; i++) {
-      const spread = 1 + i * 0.75;
+      const spread = (1 + i * 0.75) * spreadScale;
       this.blurPass(a, b, spread / w, 0);
       this.blurPass(b, a, 0, spread / h);
     }

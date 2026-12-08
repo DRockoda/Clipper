@@ -317,6 +317,48 @@ export function SliderGesture({
   );
 }
 
+/** The two settings of a blurred background: how strongly it is blurred and how far the copy is enlarged. */
+export function BlurFillControls({
+  amount,
+  zoom,
+  onStart,
+  onChange,
+}: {
+  amount: number;
+  zoom: number;
+  onStart: () => void;
+  onChange: (patch: { amount?: number; zoom?: number }, final: boolean) => void;
+}) {
+  return (
+    <div className="space-y-1.5" data-blur-fill>
+      <div className="flex items-center gap-2">
+        <span className="w-14 shrink-0 text-xs text-subtle">Blur</span>
+        <SliderGesture
+          label="Blur intensity"
+          value={Math.round(amount * 100)}
+          min={0}
+          max={100}
+          onStart={onStart}
+          onChange={(v, final) => onChange({ amount: v / 100 }, final)}
+        />
+        <span className="tabular w-9 shrink-0 text-right text-[11px] text-muted">{Math.round(amount * 100)}%</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="w-14 shrink-0 text-xs text-subtle">Zoom</span>
+        <SliderGesture
+          label="Background zoom"
+          value={Math.round(zoom * 100)}
+          min={100}
+          max={300}
+          onStart={onStart}
+          onChange={(v, final) => onChange({ zoom: v / 100 }, final)}
+        />
+        <span className="tabular w-9 shrink-0 text-right text-[11px] text-muted">{Math.round(zoom * 100)}%</span>
+      </div>
+    </div>
+  );
+}
+
 /** A keyframe-aware slider row: label, slider, readout, ◇. */
 export function KeyedSlider<T extends Item>({
   item,

@@ -549,7 +549,7 @@ function checkFrames() {
     'frames: clicking the picture of a text template adds it straight to the timeline too',
   );
   check(
-    (m.cardTiles ?? []).length >= 14 && m.galleryHasText === false,
+    (m.cardTiles ?? []).length >= 8 && m.galleryHasText === false,
     `frames: the cards and stories are tiles in the Graphics tab (${(m.cardTiles ?? []).length}) and no longer in the template gallery`,
   );
   const t = m.tweet;
@@ -720,6 +720,21 @@ function checkUi() {
     !!fm?.none && /None/.test(fm.none.title ?? '') && fm.none.fit === 'blur-fill',
     `ui: "None" has a fill choice that sets the clips (${JSON.stringify(fm?.none)})`,
   );
+  const ph = u.phones ?? {};
+  check(
+    Object.keys(ph).length >= 6 && 'iphone-18-pro-max' in ph && Object.values(ph).every((v) => v === true),
+    `ui: the phone preview draws the picture on every phone model (${Object.keys(ph).length}: ${JSON.stringify(ph)})`,
+  );
+  const bn = u.bigNumber ?? {};
+  check(
+    bn.typedWhole?.kind === 'bignumber' && bn.typedWhole.value === 9250 && bn.typedDecimal?.value === 36.5,
+    `ui: the number typed in a Big number is the one it counts up to (${JSON.stringify(bn)})`,
+  );
+  const bs = fm?.blurSliders;
+  check(
+    bs?.sliders === 2 && bs.blur > 0.95 && bs.zoom > 2.9,
+    `ui: the Gaussian blur fill has Blur and Zoom sliders that change the clip (${JSON.stringify(bs)})`,
+  );
   const ly = u.layouts;
   check(
     !!ly &&
@@ -801,7 +816,10 @@ function checkUi() {
       ['follow', 'subscribe', 'review', 'bignumber', 'percent', 'bars', 'gauge'].every((x) => (gt.kinds ?? []).includes(x)),
     `ui: every graphic tile is drawn (${gt.drawn} of ${gt.tiles}; kinds: ${(gt.kinds ?? []).join(', ')})`,
   );
-  check(u.textTabCards === 0, `ui: the Text tab has no cards any more (${u.textTabCards} left in it)`);
+  check(
+    u.textTabCards === 2,
+    `ui: the Text tab ends with the cards made of words (${u.textTabCards} drawn cards, besides the plain-text ones)`,
+  );
   const lo = u.lookOptions;
   check(
     lo?.font === 'Oswald' && lo.size === 120 && Math.abs(lo.radius - 40 * lo.scale) < 0.01,

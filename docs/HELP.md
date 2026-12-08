@@ -92,6 +92,8 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Safe zones.** The grid button above the preview lays a stand-in of the app on top of your video: for TikTok, Instagram Reels or YouTube Shorts you see the tabs along the top, the like, comment and share buttons down the right, the name, caption and sound at the bottom left, and the bar along the bottom, drawn with the real kind of icons and sample words. Keep your text and faces clear of those. Pick which app to show next to the button, or right-click the preview.
 
+**Phone preview.** The phone button above the preview opens a panel beside it that shows your short on a phone, with the real shape of the screen, its camera cutout, status bar and bezel, playing along with the preview. Pick the phone from the list: iPhone 18 Pro Max (shown with the 17 Pro Max screen until Apple publishes its own), iPhone 16 Pro, iPhone SE, Galaxy S25 Ultra, Galaxy A16 and Pixel 9 Pro. **Fill** crops the sides of a tall phone like a feed does; **Fit** shows the whole frame with bars. It is only a view: edit in the preview as usual.
+
 **Play and pause.** The play controls (start, previous frame, play / pause, next frame, end, and the time) sit centred right under the preview. `Space` works anywhere. Undo and redo, and in Source mode the In / Out buttons, are in the bar above the timeline.
 
 **Playback quality.** The Full / 1/2 / 1/4 menu above the preview lowers the preview resolution if playback stutters. Export is always full quality.
@@ -142,7 +144,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 - **A track label (V1, A1…):** Lock, Hide or Mute, add a track, and delete the track (with its clips; one Undo brings it back).
 - **A file in Media:** Open in Source, Add to the short at the playhead, Make a new short from it, Show in folder, Relink, and Remove from the project.
 - **A short in the Shorts tab:** Open in the timeline, Rename, Duplicate, Export and Delete.
-- **The preview:** Play, back to the start, safe zones on or off and for which app, and the playback resolution.
+- **The preview:** Play, back to the start, the phone preview, safe zones on or off and for which app, and the playback resolution.
 - **A text style in the Text tab:** Add at the playhead, and Delete for your own styles.
 
 ---
@@ -157,7 +159,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 - **Transform:** X, Y, Scale, Rotate, Opacity, Flip H/V, and **Fit**.
   - **Fill** covers the whole frame and crops the sides.
   - **Fit** shows the whole picture with bars.
-  - **Blur fill** shows the whole picture over a blurred copy of itself.
+  - **Blur fill** shows the whole picture over a blurred copy of itself. Two sliders set how strong the blur is (**Blur**) and how far the copy is enlarged (**Zoom**, 100% to 300%). The same two sliders are in the layout's **Background** and in the canvas's **Fill with Gaussian blur**.
 - **Crop:** Left, Right, Top, Bottom.
 - **Masks** (see [Masks](#12-masks)).
 - **Effects** (see [Effects](#8-effects)).
@@ -192,7 +194,7 @@ Text style values such as size and colour are not keyframed. Text moves through 
 
 Open the **Text** tab. It has two parts: **Presets** (**Custom text** first, then **Headlines**, then the styles that come with the app as compact font cards) and **Saved** (your own, empty until you save one). The first tile of **Presets**, **Custom text**, adds your own words at the playhead (then type them and pick the font, size and look in the Inspector). **Save the selected text's style** keeps the font, size, colours, outline and animation of the text you have selected as a tile in **Saved** (saving from the Inspector's bookmark opens **Saved** too), where **right-click, Delete** (or the bin on the tile) removes it again. In **Presets**, pick one of the **presets** to add that look instead. They are small cards, two to a row, and each plays its animation while you look at it: hook titles, subtitles, lower thirds and name tags (a tag, a bar, a label, spaced caps, a poster name, a place pin), callouts, animated text, **Serif and editorial** (a coloured serif line, a quote card, script) and **Impact and glow** (a big word, a quoted word, an underlined word, a two-tone title, a glass pill). Every style is different from the others: if two would look alike, only one is there. **Headlines** are multi-line titles in which each line has its own size, kept as one clip: **Editorial** (a small line, a huge serif word, a small line), **Statement** (condensed, big second line), **Classic** (each line on its own colour bar), **Stack** (spaced small caps, a tall word, a small line), **Script and bold** and **Boxed** (on a white card). Click a headline, then change its lines, colours, font and size in the Inspector. The animations include Zoom slam, Rise, Cascade, Drop and Squeeze besides the older ones.
 
-**Graphics.** The **Graphics** tab, next to Text, holds the cards that are more than lettering. **Social**: a **Follow card** (a profile chip with a Follow or Following button), **Subscribe** prompts (a channel card, a like-and-subscribe chip, an action bar and a plain button; the button is pressed as it plays and the bell rings), **Reviews and quotes** (a testimonial card with stars, a review speech bubble, a glass review and a big quote), **Data** (a **Big number** that counts up, with or without a card; a **Percent bar** that fills; a **Bar chart** that grows; a **Gauge** that sweeps) and then the cards and stories and the post cards described next. Click a graphic to put it on the timeline at the playhead; it is an ordinary clip that moves, scales, animates in and out and takes effects. Select it and the Inspector shows its form: the names, words, numbers, colours, light or dark, and how long the count-up or the fill takes.
+**Graphics.** The **Graphics** tab, next to Text, holds the cards that are more than lettering. **Social**: a **Follow card** (a profile chip with a Follow or Following button), **Subscribe** prompts (a channel card, a like-and-subscribe chip, an action bar and a plain button; the button is pressed as it plays and the bell rings), **Reviews and quotes** (a testimonial card with stars, a review speech bubble, a glass review and a big quote), **Data** (a **Counter card** and a **Big number** without a card, both counting up to the number you type; a **Percent bar** that fills; a **Bar chart** that grows; a **Gauge** that sweeps) and then the cards and stories and the post cards described next. Click a graphic to put it on the timeline at the playhead; it is an ordinary clip that moves, scales, animates in and out and takes effects. Select it and the Inspector shows its form: the names, words, numbers, colours, light or dark, and how long the count-up or the fill takes. A counter always ends on the number you typed (with at least as many decimals as you typed, so 1.8 stays 1.8).
 
 With a text clip selected, the Inspector offers:
 
@@ -202,7 +204,9 @@ With a text clip selected, the Inspector offers:
 - **Animation** in and out: Fade, Pop, Bounce, Slide up, Scale up, Typewriter, Word by word, Wave.
 - **Save as preset** to reuse your style later.
 
-**Cards and stories.** The **Graphics** tab also has **Cards and stories** (Text story, Did-you-know facts, Quote / fact card, Top-N countdown, Tier list, Would you rather, Quiz with timer, Lyric captions, POV hook, Meme caption and others) and **Posts and chats** (Tweet / X post, Reddit post and story, Comment reply, Text-message story, Two-character dialogue). They are tiles that move when you point at them. Click one (or right-click, Add at the playhead) to put it on the timeline at the playhead, cut to the length of the clip it goes over. They are ordinary text clips: drag them around the preview and change their words in the Inspector. Selecting a card shows a form with its fields instead of the normal text controls.
+**Words as cards.** The end of the **Text** tab has the cards that are mostly lettering: Text story, Lyric captions, POV hook, Meme caption and the headline hook bar. They work like the cards below.
+
+**Cards and stories.** The **Graphics** tab also has **Cards and stories** (Did-you-know facts, Quote / fact card, Top-N countdown, Tier list, Would you rather, Quiz with timer and others) and **Posts and chats** (Tweet / X post, Reddit post and story, Comment reply, Text-message story, Two-character dialogue). They are tiles that move when you point at them. Click one (or right-click, Add at the playhead) to put it on the timeline at the playhead, cut to the length of the clip it goes over. They are ordinary text clips: drag them around the preview and change their words in the Inspector. Selecting a card shows a form with its fields instead of the normal text controls.
 
 Templates that frame your whole video (a post with your video inside, a split screen and so on) are in the **Layouts** tab (Presets); see section 13.
 

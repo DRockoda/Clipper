@@ -278,7 +278,13 @@ export const RegionSchema = z.object({
 /** What fills the canvas behind the regions. */
 export const LayoutBackgroundSchema = z.discriminatedUnion('type', [
   /** The source frame, enlarged and blurred. */
-  z.object({ type: z.literal('blur'), dim: z.number().min(0).max(1).default(0.25) }),
+  z.object({
+    type: z.literal('blur'),
+    dim: z.number().min(0).max(1).default(0.25),
+    /** How strongly it is blurred (0 sharp, 1 very soft; 0.5 is the usual look) and how far it is enlarged (1 = just covering the frame). */
+    amount: z.number().min(0).max(1).default(0.5),
+    zoom: z.number().min(1).max(3).default(1),
+  }),
   z.object({ type: z.literal('color'), color: z.string().default('#000000') }),
   z.object({
     type: z.literal('gradient'),
@@ -325,7 +331,7 @@ export const LayoutSchema = z.object({
    * proportions, is fitted into the canvas (bottom aligned) and the background fills the rest. Absent = the whole canvas.
    */
   area: RectSchema.optional(),
-  background: LayoutBackgroundSchema.default({ type: 'blur', dim: 0.25 }),
+  background: LayoutBackgroundSchema.default({ type: 'blur', dim: 0.25, amount: 0.5, zoom: 1 }),
   params: LayoutParamsSchema.prefault({}),
 });
 
@@ -392,6 +398,9 @@ export const VideoItemSchema = ItemBaseSchema.extend({
   transform: TransformSchema.default({ ...DEFAULT_TRANSFORM }),
   crop: CropSchema.default({ ...DEFAULT_CROP }),
   fit: FitModeSchema.default('fill'),
+  /** The blurred copy behind a clip with the Blur fill fit: how strongly it is blurred (0.5 is the usual look) and how far it is enlarged. */
+  fillBlur: z.number().min(0).max(1).default(0.5),
+  fillZoom: z.number().min(1).max(3).default(1),
   /** Shows the frame at `sourceIn` for the whole item (freeze frame). */
   freeze: z.boolean().default(false),
   /** A speaker layout: when set, the clip draws these regions instead of one picture (crop and fit are ignored). */

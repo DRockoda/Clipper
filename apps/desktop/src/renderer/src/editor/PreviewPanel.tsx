@@ -1,6 +1,6 @@
 import { contentGhostShort, frameShape, shortDuration, sourceViewShort, type Short } from '@clipper/core';
 import { cn, IconButton, Panel, Tooltip } from '@clipper/ui';
-import { Grid2x2, RectangleHorizontal, RectangleVertical, Square } from 'lucide-react';
+import { Grid2x2, RectangleHorizontal, RectangleVertical, Smartphone, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { sourceShort, stableResolver } from '../engine/source-short';
 import { TimelinePlayer } from '../engine/timeline-player';
@@ -8,6 +8,7 @@ import { loadBundledFonts } from '../fonts';
 import { useContent } from '../state/content';
 import { activeShort, mediaAsset, notify, setMode, useEditor, type EditorMode } from '../state/editor';
 import { doneEditingSource, useLayoutEdit } from '../state/layout-edit';
+import { phoneBridge, setPhonePreview, usePhonePreview } from '../state/phone-preview';
 import { isMaskEditing, selectedVideo, stopMaskEditing, useMaskUi } from '../state/masks';
 import {
   attachPlayer,
@@ -26,6 +27,7 @@ import { LayoutWindows, SourceRects, useLayoutItem } from './LayoutOverlay';
 import { MaskOverlay } from './MaskOverlay';
 import { setShortFormat, showCanvasOptions } from '../state/templates';
 import { openContextMenu, type ContextMenuItem } from './ContextMenu';
+import { PhonePreview } from './PhonePreview';
 import { PlaybackBar } from './PlaybackBar';
 import { hasSafeZoneLook, SafeZones } from './SafeZones';
 import { TransformOverlay } from './TransformOverlay';
@@ -47,6 +49,7 @@ export function PreviewPanel() {
   const safeZones = usePlayback((s) => s.safeZones);
   const safeZoneId = usePlayback((s) => s.safeZoneId);
   const allZones = useContent((s) => s.library.safeZones);
+  const phoneOpen = usePhonePreview((s) => s.open);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -101,12 +104,16 @@ export function PreviewPanel() {
     player.onError = (m) => notify(m, 'error');
     playerRef.current = player;
     attachPlayer(player);
+    // The phone panel gets every frame this preview draws.
+    player.onPresent = (c) => phoneBridge.sink?.(c);
+    phoneBridge.redraw = () => player.requestPresent();
     // Text drawn before the bundled fonts arrive used a fallback face: redraw it once they have.
     void loadBundledFonts().then(() => {
       if (playerRef.current === player) player.invalidate();
     });
     return () => {
       attachPlayer(null);
+      phoneBridge.redraw = null;
       player.dispose();
       playerRef.current = null;
       lastKey.current = null;
@@ -186,6 +193,9 @@ export function PreviewPanel() {
               ))}
             </select>
           )}
+          <IconButton label="Preview on a phone" size="sm" active={phoneOpen} onClick={() => setPhonePreview({ open: !phoneOpen })}>
+            <Smartphone size={15} />
+          </IconButton>
           {portrait && (
             <IconButton label="Safe zones (app buttons and captions)" size="sm" active={safeZones} onClick={() => setSafeZones(!safeZones)}>
               <Grid2x2 size={15} />
@@ -194,43 +204,46 @@ export function PreviewPanel() {
         </div>
       }
     >
-      <div
-        ref={stageRef}
-        className="relative m-3 flex min-h-0 flex-1 items-center justify-center"
-        data-preview-stage
-        // The empty space round the picture (as in Photoshop's pasteboard): clicking it opens the canvas settings.
-        onPointerDown={(e) => {
-          if (e.button === 0 && e.target === e.currentTarget && mode === 'timeline' && short) showCanvasOptions();
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          openContextMenu(e.clientX, e.clientY, previewMenu(shapeZones, zone?.id ?? null, safeZones, quality, !!short));
-        }}
-      >
-        <div className="relative bg-canvas shadow-panel" style={{ width: display.width, height: display.height }}>
-          <canvas ref={canvasRef} data-preview className="block size-full" />
-          {!short && (
-            <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/60">
-              {mode === 'source' ? 'Select a clip in Media to watch it here.' : 'No short yet.'}
-            </div>
-          )}
-          {short && mode === 'timeline' && shortDuration(short) === 0 && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/60">
-              Empty short. Open a clip in Source, mark In and Out, then add it here.
-            </div>
-          )}
-          {short && mode === 'timeline' && safeZones && zone && portrait && !editingItem && (
-            <SafeZones zone={zone} width={display.width} height={display.height} />
-          )}
-          {short && mode === 'timeline' && !editingItem && !maskOverlay && (
-            <TransformOverlay short={short} width={display.width} height={display.height} />
-          )}
-          {short && maskOverlay && <MaskOverlay item={maskOverlay} width={display.width} height={display.height} />}
-          {short && editingItem && <SourceRects short={short} item={editingItem} width={display.width} height={display.height} />}
-          {short && layoutItem && !editingItem && !maskOverlay && (
-            <LayoutWindows short={short} item={layoutItem} width={display.width} height={display.height} />
-          )}
+      <div className="flex min-h-0 flex-1">
+        <div
+          ref={stageRef}
+          className="relative m-3 flex min-h-0 flex-1 items-center justify-center"
+          data-preview-stage
+          // The empty space round the picture (as in Photoshop's pasteboard): clicking it opens the canvas settings.
+          onPointerDown={(e) => {
+            if (e.button === 0 && e.target === e.currentTarget && mode === 'timeline' && short) showCanvasOptions();
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            openContextMenu(e.clientX, e.clientY, previewMenu(shapeZones, zone?.id ?? null, safeZones, quality, !!short));
+          }}
+        >
+          <div className="relative bg-canvas shadow-panel" style={{ width: display.width, height: display.height }}>
+            <canvas ref={canvasRef} data-preview className="block size-full" />
+            {!short && (
+              <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/60">
+                {mode === 'source' ? 'Select a clip in Media to watch it here.' : 'No short yet.'}
+              </div>
+            )}
+            {short && mode === 'timeline' && shortDuration(short) === 0 && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/60">
+                Empty short. Open a clip in Source, mark In and Out, then add it here.
+              </div>
+            )}
+            {short && mode === 'timeline' && safeZones && zone && portrait && !editingItem && (
+              <SafeZones zone={zone} width={display.width} height={display.height} />
+            )}
+            {short && mode === 'timeline' && !editingItem && !maskOverlay && (
+              <TransformOverlay short={short} width={display.width} height={display.height} />
+            )}
+            {short && maskOverlay && <MaskOverlay item={maskOverlay} width={display.width} height={display.height} />}
+            {short && editingItem && <SourceRects short={short} item={editingItem} width={display.width} height={display.height} />}
+            {short && layoutItem && !editingItem && !maskOverlay && (
+              <LayoutWindows short={short} item={layoutItem} width={display.width} height={display.height} />
+            )}
+          </div>
         </div>
+        {phoneOpen && <PhonePreview short={short} />}
       </div>
       {mode === 'source' && short && <SourceScrubber short={short} />}
       <PlaybackBar short={short} />

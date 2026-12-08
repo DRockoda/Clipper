@@ -294,9 +294,32 @@ function CardTile({ template, name }: { template: Template; name: string }) {
 }
 
 /** Cards and stories (tweets, chats, quizzes, rankings, quotes, lyrics...): they go on the timeline as text. */
+/** Card templates that are mostly lettering: they are in the Text tab, not in Graphics. */
+const TEXT_CARDS = ['pov-hook', 'meme-caption', 'hook-bar', 'text-story', 'lyrics-karaoke'];
+
+/** Layout-style templates that are only words on a plain picture: not shown as graphics. */
+const NOT_GRAPHICS = ['before-after', 'podcast-stack', 'talking-head', 'blur-fill'];
+
+/** Cards made of words (a quote card, a meme caption, a POV hook, lyrics…), as tiles for the Text tab. */
+function TextCards() {
+  const templates = useAllTemplates();
+  const cards = TEXT_CARDS.flatMap((id) => templates.filter((t) => t.id === id && hasOverlay(t)));
+  return (
+    <Group title="Quotes, stories and captions">
+      <div className="grid grid-cols-2 gap-1.5">
+        {cards.map((t) => (
+          <CardTile key={t.id} template={t} name={t.name} />
+        ))}
+      </div>
+    </Group>
+  );
+}
+
 function CardTemplates() {
   const templates = useAllTemplates();
-  const stories = templates.filter((t) => t.category === 'text' && !(t.id in POST_CARDS) && hasOverlay(t));
+  const stories = templates.filter(
+    (t) => t.category === 'text' && !(t.id in POST_CARDS) && !TEXT_CARDS.includes(t.id) && !NOT_GRAPHICS.includes(t.id) && hasOverlay(t),
+  );
   const posts = Object.keys(POST_CARDS).flatMap((id) => templates.filter((t) => t.id === id && hasOverlay(t)));
   return (
     <>
@@ -496,6 +519,7 @@ function PresetStyles({ presets }: { presets: readonly TextPreset[] }) {
           </div>
         </Group>
       ))}
+      <TextCards />
     </>
   );
 }
