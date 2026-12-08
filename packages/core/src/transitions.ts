@@ -13,8 +13,13 @@ export interface Cut {
   trackIndex: number;
   from: Item;
   to: Item;
-  /** Where the first item ends and the second starts. */
+  /** Where the first item ends and the second starts (for a free edge: the start or end of the clip). */
   time: Micros;
+  /**
+   * Set for the free start ('in') or end ('out') of a clip, where no other clip touches it: a transition there fades the clip
+   * in from nothing or out to nothing, and `from` and `to` are both that clip.
+   */
+  edge?: 'in' | 'out';
 }
 
 /** Abutting pairs on a track, in time order. */
@@ -29,16 +34,40 @@ export function cutsOnTrack(track: Track, trackIndex: number): Cut[] {
   return out;
 }
 
-/** The cut closest to `time` on a track, if any is within `maxDistance`. */
+/** The free starts and ends of clips on a track (where no other clip touches them), in time order. */
+export function edgesOnTrack(track: Track, trackIndex: number): Cut[] {
+  const out: Cut[] = [];
+  for (const item of [...track.items].sort((a, b) => a.start - b.start)) {
+    if (!track.items.some((i) => i !== item && itemEnd(i) === item.start))
+      out.push({ trackIndex, from: item, to: item, time: item.start, edge: 'in' });
+    if (!track.items.some((i) => i !== item && i.start === itemEnd(item)))
+      out.push({ trackIndex, from: item, to: item, time: itemEnd(item), edge: 'out' });
+  }
+  return out;
+}
+
+/**
+ * The cut closest to `time` on a track, if any is within `maxDistance`: a cut between two clips, or the free start or end of a clip
+ * (a cut wins a tie).
+ */
 export function nearestCut(short: Short, trackIndex: number, time: Micros, maxDistance = Infinity): Cut | null {
   const track = short.tracks[trackIndex];
   if (!track) return null;
   let best: Cut | null = null;
-  for (const cut of cutsOnTrack(track, trackIndex)) {
+  for (const cut of [...cutsOnTrack(track, trackIndex), ...edgesOnTrack(track, trackIndex)]) {
     const d = Math.abs(cut.time - time);
     if (d <= maxDistance && (!best || d < Math.abs(best.time - time))) best = cut;
   }
   return best;
+}
+
+/** The time a transition is anchored to: its cut, or the start or end of the clip it fades. */
+export function transitionAnchor(track: Track, t: Pick<Transition, 'toId' | 'fromId' | 'edge'>): Micros | null {
+  if (t.edge === 'out') {
+    const from = track.items.find((i) => i.id === t.fromId);
+    return from ? itemEnd(from) : null;
+  }
+  return track.items.find((i) => i.id === t.toId)?.start ?? null;
 }
 
 /** Timeline range a transition covers. */
@@ -69,22 +98,31 @@ export function normalizeTransitions(short: Short): Short {
     const transitions: Transition[] = [];
     for (const t of track.transitions) {
       const to = byId.get(t.toId);
-      const from = to ? track.items.find((i) => i !== to && itemEnd(i) === to.start) : undefined;
-      if (!to || !from || seen.has(to.id)) {
+      let from: Item | undefined;
+      let alignment = t.alignment;
+      if (t.edge && to) {
+        // On the free start or end of a clip; it goes when another clip is put against that edge.
+        from = t.fromId === t.toId ? to : undefined;
+        const touched = track.items.some((i) => i !== to && (t.edge === 'in' ? itemEnd(i) === to.start : i.start === itemEnd(to)));
+        if (touched) from = undefined;
+        alignment = t.edge === 'in' ? 'start' : 'end';
+      } else from = to ? track.items.find((i) => i !== to && itemEnd(i) === to.start) : undefined;
+      const key = `${t.edge ?? 'cut'}:${t.toId}`;
+      if (!to || !from || seen.has(key)) {
         changed = true;
         continue;
       }
-      seen.add(to.id);
-      const max = maxTransitionDuration(from, to, t.alignment);
+      seen.add(key);
+      const max = maxTransitionDuration(from, to, alignment);
       if (max <= 0) {
         changed = true;
         continue;
       }
       // Whole microseconds, like every time in a project (a drag snapped to a 30 fps frame isn't).
       const duration = Math.round(Math.min(t.duration, max));
-      if (from.id !== t.fromId || duration !== t.duration) {
+      if (from.id !== t.fromId || duration !== t.duration || alignment !== t.alignment) {
         changed = true;
-        transitions.push({ ...t, fromId: from.id, duration });
+        transitions.push({ ...t, fromId: from.id, duration, alignment });
       } else transitions.push(t);
     }
     return changed ? { ...track, transitions } : track;
@@ -107,8 +145,8 @@ export function findTransition(short: Short, id: string): TransitionRef | undefi
 }
 
 /** The transition on the cut into `toId` (or out of `fromId`). */
-export function transitionAtCut(track: Track, cut: Pick<Cut, 'to'>): Transition | undefined {
-  return track.transitions.find((t) => t.toId === cut.to.id);
+export function transitionAtCut(track: Track, cut: Pick<Cut, 'to' | 'edge'>): Transition | undefined {
+  return track.transitions.find((t) => t.toId === cut.to.id && t.edge === cut.edge);
 }
 
 /** Adds (or replaces) the transition on a cut. Returns its id, or null if the cut is too short for one. */
@@ -121,7 +159,8 @@ export function addTransition(
 ): { short: Short; id: string | null } {
   const track = short.tracks[cut.trackIndex];
   if (!track) return { short, id: null };
-  const alignment = options.alignment ?? 'center';
+  // A free edge has one fixed place: it starts at the clip's start, or ends at its end.
+  const alignment = cut.edge === 'in' ? 'start' : cut.edge === 'out' ? 'end' : (options.alignment ?? 'center');
   const max = maxTransitionDuration(cut.from, cut.to, alignment);
   if (max <= 0) return { short, id: null };
   const id = createId('tr');
@@ -132,10 +171,14 @@ export function addTransition(
     toId: cut.to.id,
     duration: Math.round(Math.min(duration, max)),
     alignment,
+    ...(cut.edge ? { edge: cut.edge } : {}),
     params: options.params ?? {},
   };
   const tracks = [...short.tracks];
-  tracks[cut.trackIndex] = { ...track, transitions: [...track.transitions.filter((t) => t.toId !== cut.to.id), transition] };
+  tracks[cut.trackIndex] = {
+    ...track,
+    transitions: [...track.transitions.filter((t) => !(t.toId === cut.to.id && t.edge === cut.edge)), transition],
+  };
   return { short: withTracks(short, tracks), id };
 }
 
@@ -160,9 +203,9 @@ export function transitionSpans(short: Short): Array<TransitionRef & { cut: Micr
   const out: Array<TransitionRef & { cut: Micros; start: Micros; end: Micros }> = [];
   short.tracks.forEach((track, trackIndex) => {
     for (const transition of track.transitions) {
-      const to = track.items.find((i) => i.id === transition.toId);
-      if (!to) continue;
-      out.push({ transition, track, trackIndex, cut: to.start, ...transitionWindow(transition, to.start) });
+      const at = transitionAnchor(track, transition);
+      if (at === null) continue;
+      out.push({ transition, track, trackIndex, cut: at, ...transitionWindow(transition, at) });
     }
   });
   return out;

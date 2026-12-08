@@ -238,6 +238,8 @@ Open the **Transitions** tab, or put the playhead on a cut and press:
 
 Available: Cross dissolve, Dip to colour, Slide / push, Slide and fade, Wipe, Diagonal wipe, Clock wipe, Iris, Barn door, Blinds, Checkerboard, Pixelate, Zoom, Cross zoom, Whip pan, Spin, Swirl, Ripple, Light fade, Blur dissolve, Glitch, Flash. The **search box** at the top of the tab narrows the list. Drop one on a cut, or click the transition on the timeline to change its length and settings in the Inspector.
 
+**At the start or end of a clip.** A transition does not need a second clip. Drop one on the **start** or the **end** of a clip (or put the playhead near it and press `Ctrl+D`) and the picture comes in from nothing, or goes out to nothing: a dissolve is a fade in or fade out, a wipe or slide reveals or hides the clip, and on a clip above another track whatever lies under it shows through. The same goes for sound: a cross-fade at the start of an audio clip is a fade in, at the end a fade out. Such a transition sits inside the clip (at its start it begins with the clip, at its end it finishes with it), and you change its length by dragging its inner edge or in the Inspector; the clip's own edge can still be trimmed. It goes away if another clip is put against that edge, because it is then a cut.
+
 ---
 
 ## 10. Audio
@@ -496,6 +498,7 @@ Press `?` or `F1` in the app for the live list. Single-key commands can be chang
 
 - **A sensible first short:** import a long video, mark a 30 to 60 second part in Source, Create short, add a hook title from the Text tab, a **Zoom punch-in** on the second half, a `Ctrl+D` dissolve at any cut, music underneath, and export with the TikTok preset.
 - **Preview stutters:** lower the playback quality above the preview (1/2 or 1/4). Export is unaffected.
+- **Is my PC fast enough?** Open **Help > Performance lab**. It is a window over the editor that measures playback smoothness with up to three layers, how fast it can jump around a long file, and how fast it exports, and shows your graphics card and whether hardware acceleration is on. **Copy JSON** puts the numbers on the clipboard to send with a bug report.
 - **A clip shows a red striped pattern:** its source file is missing or moved. Use **Relink: find the file** on the item in the Media tab to point the app at it again.
 - **Seeking is slow on a clip:** the app converts difficult files in the background. Wait for its badge to finish.
 - **A mask hides the whole clip:** the masks are set to **Cut out the clip**. If you only wanted to limit an effect, turn it off.

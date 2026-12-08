@@ -456,6 +456,11 @@ function checkFrames() {
     m.drawAway?.before === true && m.drawAway.done === false && m.drawAway.after === false,
     `frames: the draw-speakers screen has no Done button and clicking away finishes it (${JSON.stringify(m.drawAway)})`,
   );
+  const et = m.edgeTransitions;
+  check(
+    et && et.edge === 'in' && et.alignment === 'start' && et.spanShown === true && et.edgeCount.join(',') === 'in,out',
+    `frames: a transition can be put on the free start and end of a clip, and shows on the timeline (${JSON.stringify(et)})`,
+  );
   const sc = m.sourceCircle;
   check(
     sc && sc.shape === 'circle' && Math.abs(sc.srcAspect - 1) < 0.01,
@@ -1265,6 +1270,14 @@ if (!goldenOnly && !linkOnly) checkMasks();
 if (!goldenOnly && !linkOnly) checkMusic();
 
 if (!goldenOnly) {
+  if (report.viewTabs !== undefined)
+    check(
+      report.viewTabs === 0 &&
+        Array.isArray(report.lab) &&
+        report.lab.includes('Close') &&
+        report.lab.some((b) => b.startsWith('Import media') || b.startsWith('Playback') || b.includes('Run')),
+      `app: there are no Editor/Lab tabs; the performance lab opens from Help in a window over the editor (${report.viewTabs} tabs, buttons: ${(report.lab ?? []).join(', ')})`,
+    );
   const s = report.settings;
   if (s) {
     check(

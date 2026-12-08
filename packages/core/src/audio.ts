@@ -43,6 +43,17 @@ export function audioPlan(short: Short, from: Micros, to: Micros): AudioPlanEntr
       entries.set(item.id, { item, trackIndex, start: item.start, end: itemEnd(item), sourceIn: item.sourceIn, xIn: null, xOut: null });
     }
     for (const t of track.transitions) {
+      if (t.edge) {
+        // Sound fading in from silence at the clip's start, or out to silence at its end.
+        const e = entries.get(t.toId);
+        if (!e) continue;
+        const at = t.edge === 'in' ? e.item.start : itemEnd(e.item);
+        const w = transitionWindow(t, at);
+        const fade = { start: w.start, end: w.end, equalPower: transitionValues(t).curve !== 'linear' };
+        if (t.edge === 'in') e.xIn = fade;
+        else e.xOut = fade;
+        continue;
+      }
       const a = entries.get(t.fromId);
       const b = entries.get(t.toId);
       if (!a || !b || itemEnd(a.item) !== b.item.start) continue;

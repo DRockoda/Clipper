@@ -69,6 +69,8 @@ export interface PreparedTrack {
   layer: PreparedLayer;
   next?: PreparedLayer;
   transition?: { type: string; values: Values; progress: number };
+  /** The transition is on the free start ('in') or end ('out') of `layer`: the other side is nothing, so what lies under shows. */
+  edge?: 'in' | 'out';
 }
 
 /** Linear gradient across the canvas. u_dir is the direction in image space (y down); 90° runs top to bottom. */
@@ -118,6 +120,8 @@ export class FrameComposer {
     c.begin(background);
     for (const t of tracks) {
       if (t.next && t.transition) this.drawTransition(t.layer, t.next, t.transition);
+      else if (t.edge && t.transition)
+        this.drawTransition(t.edge === 'out' ? t.layer : null, t.edge === 'in' ? t.layer : null, t.transition);
       else this.drawLayer(t.layer, null);
     }
     c.setTarget(null);
@@ -314,7 +318,8 @@ export class FrameComposer {
     return buf;
   }
 
-  private drawTransition(a: PreparedLayer, b: PreparedLayer, t: NonNullable<PreparedTrack['transition']>): void {
+  /** A side that is null is nothing: see-through, so the transition fades the other side in or out over what is below. */
+  private drawTransition(a: PreparedLayer | null, b: PreparedLayer | null, t: NonNullable<PreparedTrack['transition']>): void {
     const c = this.c;
     const W = c.canvas.width;
     const H = c.canvas.height;
@@ -322,10 +327,10 @@ export class FrameComposer {
     const tb = c.acquire(W, H);
     c.setTarget(ta);
     c.clear();
-    this.drawLayer(a, ta);
+    if (a) this.drawLayer(a, ta);
     c.setTarget(tb);
     c.clear();
-    this.drawLayer(b, tb);
+    if (b) this.drawLayer(b, tb);
     const impl = gpuTransition(t.type) ?? gpuTransition('cross-dissolve')!;
     impl.apply(c, ta, tb, Math.min(1, Math.max(0, t.progress)), t.values, W / 1080, null);
     c.release(ta);

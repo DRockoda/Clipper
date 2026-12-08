@@ -7,7 +7,7 @@ import { ProfileDialog } from './editor/ProfileDialog';
 import { SettingsDialog, ShortcutSheet } from './editor/SettingsDialog';
 import { useApp } from './store';
 import { EditorView } from './views/EditorView';
-import { LabView } from './views/LabView';
+import { LabDialog } from './views/LabView';
 
 /** Ctrl+, opens Settings; ? or F1 the shortcut sheet. Works in every view, project open or not. */
 function onAppKey(e: KeyboardEvent): void {
@@ -24,7 +24,6 @@ function onAppKey(e: KeyboardEvent): void {
 }
 
 export function App() {
-  const view = useApp((s) => s.view);
   const dialog = useApp((s) => s.dialog);
   const openDialog = useApp((s) => s.openDialog);
   // undefined = still asking main; null = normal launch.
@@ -46,10 +45,13 @@ export function App() {
   return (
     <div className="flex h-full flex-col">
       <TopBar />
-      <main className="min-h-0 flex-1">{view === 'editor' ? <EditorView /> : <LabView />}</main>
+      <main className="min-h-0 flex-1">
+        <EditorView />
+      </main>
       <ProfileDialog />
       {dialog === 'settings' && <SettingsDialog onClose={() => openDialog(null)} />}
       {dialog === 'shortcuts' && <ShortcutSheet onClose={() => openDialog(null)} />}
+      {dialog === 'lab' && <LabDialog onClose={() => openDialog(null)} />}
     </div>
   );
 }

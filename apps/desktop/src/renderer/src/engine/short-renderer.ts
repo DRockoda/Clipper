@@ -82,7 +82,13 @@ export class ShortRenderer {
     for (const v of visuals) {
       const layer = this.prepare(v.layer, frames, n);
       const next = v.next ? this.prepare(v.next, frames, n) : null;
-      if (v.transition && next && layer) {
+      if (v.transition && v.edge && layer) {
+        tracks.push({
+          layer,
+          edge: v.edge,
+          transition: { type: v.transition.type, values: transitionValues(v.transition), progress: v.progress ?? 0 },
+        });
+      } else if (v.transition && next && layer) {
         tracks.push({
           layer,
           next,

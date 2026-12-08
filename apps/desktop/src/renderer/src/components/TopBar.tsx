@@ -1,4 +1,4 @@
-import { Badge, Button, cn, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from '@clipper/ui';
+import { Badge, Button, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from '@clipper/ui';
 import { ChevronDown, Download, FlaskConical, Keyboard, Monitor, Moon, RefreshCw, Scissors, Settings, Share, Sun } from 'lucide-react';
 import type { ThemeSource } from '../../../shared/ipc';
 import { queueSummary } from '../editor/ExportQueue';
@@ -17,24 +17,17 @@ import {
 } from '../state/editor';
 import { useExports } from '../state/exports';
 import { applyProfile, openProfileManager, setActiveProfile, useActiveProfile, useProfiles } from '../state/profiles';
-import { useApp, type View } from '../store';
+import { useApp } from '../store';
 
 /** Width reserved on the right for the native minimise/maximise/close buttons. */
 const WINDOW_CONTROLS_WIDTH = 138;
 
-const VIEWS: Array<{ id: View; label: string }> = [
-  { id: 'editor', label: 'Editor' },
-  { id: 'lab', label: 'Lab' },
-];
-
 const NEXT_THEME: Record<ThemeSource, ThemeSource> = { dark: 'light', light: 'system', system: 'dark' };
 const THEME_LABEL: Record<ThemeSource, string> = { dark: 'Dark theme', light: 'Light theme', system: 'Match Windows theme' };
 
-const openDialog = (d: 'settings' | 'shortcuts'): void => useApp.getState().openDialog(d);
+const openDialog = (d: 'settings' | 'shortcuts' | 'lab'): void => useApp.getState().openDialog(d);
 
 export function TopBar() {
-  const view = useApp((s) => s.view);
-  const setView = useApp((s) => s.setView);
   const theme = useApp((s) => s.theme);
   const setTheme = useApp((s) => s.setTheme);
 
@@ -48,36 +41,18 @@ export function TopBar() {
       </div>
 
       <div className="no-drag ml-2 flex min-w-0 items-center gap-0.5">
-        {view === 'editor' && <FileAndEditMenus />}
+        <FileAndEditMenus />
         <ViewMenu />
         <HelpMenu />
       </div>
 
-      <nav className="no-drag ml-1 flex items-center rounded-md bg-surface-2 p-0.5" aria-label="Views">
-        {VIEWS.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            onClick={() => setView(v.id)}
-            aria-current={view === v.id ? 'page' : undefined}
-            className={cn(
-              'flex h-6 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors',
-              view === v.id ? 'bg-surface-3 text-text shadow-sm' : 'text-muted hover:text-text',
-            )}
-          >
-            {v.id === 'lab' && <FlaskConical size={13} />}
-            {v.label}
-          </button>
-        ))}
-      </nav>
-
-      {view === 'editor' && <ProjectTitle />}
+      <ProjectTitle />
 
       <div className="flex-1" />
 
       <div className="no-drag flex items-center gap-1">
-        {view === 'editor' && <ProfileSwitcher />}
-        {view === 'editor' && <ExportButton />}
+        <ProfileSwitcher />
+        <ExportButton />
         <UpdateChip />
         <IconButton label={`${THEME_LABEL[theme]} (click to change)`} onClick={() => setTheme(NEXT_THEME[theme])}>
           {theme === 'dark' ? <Moon size={16} /> : theme === 'light' ? <Sun size={16} /> : <Monitor size={16} />}
@@ -218,6 +193,11 @@ function HelpMenu() {
         </MenuItem>
         <MenuItem onSelect={() => void window.clipper.updater.check()}>Check for updates</MenuItem>
         <MenuItem onSelect={() => void window.clipper.app.openLogs()}>Open logs folder</MenuItem>
+        <MenuSeparator />
+        <MenuItem onSelect={() => openDialog('lab')}>
+          <FlaskConical size={13} className="mr-1.5 inline" />
+          Performance lab…
+        </MenuItem>
       </MenuContent>
     </Menu>
   );

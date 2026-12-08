@@ -7,19 +7,16 @@ import { initProfiles } from './state/profiles';
 import { initServices } from './state/services';
 import { initTemplates } from './state/templates';
 
-export type View = 'editor' | 'lab';
-export type AppDialog = 'export' | 'link' | 'settings' | 'shortcuts' | null;
+export type AppDialog = 'export' | 'link' | 'settings' | 'shortcuts' | 'lab' | null;
 
 interface AppState {
   theme: ThemeSource;
   /** The theme actually shown (system resolved). */
   resolvedTheme: 'dark' | 'light';
-  view: View;
   updater: UpdaterStatus | null;
   dialog: AppDialog;
 
   setTheme(theme: ThemeSource): void;
-  setView(view: View): void;
   openDialog(dialog: AppDialog): void;
 }
 
@@ -46,16 +43,12 @@ function applyTheme(theme: ThemeSource): 'dark' | 'light' {
 export const useApp = create<AppState>((set) => ({
   theme: readTheme(),
   resolvedTheme: resolve(readTheme()),
-  view: 'editor',
   updater: null,
   dialog: null,
 
   setTheme(theme) {
     localStorage.setItem(THEME_KEY, theme);
     set({ theme, resolvedTheme: applyTheme(theme) });
-  },
-  setView(view) {
-    set({ view });
   },
   openDialog(dialog) {
     set({ dialog });

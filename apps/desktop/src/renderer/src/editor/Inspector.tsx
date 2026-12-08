@@ -574,11 +574,17 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
         onScrubStart={edit.start}
         onChange={(v, f) => update('Transition length', (x) => ({ ...x, duration: Math.max(1000, Math.round(v * 1e6)) }), f)}
       />
-      <Segmented<Transition['alignment']>
-        value={t.alignment}
-        onChange={(alignment) => update('Transition alignment', (x) => ({ ...x, alignment }))}
-        options={ALIGNMENTS}
-      />
+      {t.edge ? (
+        <p className="text-[11px] text-subtle">
+          {t.edge === 'in' ? 'At the start of the clip: it comes in from nothing.' : 'At the end of the clip: it goes out to nothing.'}
+        </p>
+      ) : (
+        <Segmented<Transition['alignment']>
+          value={t.alignment}
+          onChange={(alignment) => update('Transition alignment', (x) => ({ ...x, alignment }))}
+          options={ALIGNMENTS}
+        />
+      )}
       {def?.params.map((p) => (
         <ParamField
           key={p.key}

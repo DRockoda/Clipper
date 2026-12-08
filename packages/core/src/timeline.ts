@@ -564,7 +564,7 @@ export function itemsInBox(short: Short, from: Micros, to: Micros, trackIndexes:
 /** Transitions whose two clips are both still on the track. */
 function keepTransitions(track: Track, items: Item[]): Track['transitions'] {
   const ids = new Set(items.map((i) => i.id));
-  return track.transitions.filter((t) => ids.has(t.fromId) && ids.has(t.toId));
+  return track.transitions.filter((t) => ids.has(t.fromId) && ids.has(t.toId)); // an edge's two ids are the same clip
 }
 
 /**

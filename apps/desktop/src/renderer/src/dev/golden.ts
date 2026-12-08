@@ -74,6 +74,14 @@ function transitionCase(type: string, progress: number, params: Params = {}, suf
   return { name: `tr-${type}${suffix}-${Math.round(progress * 100)}`, time: Math.round(1.5 * S + progress * S), short };
 }
 
+/** A transition on the free start or end of a clip: it comes from, or goes to, nothing (here the clip under it, or the canvas). */
+function edgeTransitionCase(name: string, type: string, edgeTime: number, time: number, params: Params = {}, over = false): GoldenCase {
+  let short = over ? withItems([[clip('a', 0, 4 * S)], [clip('b', S, 3 * S)]]) : withItems([[clip('a', 0, 4 * S)]]);
+  const track = over ? 1 : 0;
+  short = addTransition(short, nearestCut(short, track, edgeTime, S / 4)!, type, S, { params }).short;
+  return { name, time, short };
+}
+
 function textCase(
   name: string,
   content: string,
@@ -313,6 +321,9 @@ export function goldenCases(): GoldenCase[] {
   cases.push(transitionCase('zoom', 0.7, { direction: 'out' }, '-out'));
   cases.push(transitionCase('spin', 0.65, { direction: 'ccw' }, '-ccw'));
   cases.push(transitionCase('whip-pan', 0.5, { direction: 'right' }, '-right'));
+  cases.push(edgeTransitionCase('tr-edge-in-dissolve', 'cross-dissolve', 0, Math.round(0.4 * S)));
+  cases.push(edgeTransitionCase('tr-edge-out-wipe', 'wipe', 4 * S, Math.round(3.5 * S), { direction: 'down', softness: 0.6 }));
+  cases.push(edgeTransitionCase('tr-edge-over-slide', 'slide', 4 * S, Math.round(3.6 * S), { direction: 'up', push: false }, true));
 
   // ---- text styles
   cases.push(

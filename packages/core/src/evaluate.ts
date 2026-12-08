@@ -4,7 +4,7 @@ import { num, str } from './registry/params';
 import type { Crop, Short, Transform, Transition, VisualItem } from './schema/project';
 import type { Micros } from './time';
 import { itemEnd, type MediaDurationLookup } from './timeline';
-import { transitionWindow } from './transitions';
+import { transitionAnchor, transitionWindow } from './transitions';
 
 /**
  * What the picture shows at a moment: per video track, the item on screen, or two items blended
@@ -28,6 +28,8 @@ export interface TrackVisual {
   next?: LayerState;
   transition?: Transition;
   progress?: number;
+  /** On the free start ('in') or end ('out') of a clip: `layer` is that clip, coming from or going to nothing (there is no `next`). */
+  edge?: 'in' | 'out';
 }
 
 export interface VisualsOptions {
@@ -57,6 +59,20 @@ export function visualsAt(short: Short, time: Micros, opts: VisualsOptions = {})
     for (const t of track.transitions) {
       const to = track.items.find((i) => i.id === t.toId);
       const from = track.items.find((i) => i.id === t.fromId);
+      if (t.edge) {
+        const at = transitionAnchor(track, t);
+        if (!to || to.type === 'audio' || at === null) continue;
+        const w = transitionWindow(t, at);
+        if (time < w.start || time >= w.end) continue;
+        out.push({
+          trackIndex,
+          layer: layerState(to, trackIndex, time, opts),
+          transition: t,
+          progress: (time - w.start) / (w.end - w.start),
+          edge: t.edge,
+        });
+        return;
+      }
       if (!to || !from || itemEnd(from) !== to.start || to.type === 'audio' || from.type === 'audio') continue;
       const w = transitionWindow(t, to.start);
       if (time < w.start || time >= w.end) continue;

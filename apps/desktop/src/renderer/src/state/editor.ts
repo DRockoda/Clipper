@@ -597,7 +597,7 @@ export function addTransitionAt(time: number, type: string): void {
     if (cut && (!best || Math.abs(cut.time - time) < Math.abs(best.time - time))) best = cut;
   }
   if (!best) {
-    notify('Move the playhead near a cut between two clips, or drag the transition onto a cut.');
+    notify('Move the playhead near a cut, or the start or end of a clip, or drag the transition onto one.');
     return;
   }
   const cut = best;

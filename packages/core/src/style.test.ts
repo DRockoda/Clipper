@@ -209,6 +209,66 @@ describe('transitions', () => {
     expect(g(2 * S)).toBeCloseTo(1, 5);
     expect(audioGainAt(a!, 1.8 * S)).toBe(1);
   });
+
+  it('can sit on the free start or end of a clip: it fades in from, or out to, nothing', () => {
+    let short = twoClips();
+    // Near the start of the short the nearest place is the free start of the first clip (the cut is further away).
+    const start = nearestCut(short, 0, 0.1 * S)!;
+    expect(start.edge).toBe('in');
+    expect(start.time).toBe(0);
+    short = addTransition(short, start, 'cross-dissolve', S).short;
+    const tIn = short.tracks[0]!.transitions[0]!;
+    expect(tIn).toMatchObject({ edge: 'in', alignment: 'start', duration: S, fromId: start.to.id, toId: start.to.id });
+    const first = visualsAt(short, 0.25 * S)[0]!;
+    expect(first).toMatchObject({ edge: 'in', progress: 0.25 });
+    expect(first.layer.item.id).toBe(start.to.id);
+    expect(first.next).toBeUndefined();
+    expect(visualsAt(short, 1.5 * S)[0]!.transition).toBeUndefined();
+
+    const end = nearestCut(short, 0, 3.9 * S)!;
+    expect(end.edge).toBe('out');
+    expect(end.time).toBe(4 * S);
+    short = addTransition(short, end, 'cross-dissolve', S).short;
+    const tOut = short.tracks[0]!.transitions.find((t) => t.edge === 'out')!;
+    expect(tOut).toMatchObject({ alignment: 'end', fromId: end.from.id, toId: end.from.id });
+    expect(visualsAt(short, 3.5 * S)[0]).toMatchObject({ edge: 'out', progress: 0.5 });
+    expect(visualsAt(short, 3.5 * S)[0]!.next).toBeUndefined();
+    // An edge and the cut in the middle do not mix up: the cut is still the cut.
+    expect(nearestCut(short, 0, 1.9 * S)!.edge).toBeUndefined();
+    expect(ShortSchema.safeParse(short).success).toBe(true);
+  });
+
+  it('an edge transition is clamped to half the clip and dropped when another clip is put against that edge', () => {
+    let short = twoClips();
+    short = addTransition(short, nearestCut(short, 0, 0)!, 'cross-dissolve', 10 * S).short;
+    expect(short.tracks[0]!.transitions[0]!.duration).toBe(S);
+    // The first clip moved away from time 0 and the other put at the start of the first: the edge is no longer free.
+    const moved = {
+      ...short,
+      tracks: short.tracks.map((t, i) =>
+        i === 0 ? { ...t, items: t.items.map((it, j) => (j === 1 ? { ...it, start: -2 * S } : it)) } : t,
+      ),
+    };
+    expect(normalizeTransitions(moved).tracks[0]!.transitions).toEqual([]);
+    // Taking the clip away takes the transition with it.
+    const gone = { ...short, tracks: short.tracks.map((t, i) => (i === 0 ? { ...t, items: t.items.slice(1) } : t)) };
+    expect(normalizeTransitions(gone).tracks[0]!.transitions).toEqual([]);
+  });
+
+  it('Ctrl+D near the start of a clip puts the default transition on it, and sound fades in from silence', () => {
+    const r = addDefaultTransitions(twoClips(), 0.1 * S, [0, 2], S);
+    expect(r.ids).toHaveLength(2);
+    const audio = r.short.tracks[2]!.transitions[0]!;
+    expect(audio).toMatchObject({ type: 'crossfade', edge: 'in' });
+    const plan = audioPlan(r.short, 0, 4 * S);
+    const a = plan.find((e) => e.start === 0)!;
+    expect(a.xIn!.start).toBe(0);
+    const len = a.xIn!.end;
+    expect(len).toBeGreaterThan(0);
+    expect(audioGainAt(a, 0)).toBe(0);
+    expect(audioGainAt(a, len / 2)).toBeCloseTo(Math.sin(Math.PI / 4), 5);
+    expect(audioGainAt(a, len + 1)).toBe(1);
+  });
 });
 
 describe('speed and freeze frames', () => {

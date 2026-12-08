@@ -149,7 +149,7 @@ export function Segmented<T extends string>({
   );
 }
 
-const MODAL_WIDTH = { md: 'max-w-md', lg: 'max-w-xl', xl: 'max-w-3xl' } as const;
+const MODAL_WIDTH = { md: 'max-w-md', lg: 'max-w-xl', xl: 'max-w-3xl', '2xl': 'max-w-6xl' } as const;
 
 export function Modal({
   title,

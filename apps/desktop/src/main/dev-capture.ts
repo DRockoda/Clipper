@@ -1737,6 +1737,24 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(rid)})`);
     await sleep(300);
 
+    // 5a4. A transition goes on the free start or end of a clip too (it fades in from, or out to, nothing).
+    await exec(`${T}.editor.select([], { linked: false })`);
+    await exec(`${T}.editor.addTransitionAt(0.1e6, 'cross-dissolve')`);
+    await sleep(400);
+    const edgeStart = await exec<{ edge: string | null; alignment: string; spanShown: boolean }>(
+      `(() => { const t = ${T}.editor.activeShort().tracks.flatMap((x) => x.transitions)[0]; return { edge: t?.edge ?? null, alignment: t?.alignment ?? '', spanShown: !!document.querySelector('[data-transition-id="' + t?.id + '"]') }; })()`,
+    );
+    await exec(
+      `(() => { const e = ${T}.editor; const s = e.activeShort(); const end = Math.max(...s.tracks[0].items.map((i) => i.start + i.duration)); e.addTransitionAt(end - 0.1e6, 'cross-dissolve'); })()`,
+    );
+    await sleep(300);
+    const edgeCount = await exec<string[]>(`${T}.editor.activeShort().tracks.flatMap((x) => x.transitions.map((t) => t.edge ?? 'cut'))`);
+    await exec(`${T}.editor.commitShort('Remove edges', (s) => ({ ...s, tracks: s.tracks.map((t) => ({ ...t, transitions: [] })) }))`);
+    await exec(`${T}.editor.select([${cid}], { linked: false })`);
+    await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(rid)})`);
+    await sleep(300);
+    out['edgeTransitions'] = { ...edgeStart, edgeCount };
+
     // 5b. Reset frame: made a circle and moved by hand, one click puts it back the way the layout has it.
     await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(rid)})`);
     await dragElement(`[data-window="${rid}"]`, -60, -70);
@@ -2682,13 +2700,19 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
 
     if (request.link) report['link'] = await linkImport(request.link);
 
-    await clickButton('Lab');
+    // The performance lab is under Help, in a window over the editor (there are no view tabs).
+    report['viewTabs'] = await exec<number>(`document.querySelectorAll('nav[aria-label="Views"]').length`);
+    await exec(`${T}.app.getState().openDialog('lab')`);
+    await waitFor('lab dialog', `document.querySelector('[role=dialog][aria-label="Performance lab"]')`, 5000);
     await sleep(800);
+    report['lab'] = await exec<string[]>(
+      `[...document.querySelectorAll('[role=dialog][aria-label="Performance lab"] button')].map((b) => (b.textContent ?? '').trim()).filter(Boolean)`,
+    );
     await shot('11-lab-dark');
     // Theme button cycles dark → light.
     await exec(`document.querySelector('[aria-label^="Dark theme"]')?.click()`);
     await waitFor('light theme', `document.documentElement.dataset.theme === 'light'`, 5000);
-    await clickButton('Editor');
+    await clickButton('Close', '[role=dialog][aria-label="Performance lab"]');
     await waitFor('editor view', `document.querySelector('[role=tablist][aria-label=Library]')`, 5000);
     await sleep(2000);
     await shot('12-editor-light');

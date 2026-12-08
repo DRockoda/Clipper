@@ -12,6 +12,7 @@ import * as playback from '../state/playback';
 import * as presetTheme from '../state/preset-theme';
 import * as profiles from '../state/profiles';
 import * as templates from '../state/templates';
+import { useApp } from '../store';
 import { renderGoldenFrames } from './golden';
 
 /**
@@ -37,6 +38,7 @@ export function exposeTestHooks(): void {
     presetTheme,
     profiles,
     templates,
+    app: useApp,
     state: () => editor.useEditor.getState(),
     /** Peak level (0..1) of the offline mix in 2 ms windows over its first `ms` milliseconds. */
     async mixStartPeaks(shortId: string, ms = 40): Promise<number[]> {

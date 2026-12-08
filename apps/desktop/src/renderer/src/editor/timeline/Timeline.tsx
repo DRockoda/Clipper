@@ -358,7 +358,24 @@ function TimelineBody({ short }: { short: Short }) {
     if (!span) return null;
     const left = (span.start / 1e6) * pxPerSec;
     const right = (span.end / 1e6) * pxPerSec;
-    const side = x - left <= TRANSITION_EDGE_PX ? 'start' : right - x <= TRANSITION_EDGE_PX ? 'end' : null;
+    const edge = span.transition.edge;
+    // On the free start or end of a clip only the inner side is pulled; the outer side stays the clip's own edge, for trimming.
+    if (edge === 'in' && x - left <= EDGE_PX) return null;
+    if (edge === 'out' && right - x <= EDGE_PX) return null;
+    const side =
+      edge === 'in'
+        ? right - x <= TRANSITION_EDGE_PX
+          ? 'end'
+          : null
+        : edge === 'out'
+          ? x - left <= TRANSITION_EDGE_PX
+            ? 'start'
+            : null
+          : x - left <= TRANSITION_EDGE_PX
+            ? 'start'
+            : right - x <= TRANSITION_EDGE_PX
+              ? 'end'
+              : null;
     return { id: span.transition.id, side };
   };
 
@@ -663,8 +680,8 @@ function TimelineBody({ short }: { short: Short }) {
       if (def.kind !== short.tracks[target.trackIndex]?.kind) {
         notify(
           def.kind === 'audio'
-            ? 'Drop audio transitions on a cut between sound clips.'
-            : 'Drop video transitions on a cut between picture clips.',
+            ? 'Drop audio transitions on a cut between sound clips, or on the start or end of a sound clip.'
+            : 'Drop video transitions on a cut between picture clips, or on the start or end of a picture clip.',
         );
         return;
       }

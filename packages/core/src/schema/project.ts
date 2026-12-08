@@ -179,6 +179,11 @@ export const TransitionSchema = z.object({
   toId: z.string().min(1),
   duration: z.number().int().positive(),
   alignment: z.enum(['center', 'start', 'end']).default('center'),
+  /**
+   * Set when the transition is on the free start ('in') or end ('out') of a clip rather than on a cut: the picture or sound
+   * comes from, or goes to, nothing (so whatever lies under it shows). `fromId` and `toId` are then both that clip.
+   */
+  edge: z.enum(['in', 'out']).optional(),
   params: ParamsSchema.default({}),
 });
 

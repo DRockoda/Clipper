@@ -3,13 +3,34 @@ import { Copy, FileText, FolderOpen, Gauge, Play, Plus, Timer, Upload } from 'lu
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AppInfo, MediaHandle } from '../../../shared/ipc';
 import { runExportBench, runPlaybackBench, runSeekBench, webglRendererName } from '../engine/benches';
+import { Modal } from '../editor/common';
 import { importFiles, newProject, useEditor } from '../state/editor';
+
+/** Help > Performance lab: a window over the editor, so the editor is all the app shows. */
+export function LabDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal
+      title="Performance lab"
+      size="2xl"
+      onClose={onClose}
+      footer={
+        <Button variant="primary" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      <div className="-mx-4 -my-3 h-[min(680px,76vh)] overflow-hidden text-text">
+        <LabView />
+      </div>
+    </Modal>
+  );
+}
 
 /**
  * The Lab: Stage 0 measurements you can run on any PC. Playback smoothness with several layers,
  * seek latency on a long file and export speed through the same compositor as the preview.
  */
-export function LabView() {
+function LabView() {
   const assets = useEditor((s) => s.doc?.project.media);
   const runtime = useEditor((s) => s.media);
   const videos = (assets ?? [])
