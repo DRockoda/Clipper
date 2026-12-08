@@ -222,8 +222,8 @@ describe('filling', () => {
     const ids = posts.map((tpl) => tpl.id);
     for (const app of ['instagram', 'linkedin', 'threads', 'x'])
       for (const theme of ['dark', 'light']) expect(ids, 'post-' + app + '-' + theme).toContain('post-' + app + '-' + theme);
-    // The nine frame looks (hook, podcast, news, quote, phone, glow, terminal, YouTube, comment) are one template each.
-    expect(posts.length).toBe(17);
+    // The nine frame looks (hook, podcast, news, quote, phone, glow, terminal, YouTube, comment) are a template each in dark and in light.
+    expect(posts.length).toBe(26);
     for (const tpl of posts) {
       for (const lines of [1, 3, 8]) {
         const short = instantiateTemplate(tpl, { ...slotDefaults(tpl), ...mediaValues(tpl, ['main']), lines }, { media: lookup });
@@ -253,14 +253,18 @@ describe('filling', () => {
 
   it('gives each look of the gallery a font, a text size, a video corner radius and, with an avatar, a profile picture', () => {
     const looks = pack.templates.filter((tpl) => tpl.category !== 'text');
-    expect(looks.length).toBe(13);
+    expect(looks.length).toBe(24);
     const withAvatar = [
       'post-x-light',
       'post-x-dark',
       'post-linkedin-light',
+      'post-linkedin-dark',
+      'post-threads-light',
       'post-threads-dark',
       'youtube-shorts-banner',
+      'youtube-shorts-banner-light',
       'comment-spotlight',
+      'comment-spotlight-light',
     ];
     for (const tpl of looks) {
       const ids = tpl.slots.map((sl) => sl.id);

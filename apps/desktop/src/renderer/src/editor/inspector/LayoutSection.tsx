@@ -19,13 +19,13 @@ import { activeShort, mediaAsset, splitAtTime, useEditor } from '../../state/edi
 import {
   doneEditingSource,
   editSourceRects,
-  endFrameEdit,
+  endContentEdit,
   redrawLayoutFrames,
   resetAllFrames,
   resetFrame,
   selectRegion,
   showLibraryHalf,
-  startFrameEdit,
+  startContentEdit,
   useLayoutEdit,
 } from '../../state/layout-edit';
 import { openSideTab } from '../SidePanel';
@@ -53,7 +53,7 @@ export function LayoutSection({ item }: { item: VideoItem }) {
   const edit = useItemEdit<VideoItem>(item.id);
   const { local, inside } = useLocalTime(item);
   const editing = useLayoutEdit((s) => s.sourceItemId === item.id);
-  const framing = useLayoutEdit((s) => s.frameEditItemId === item.id);
+  const framing = useLayoutEdit((s) => s.contentEditItemId === item.id);
   const activeRegion = useLayoutEdit((s) => s.regionId);
   if (!short) return null;
 
@@ -126,11 +126,11 @@ export function LayoutSection({ item }: { item: VideoItem }) {
             <Button
               size="sm"
               variant={framing ? 'primary' : 'secondary'}
-              data-edit-frames
-              onClick={() => (framing ? endFrameEdit() : startFrameEdit(item.id, region.id))}
-              title="Move, resize and shape the windows on the preview (the same as double-clicking a window)"
+              data-position-video
+              onClick={() => (framing ? endContentEdit() : startContentEdit(item.id, region.id))}
+              title="Move and zoom the video inside the window (the same as double-clicking it); OK or Enter sets it"
             >
-              {framing ? 'Done with frames' : 'Edit frames'}
+              {framing ? 'OK' : 'Position video'}
             </Button>
             <Button
               size="sm"
@@ -146,7 +146,7 @@ export function LayoutSection({ item }: { item: VideoItem }) {
           <p className="text-[11px] leading-snug text-subtle">
             {editing
               ? 'Drag each coloured rectangle over its speaker. Scrub the timeline to check other moments.'
-              : 'Drag a window on the preview to move the picture inside it, or double-click it to edit the frame. To change layout part way through, put the playhead there, press Split here, then pick a layout for the new part.'}
+              : 'Drag a window on the preview to move it and pull its edges to resize it; double-click it to move and zoom the video inside it. To change layout part way through, put the playhead there, press Split here, then pick a layout for the new part.'}
           </p>
 
           <div className="flex flex-wrap gap-1">
@@ -394,7 +394,7 @@ function ArrangeControls({
             </Button>
           )}
           <p className="text-[11px] leading-snug text-subtle">
-            Drag the window anywhere on the preview, its corners or edges to make it any shape, and the round dot to round its corners.
+            Drag the window anywhere on the preview and pull its corners or edges to make it any shape. To round the corners, use Draw speakers.
           </p>
           <div className="grid grid-cols-2 gap-1.5">
             <NumberField

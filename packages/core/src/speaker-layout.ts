@@ -149,6 +149,52 @@ export function arrangeSlots(mode: LayoutMode, params: LayoutParams, canvas: Siz
   }
 }
 
+/** The arrangement area when it is the whole canvas. */
+const FULL_AREA: UvRect = { x: 0, y: 0, width: 1, height: 1 };
+
+/** The box a layout is arranged in: the whole canvas, or the part of it the arrangement was fitted to. */
+export function layoutBox(layout: Pick<Layout, 'area'>): UvRect {
+  return layout.area ?? FULL_AREA;
+}
+
+/**
+ * The largest rectangle of the given proportions (width over height, in pixels) that fits inside `box` of the canvas. It is
+ * the box itself when the proportions match (within 1%); otherwise it is centred across, and either centred or at the bottom
+ * where there is room to spare up and down.
+ */
+export function containRect(aspect: number, box: UvRect, canvas: Size, align: 'center' | 'bottom' = 'bottom'): UvRect {
+  const bw = box.width * canvas.width;
+  const bh = box.height * canvas.height;
+  if (aspect <= 0 || bw <= 0 || bh <= 0) return box;
+  const boxAspect = bw / bh;
+  if (Math.abs(aspect / boxAspect - 1) < 0.01) return box;
+  if (aspect > boxAspect) {
+    const h = bw / aspect / canvas.height;
+    return { x: box.x, y: align === 'bottom' ? box.y + box.height - h : box.y + (box.height - h) / 2, width: box.width, height: h };
+  }
+  const w = (bh * aspect) / canvas.width;
+  return { x: box.x + (box.width - w) / 2, y: box.y, width: w, height: box.height };
+}
+
+const isFull = (r: UvRect): boolean => r.x === 0 && r.y === 0 && r.width === 1 && r.height === 1;
+
+/** Destination rectangles of a preset inside `area` of the canvas (or the whole canvas). */
+function arrangeIn(mode: LayoutMode, params: LayoutParams, canvas: Size, area?: UvRect): Slot[] {
+  if (!area || isFull(area)) return arrangeSlots(mode, params, canvas);
+  const size = { width: area.width * canvas.width, height: area.height * canvas.height };
+  return arrangeSlots(mode, params, size).map((slot) => ({
+    ...slot,
+    dst: {
+      x: area.x + slot.dst.x * area.width,
+      y: area.y + slot.dst.y * area.height,
+      width: slot.dst.width * area.width,
+      height: slot.dst.height * area.height,
+    },
+    // The radius is in pixels of a 1080-wide canvas: it shrinks with the area.
+    radius: slot.radius * area.width,
+  }));
+}
+
 /** Where speaker `index` of `count` usually sits in the source: an even slice across it. The main picture of a PiP is the whole frame. */
 function defaultSrc(mode: LayoutMode, index: number, count: number): UvRect {
   if (count <= 1 || (mode === 'pip' && index === 0)) return { x: 0, y: 0, width: 1, height: 1 };
@@ -165,7 +211,7 @@ function regionName(mode: LayoutMode, index: number, count: number): string {
 /** Re-derives the destination rectangles and look of a preset layout from its mode and parameters (custom is left alone). */
 export function rearrange(layout: Layout, canvas: Size, source: Size): Layout {
   if (layout.mode === 'custom') return layout;
-  const slots = arrangeSlots(layout.mode, layout.params, canvas);
+  const slots = arrangeIn(layout.mode, layout.params, canvas, layout.area);
   const regions = layout.regions.slice(0, slots.length).map((region, i): Region => {
     const slot = slots[i]!;
     return {
@@ -199,9 +245,9 @@ export function buildLayout(mode: LayoutMode, canvas: Size, source: Size, previo
         shadow: false,
       },
     ];
-    return { mode, regions, background, params };
+    return { mode, regions, background, params, ...(previous?.area ? { area: previous.area } : {}) };
   }
-  const slots = arrangeSlots(mode, params, canvas);
+  const slots = arrangeIn(mode, params, canvas, previous?.area);
   const regions = slots.map((slot, i): Region => {
     const old = previous?.regions[i];
     return {
@@ -214,7 +260,7 @@ export function buildLayout(mode: LayoutMode, canvas: Size, source: Size, previo
       shadow: slot.shadow,
     };
   });
-  return { mode, regions, background, params };
+  return { mode, regions, background, params, ...(previous?.area ? { area: previous.area } : {}) };
 }
 
 /** The preset a layout is, or came from before it became custom. */
@@ -287,28 +333,33 @@ export function layoutDividers(layout: Layout, regions: ReadonlyArray<{ dst: UvR
   if (!d || d.width <= 0 || layout.mode === 'custom' || layout.mode === 'single' || layout.mode === 'pip') return [];
   const W = canvas.width;
   const H = canvas.height;
-  const t = d.width * (W / 1080);
+  const box = layoutBox(layout);
+  const ax = box.x * W;
+  const ay = box.y * H;
+  const aw = box.width * W;
+  const ah = box.height * H;
+  const t = d.width * (aw / 1080);
   const a = regions[0]?.dst;
   const b = regions[1]?.dst;
   if (!a || !b) return [];
   const line = (cx: number, cy: number, w: number, h: number) => ({ x: cx - w / 2, y: cy - h / 2, width: w, height: h, color: d.color });
   switch (layout.mode) {
     case 'stack':
-      return [line(W / 2, ((a.y + a.height + b.y) / 2) * H, W, t)];
+      return [line(ax + aw / 2, ((a.y + a.height + b.y) / 2) * H, aw, t)];
     case 'stack3': {
       const c = regions[2]?.dst ?? b;
-      return [line(W / 2, ((a.y + a.height + b.y) / 2) * H, W, t), line(W / 2, ((b.y + b.height + c.y) / 2) * H, W, t)];
+      return [line(ax + aw / 2, ((a.y + a.height + b.y) / 2) * H, aw, t), line(ax + aw / 2, ((b.y + b.height + c.y) / 2) * H, aw, t)];
     }
     case 'side':
-      return [line(((a.x + a.width + b.x) / 2) * W, H / 2, t, H)];
+      return [line(((a.x + a.width + b.x) / 2) * W, ay + ah / 2, t, ah)];
     case 'grid3': {
       const c = regions[2]?.dst ?? b;
       const y = ((a.y + a.height + b.y) / 2) * H;
-      return [line(W / 2, y, W, t), line(((b.x + b.width + c.x) / 2) * W, (y + H) / 2, t, H - y)];
+      return [line(ax + aw / 2, y, aw, t), line(((b.x + b.width + c.x) / 2) * W, (y + ay + ah) / 2, t, ay + ah - y)];
     }
     case 'grid4': {
       const c = regions[2]?.dst ?? b;
-      return [line(W / 2, ((a.y + a.height + c.y) / 2) * H, W, t), line(((a.x + a.width + b.x) / 2) * W, H / 2, t, H)];
+      return [line(ax + aw / 2, ((a.y + a.height + c.y) / 2) * H, aw, t), line(((a.x + a.width + b.x) / 2) * W, ay + ah / 2, t, ah)];
     }
     default:
       return [];
@@ -354,7 +405,8 @@ function withoutRegionKeyframes<T extends VideoItem>(item: T, kind?: RegionRectK
 
 /** Gives a clip a layout in `mode`, keeping what was drawn before. A new layout is built on the whole source. */
 export function setLayoutMode(item: VideoItem, mode: LayoutMode, canvas: Size, source: Size): VideoItem {
-  const layout = buildLayout(mode, canvas, source, item.layout);
+  // A layout chosen from the library fills the canvas (a smaller arrangement area is left behind).
+  const layout = buildLayout(mode, canvas, source, item.layout ? { ...item.layout, area: undefined } : null);
   // Windows move to the preset's places: keyframes on where they sit no longer apply.
   return { ...withoutRegionKeyframes(item, 'dst'), layout };
 }
@@ -531,50 +583,23 @@ export function resetLayout(item: VideoItem, canvas: Size, source: Size): VideoI
   const layout = item.layout;
   const preset = layout ? baseOf(layout) : undefined;
   if (!layout || !preset || preset === 'custom') return item;
-  const fresh = buildLayout(preset, canvas, source, { ...layout, mode: preset, params: LayoutParamsSchema.parse({}), regions: [] });
+  const fresh = buildLayout(preset, canvas, source, {
+    ...layout,
+    area: undefined,
+    mode: preset,
+    params: LayoutParamsSchema.parse({}),
+    regions: [],
+  });
   return { ...withoutRegionKeyframes(item), layout: { ...fresh, base: undefined } };
 }
 
 /**
- * A custom layout for a canvas of another shape (the format changed): each window keeps its shape and its centre and is
- * scaled down to fit where it was, so a square stays a square and a circle a circle. A window that fills the canvas across
- * (a main picture) keeps filling it. Preset layouts are arranged again instead (rearrange).
+ * The largest part of the source of the proportions of a window (`dstPx` pixels) that is inside the frame, around the centre of
+ * `src`. Used when a window that shows the whole picture (the main one) is reshaped, so it keeps showing as much as fits.
  */
-export function reflowLayout(layout: Layout, from: Size, to: Size): Layout {
-  if (layout.mode !== 'custom' || from.width <= 0 || from.height <= 0 || !to.width || !to.height) return layout;
-  const fx = to.width / from.width;
-  const fy = to.height / from.height;
-  const s = Math.min(fx, fy);
-  const regions = layout.regions.map((r): Region => {
-    const full = r.dst.width >= 0.995 || r.dst.height >= 0.995;
-    if (full) return r;
-    const cx = r.dst.x + r.dst.width / 2;
-    const cy = r.dst.y + r.dst.height / 2;
-    // Pixel size after the change, in the new canvas's fractions.
-    const w = (r.dst.width * from.width * s) / to.width;
-    const h = (r.dst.height * from.height * s) / to.height;
-    return {
-      ...r,
-      dst: { x: clamp(cx - w / 2, 0, 1 - w), y: clamp(cy - h / 2, 0, 1 - h), width: w, height: h },
-      // The radius is in pixels of a 1080-wide canvas: it scales with the window, whatever the new width is.
-      radius: r.radius * s * (from.width / to.width),
-    };
-  });
-  return { ...layout, regions };
-}
-
-/**
- * The main picture of a picture-in-picture layout for a canvas of another shape: it shows as much of the video as fits, around
- * the point it was centred on. (Reshaping a window only ever shrinks the part shown, so going from portrait to square to
- * landscape would leave a small strip of the video in a window that should show all of it.)
- */
-export function growMainPicture(layout: Layout, canvas: Size, source: Size): Layout {
-  if ((layout.mode === 'custom' ? layout.base : layout.mode) !== 'pip') return layout;
-  const main = layout.regions[0];
-  if (!main || main.dst.width < 0.995 || main.dst.height < 0.995 || source.width <= 0 || source.height <= 0) return layout;
-  const px = dstPixels(main.dst, canvas);
-  if (px.width <= 0 || px.height <= 0) return layout;
-  const want = px.width / px.height;
+export function growSrcToDst(src: UvRect, dstPx: Size, source: Size): UvRect {
+  if (dstPx.width <= 0 || dstPx.height <= 0 || source.width <= 0 || source.height <= 0) return src;
+  const want = dstPx.width / dstPx.height;
   let wPx = source.width;
   let hPx = wPx / want;
   if (hPx > source.height) {
@@ -583,9 +608,54 @@ export function growMainPicture(layout: Layout, canvas: Size, source: Size): Lay
   }
   const w = wPx / source.width;
   const h = hPx / source.height;
-  const cx = clamp(main.src.x + main.src.width / 2, w / 2, 1 - w / 2);
-  const cy = clamp(main.src.y + main.src.height / 2, h / 2, 1 - h / 2);
-  return { ...layout, regions: [{ ...main, src: { x: cx - w / 2, y: cy - h / 2, width: w, height: h } }, ...layout.regions.slice(1)] };
+  const cx = clamp(src.x + src.width / 2, w / 2, 1 - w / 2);
+  const cy = clamp(src.y + src.height / 2, h / 2, 1 - h / 2);
+  return { x: cx - w / 2, y: cy - h / 2, width: w, height: h };
+}
+
+/**
+ * The id of the window that is the main picture of a layout (the big one of a picture in picture, or the only one), if it
+ * has one. It is shown whole when it is reshaped, and a smaller one is fitted into the canvas instead of cropped.
+ */
+export function mainRegionId(layout: Layout): string | null {
+  const first = layout.regions[0];
+  if (!first) return null;
+  return layout.regions.length === 1 || baseOf(layout) === 'pip' ? first.id : null;
+}
+
+/**
+ * The layout for a canvas of another shape (the format changed). The arrangement keeps its proportions, so no window is
+ * squashed and every speaker keeps its frame: it is fitted into the new canvas (bottom aligned, centred across) and the layout's
+ * background (blur or a colour) fills what is left. Switching back to the original shape gives the original arrangement.
+ */
+export function reflowLayout(layout: Layout, from: Size, to: Size, source: Size): Layout {
+  if (from.width <= 0 || from.height <= 0 || to.width <= 0 || to.height <= 0) return layout;
+  const old = layoutBox(layout);
+  const oldW = old.width * from.width;
+  const oldH = old.height * from.height;
+  const next = containRect(oldW / oldH, FULL_AREA, to, 'bottom');
+  const area = isFull(next) ? undefined : next;
+  if (layout.mode !== 'custom') return rearrange({ ...layout, area }, to, source);
+  // Hand-made windows keep their place inside the arrangement.
+  const scale = (next.width * to.width) / oldW;
+  const regions = layout.regions.map((r): Region => {
+    const dst: UvRect = {
+      x: next.x + ((r.dst.x - old.x) / old.width) * next.width,
+      y: next.y + ((r.dst.y - old.y) / old.height) * next.height,
+      width: (r.dst.width / old.width) * next.width,
+      height: (r.dst.height / old.height) * next.height,
+    };
+    return {
+      ...r,
+      dst,
+      // The radius is in pixels of a 1080-wide canvas: it scales with the window, whatever the new width is.
+      radius: r.radius * scale * (from.width / to.width),
+      src: fitSrcToDst(r.src, dstPixels(dst, to), source),
+    };
+  });
+  const { area: _drop, ...rest } = layout;
+  void _drop;
+  return { ...rest, ...(area ? { area } : {}), regions };
 }
 
 /**

@@ -2,7 +2,6 @@ import { Upload } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ContextMenuHost } from '../editor/ContextMenu';
 import { Notices, UnsavedPrompt } from '../editor/Dialogs';
-import { ReplaceMediaDialog } from '../editor/ReplaceMediaDialog';
 import { ExportDialog } from '../editor/ExportDialog';
 import { ExportQueue } from '../editor/ExportQueue';
 import { LinkImportDialog } from '../editor/LinkImportDialog';
@@ -58,7 +57,6 @@ export function EditorView() {
       {dialog === 'export' && hasDoc && <ExportDialog onClose={() => openDialog(null)} />}
       {dialog === 'link' && hasDoc && <LinkImportDialog onClose={() => openDialog(null)} />}
       {hasDoc && <TemplateDialogs />}
-      {hasDoc && <ReplaceMediaDialog />}
       <ContextMenuHost />
       <UnsavedPrompt />
       <ExportQueue />

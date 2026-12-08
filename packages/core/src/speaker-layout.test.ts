@@ -11,7 +11,9 @@ import {
   layoutDividers,
   makeCustom,
   maxWindowRadius,
-  growMainPicture,
+  containRect,
+  growSrcToDst,
+  mainRegionId,
   rearrange,
   reflowLayout,
   regionPath,
@@ -403,30 +405,71 @@ describe('3 stacked, reflowing and resetting frames', () => {
     item = setWindowShape(item, id, 'square', 0, canvas, wide);
     const before = px(item.layout!.regions[1]!.dst, canvas);
     expect(before.width).toBeCloseTo(before.height);
-    const after = reflowLayout(item.layout!, canvas, square);
+    const after = reflowLayout(item.layout!, canvas, square, wide);
     const r = after.regions[1]!;
     const p = px(r.dst, square);
     expect(p.width).toBeCloseTo(p.height);
     expect(r.dst.x + r.dst.width).toBeLessThanOrEqual(1 + 1e-9);
     expect(r.dst.y + r.dst.height).toBeLessThanOrEqual(1 + 1e-9);
-    // The main window still fills the canvas.
-    expect(after.regions[0]!.dst).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+    // The main window still fills the arrangement.
+    expect(after.regions[0]!.dst).toEqual(after.area);
   });
 
-  it('shows the whole video again in the main picture of a picture-in-picture when the canvas gets wider', () => {
-    const portrait = setLayoutMode(plain(), 'pip', canvas, wide).layout!;
-    // Portrait shows a slice of the 16:9 frame; going on to square and landscape only ever shrank it.
-    const squareLayout = growMainPicture(rearrange(portrait, square, wide), square, wide);
-    expect(squareLayout.regions[0]!.src.height).toBeCloseTo(1);
-    expect(squareLayout.regions[0]!.src.width).toBeCloseTo(0.5625);
+  it('keeps the arrangement in proportion when the canvas changes shape, and gives it back on the way home', () => {
     const landscape = { width: 1920, height: 1080 };
-    const wideLayout = growMainPicture(rearrange(squareLayout, landscape, wide), landscape, wide);
-    expect(wideLayout.regions[0]!.src).toEqual({ x: 0, y: 0, width: 1, height: 1 });
-    // Only the main picture grows: a speaker rectangle of a stack is left as drawn.
-    const stack = setLayoutMode(plain(), 'stack', canvas, wide).layout!;
-    expect(growMainPicture(rearrange(stack, landscape, wide), landscape, wide).regions[0]!.src).toEqual(
-      rearrange(stack, landscape, wide).regions[0]!.src,
-    );
+    const stack = buildLayout('stack', canvas, wide);
+    const wideLayout = reflowLayout(stack, canvas, landscape, wide);
+    // The 9:16 arrangement fills the height, is centred across, and the background fills the sides.
+    expect(wideLayout.area!.height).toBeCloseTo(1);
+    expect(wideLayout.area!.width * landscape.width).toBeCloseTo(607.5, 0);
+    expect(wideLayout.area!.x).toBeCloseTo((1 - wideLayout.area!.width) / 2);
+    for (const r of wideLayout.regions) {
+      expect(r.dst.x).toBeGreaterThanOrEqual(wideLayout.area!.x - 1e-9);
+      expect(r.dst.x + r.dst.width).toBeLessThanOrEqual(wideLayout.area!.x + wideLayout.area!.width + 1e-9);
+    }
+    // Each window keeps the proportions it had, so no speaker is squashed.
+    stack.regions.forEach((r, i) => {
+      expect(aspect(wideLayout.regions[i]!.dst, landscape)).toBeCloseTo(aspect(r.dst, canvas), 3);
+      expect(wideLayout.regions[i]!.src).toEqual(r.src);
+    });
+    // The divider stays inside the arrangement.
+    const divider = layoutDividers(
+      { ...wideLayout, params: { ...wideLayout.params, divider: { width: 4, color: '#fff' } } },
+      wideLayout.regions,
+      landscape,
+    )[0]!;
+    expect(divider.width).toBeCloseTo(wideLayout.area!.width * landscape.width);
+    // Back to portrait: the original arrangement, filling the canvas.
+    const back = reflowLayout(wideLayout, landscape, canvas, wide);
+    expect(back.area).toBeUndefined();
+    back.regions.forEach((r, i) => {
+      for (const key of ['x', 'y', 'width', 'height'] as const) expect(r.dst[key]).toBeCloseTo(stack.regions[i]!.dst[key], 6);
+    });
+    // A wider canvas than the arrangement puts it at the bottom, with the rest above it.
+    const squareWide = reflowLayout(buildLayout('stack', landscape, wide), landscape, canvas, wide);
+    expect(squareWide.area!.y + squareWide.area!.height).toBeCloseTo(1);
+    expect(squareWide.area!.width).toBeCloseTo(1);
+  });
+
+  it('fits a window of a given shape into a box, bottom aligned', () => {
+    const full = { x: 0, y: 0, width: 1, height: 1 };
+    const wideBox = containRect(16 / 9, full, canvas, 'bottom');
+    expect(wideBox.width).toBe(1);
+    expect(wideBox.y + wideBox.height).toBeCloseTo(1);
+    expect((wideBox.width * canvas.width) / (wideBox.height * canvas.height)).toBeCloseTo(16 / 9);
+    expect(containRect(9 / 16, full, canvas)).toEqual(full);
+    const tall = containRect(0.4, full, canvas);
+    expect(tall.height).toBe(1);
+    expect(tall.x).toBeCloseTo((1 - tall.width) / 2);
+  });
+
+  it('grows the part of the video a main window shows when the window is reshaped', () => {
+    const src = growSrcToDst({ x: 0.3, y: 0, width: 0.316, height: 1 }, { width: 1080, height: 608 }, wide);
+    expect(src.width).toBeCloseTo(1);
+    expect(src.height).toBeCloseTo(1);
+    const pipLayout = buildLayout('pip', canvas, wide);
+    expect(mainRegionId(pipLayout)).toBe(pipLayout.regions[0]!.id);
+    expect(mainRegionId(buildLayout('stack', canvas, wide))).toBeNull();
   });
 
   it('remembers the preset a custom layout came from', () => {

@@ -1,9 +1,10 @@
 import { type Template } from '@clipper/core';
 import { Button, cn } from '@clipper/ui';
-import { Ban, Mic, Save, Star, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Ban, Mic, Moon, Save, Star, Sun, Trash2 } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { activeShort, useEditor } from '../state/editor';
 import { applyShortLayout, layoutModeOf, layoutTargets, showLibraryHalf, useLibraryHalf, type LibraryHalf } from '../state/layout-edit';
+import { setPresetTheme, shownIn, usePresetTheme, type PresetTheme } from '../state/preset-theme';
 import { Segmented } from './common';
 import { LayoutsGallery } from './LayoutsGallery';
 import {
@@ -21,6 +22,27 @@ import { TemplateThumb } from './templates/TemplateThumb';
 const HALVES: Array<{ value: LibraryHalf; label: string; title: string }> = [
   { value: 'presets', label: 'Presets', title: 'Looks that frame the whole video: a card, a background, a margin' },
   { value: 'layouts', label: 'Layouts', title: 'Split the video into windows: stacked speakers, picture in picture' },
+];
+
+const THEMES: Array<{ value: PresetTheme; label: ReactNode; title: string }> = [
+  {
+    value: 'light',
+    label: (
+      <>
+        <Sun size={12} /> Light
+      </>
+    ),
+    title: 'Show the light version of every look',
+  },
+  {
+    value: 'dark',
+    label: (
+      <>
+        <Moon size={12} /> Dark
+      </>
+    ),
+    title: 'Show the dark version of every look',
+  },
 ];
 
 /**
@@ -59,10 +81,14 @@ function PresetsGallery() {
   const noLayout = layoutModeOf(layoutTargets(short, selection)) === null;
 
   // Cards and stories live in the Text tab; the presets are the looks that frame the whole video.
-  const shown = useMemo(() => all.filter((t) => t.category !== 'text'), [all]);
+  const theme = usePresetTheme((s) => s.theme);
+  const shown = useMemo(() => all.filter((t) => t.category !== 'text' && shownIn(t, theme)), [all, theme]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b border-border p-2">
+        <Segmented<PresetTheme> value={theme} onChange={setPresetTheme} options={THEMES} />
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="p-2">
           <div className="grid grid-cols-2 gap-2">

@@ -21,7 +21,7 @@ import {
   usePlayback,
   type PlaybackQuality,
 } from '../state/playback';
-import { Segmented, useElementSize } from './common';
+import { NumberField, Segmented, useElementSize } from './common';
 import { LayoutWindows, SourceRects, useLayoutItem } from './LayoutOverlay';
 import { MaskOverlay } from './MaskOverlay';
 import { setShortFormat } from '../state/templates';
@@ -148,7 +148,7 @@ export function PreviewPanel() {
       actions={
         <div className="flex items-center gap-1">
           {short && <FormatButtons short={short} />}
-          {short && <span className="tabular mr-1 text-[11px] text-subtle">{`${short.canvas.width}×${short.canvas.height}`}</span>}
+          {short && <SizeBoxes short={short} />}
           <Tooltip content="Playback resolution (lower is smoother on slow PCs; export is always full quality)">
             <select
               className="h-7 rounded-md border border-border bg-surface-2 px-1.5 text-[11px] text-muted outline-none"
@@ -227,6 +227,35 @@ const FORMATS = [
   { id: 'landscape', label: 'Landscape 16:9', width: 1920, height: 1080, icon: RectangleHorizontal },
   { id: 'square', label: 'Square 1:1', width: 1080, height: 1080, icon: Square },
 ] as const;
+
+/** Width and height in two boxes: type any size the three shapes don't cover. Sizes are kept even (video needs it). */
+function SizeBoxes({ short }: { short: Short }) {
+  const even = (v: number): number => Math.max(16, Math.min(7680, Math.round(v / 2) * 2));
+  return (
+    <div className="mr-1 flex items-center gap-1" data-size-boxes>
+      <NumberField
+        label="W"
+        className="w-[72px]"
+        value={short.canvas.width}
+        min={16}
+        max={7680}
+        digits={0}
+        step={2}
+        onChange={(v, commit) => commit && setShortFormat(even(v), short.canvas.height)}
+      />
+      <NumberField
+        label="H"
+        className="w-[72px]"
+        value={short.canvas.height}
+        min={16}
+        max={7680}
+        digits={0}
+        step={2}
+        onChange={(v, commit) => commit && setShortFormat(short.canvas.width, even(v))}
+      />
+    </div>
+  );
+}
 
 /** Above the preview: the shape of the frame. The short is exported in it, and a canvas on it is fitted to it. */
 function FormatButtons({ short }: { short: Short }) {

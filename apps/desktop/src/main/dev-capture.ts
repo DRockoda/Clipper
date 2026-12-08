@@ -459,13 +459,10 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(600);
     out['doneClosedSource'] = (await editing()) === null;
     out['windows'] = await exec<number>(`document.querySelectorAll('[data-window]').length`);
-    await exec(`${T}.layoutEdit.startFrameEdit(${firstId}, 'r1')`);
-    await sleep(300);
     const splitBefore = ((await layoutOf(first!))?.['params'] as { split: number }).split;
     await dragElement('[data-layout-divider]', 0, 24);
     out['splitMoved'] = ((await layoutOf(first!))?.['params'] as { split: number }).split > splitBefore + 0.02;
     await shot('16c-layout-canvas-dark');
-    await exec(`${T}.layoutEdit.endFrameEdit()`);
     // The split back to an even one for the pixel check below.
     await exec(
       `${T}.editor.commitShort('Split', (s) => ${T}.core.updateItem(s, ${firstId}, (it) => ${T}.core.setLayoutParams(it, { split: 0.5 }, s.canvas, { width: 1920, height: 1080 })))`,
@@ -647,6 +644,11 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
    * share the same structure; the profile exported to a .clipprofile file imports back identical;
    * Replace media keeps a clip's effects; a remapped shortcut works.
    */
+  /** Shows the light or dark half of the Presets list without swapping the look that is on the short. */
+  const showTheme = async (theme: 'light' | 'dark'): Promise<void> => {
+    await exec(`${T}.presetTheme.usePresetTheme.setState({ theme: '${theme}' })`);
+    await sleep(250);
+  };
   const templatesFlow = async (): Promise<Record<string, unknown>> => {
     const out: Record<string, unknown> = {};
     const find = (needle: string): string => `${T}.state().doc.project.media.find((a) => a.name.includes(${JSON.stringify(needle)}))`;
@@ -656,10 +658,11 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     // 1. Gallery: every template has a picture that isn't blank.
     await tab('Layouts');
     await exec(`${T}.layoutEdit.showLibraryHalf('presets')`);
-    await waitFor('template cards', `document.querySelectorAll('button[aria-label^="Canvas "]').length >= 13`, 15_000);
+    await showTheme('dark');
+    await waitFor('template cards', `document.querySelectorAll('button[aria-label^="Canvas "]').length >= 12`, 15_000);
     await waitFor(
       'template thumbnails',
-      `(() => { const cards = document.querySelectorAll('button[aria-label^="Canvas "]'); const imgs = [...document.querySelectorAll('button[aria-label^="Canvas "] img')]; return imgs.length >= 13 && imgs.length === cards.length && imgs.every((i) => i.complete && i.naturalWidth > 0); })()`,
+      `(() => { const cards = document.querySelectorAll('button[aria-label^="Canvas "]'); const imgs = [...document.querySelectorAll('button[aria-label^="Canvas "] img')]; return imgs.length >= 12 && imgs.length === cards.length && imgs.every((i) => i.complete && i.naturalWidth > 0); })()`,
       120_000,
     );
     await sleep(500);
@@ -694,6 +697,31 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(
       `document.querySelector('button[aria-label^="Canvas "]').parentElement.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))`,
     );
+    // The Light switch shows the light version of every look, drawn.
+    await showTheme('light');
+    await waitFor(
+      'light thumbnails',
+      `(() => { const cards = document.querySelectorAll('button[aria-label^="Canvas "]'); const imgs = [...document.querySelectorAll('button[aria-label^="Canvas "] img')]; return imgs.length >= 12 && imgs.length === cards.length && imgs.every((i) => i.complete && i.naturalWidth > 0); })()`,
+      120_000,
+    );
+    await sleep(600);
+    await shot('17c-templates-gallery-light');
+    out['galleryLight'] = await exec(`(() => {
+      const cards = [...document.querySelectorAll('button[aria-label^="Canvas "]')];
+      const names = cards.map((c) => c.getAttribute('aria-label'));
+      const bright = cards.filter((card) => {
+        const c = new OffscreenCanvas(16, 16);
+        const g = c.getContext('2d');
+        g.drawImage(card.querySelector('img'), 0, 0, 16, 16);
+        const d = g.getImageData(0, 0, 16, 16).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += (d[i] + d[i + 1] + d[i + 2]) / 3;
+        return sum / (d.length / 4) > 110;
+      }).length;
+      return { cards: cards.length, light: names.filter((n) => n.includes('(Light)')).length, bright };
+    })()`);
+    await showTheme('dark');
+    await waitFor('dark again', `document.querySelectorAll('button[aria-label^="Canvas "]').length >= 12`, 15_000);
     // No search box and no buttons on the tiles: a click is all it takes. "None" comes first.
     out['gallerySearch'] = await exec<number>(`document.querySelectorAll('input[aria-label="Search templates"]').length`);
     out['galleryButtons'] = await exec<number>(
@@ -702,7 +730,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     out['noneFirst'] = await exec<boolean>(
       `(() => { const n = document.querySelector('[data-canvas-none]'); const c = document.querySelector('button[aria-label^="Canvas "]'); return !!n && !!c && !!(n.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); })()`,
     );
-    await exec(`document.querySelector('button[aria-label^="Add Dev / Hacker Terminal to favourites"]')?.click()`);
+    await exec(`document.querySelector('button[aria-label^="Add Dev / Hacker Terminal (Dark) to favourites"]')?.click()`);
     await sleep(500);
     out['favourites'] = await exec<string[]>(`window.clipper.settings.get().then((s) => s.favouriteTemplates)`);
 
@@ -788,20 +816,6 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     );
     const [job] = await waitForExports(before, 1);
     out['export'] = await probeExport(job!.path);
-
-    // 4. Replace media keeps what the clip had.
-    await exec(`${T}.editor.setActiveShort(${JSON.stringify(made[0])})`);
-    const replaced = await exec<Record<string, unknown>>(`(async () => {
-      const s = ${T}.editor.activeShort();
-      const clip = s.tracks.flatMap((t) => t.items).find((i) => i.type === 'video' && i.slotId === 'main');
-      ${T}.editor.addEffectTo('punch-in', clip.id);
-      const other = ${find('rotated_phone')};
-      const ok = ${T}.replace.replaceClipMedia(clip.id, other, 0);
-      const after = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => i.id === clip.id);
-      return { ok, mediaChanged: after.mediaId === other.id, effects: after.effects.length, fit: after.fit, sameLength: after.duration <= clip.duration };
-    })()`);
-    out['replace'] = replaced;
-    await exec(`${T}.editor.undo(); ${T}.editor.undo()`);
 
     // 5. The profile file round-trips.
     const file = join(request.dir, 'brand.clipprofile');
@@ -1049,10 +1063,12 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(1200);
     await tab('Layouts');
     await exec(`${T}.layoutEdit.showLibraryHalf('presets')`);
-    await waitFor('template cards', `document.querySelectorAll('button[aria-label^="Canvas "]').length >= 13`, 15_000);
+    await showTheme('light');
+    await waitFor('template cards', `document.querySelectorAll('button[aria-label^="Canvas "]').length >= 12`, 15_000);
     const shortOf = (): string =>
       `(() => { const s = ${T}.editor.activeShort(); const its = s.tracks.flatMap((t) => t.items); const clip = its.find((i) => i.type === 'video' && !i.slotId); const card = its.find((i) => i.card); return { shorts: ${T}.state().doc.project.shorts.length, tracks: s.tracks.length, bg: s.canvas.background, framed: !!s.templateRef?.applied, id: s.templateRef?.id ?? null, hasWindow: !!clip?.layout, card: card?.card?.kind ?? null, name: card?.card?.data?.name ?? null, cardLength: card?.duration ?? 0, clipLength: clip?.duration ?? 0 }; })()`;
     const before = await exec<Record<string, unknown>>(shortOf());
+    await showTheme('light');
     await exec(`document.querySelector('button[aria-label="Canvas Twitter / X (Light)"]').click()`);
     await sleep(900);
     const framedState = await exec<Record<string, unknown>>(shortOf());
@@ -1062,16 +1078,23 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     );
     await sleep(1000);
     const edited = await exec<Record<string, unknown>>(shortOf());
-    await exec(`document.querySelector('button[aria-label="Canvas Threads Minimalist"]').click()`);
+    // The Dark switch swaps the post for its dark twin and keeps the words that were typed.
+    await exec(`${T}.presetTheme.setPresetTheme('dark')`);
+    await sleep(900);
+    const swapped = await exec<Record<string, unknown>>(shortOf());
+    await shot('24b0-template-swapped-dark');
+    await exec(`document.querySelector('button[aria-label="Canvas Threads Minimalist (Dark)"]').click()`);
     await sleep(900);
     const changed = await exec<Record<string, unknown>>(shortOf());
     await shot('24b-template-changed-dark');
+    (framedState as Record<string, unknown>)['swapped'] = swapped;
     await exec(`document.querySelector('[data-canvas-none]').click()`);
     await sleep(700);
     const off = await exec<Record<string, unknown>>(shortOf());
     await shot('24c-template-off-dark');
     // Formats: the canvas is fitted to each frame shape; "None" has a fill.
     const formats: Record<string, unknown> = {};
+    await showTheme('light');
     await exec(`document.querySelector('button[aria-label="Canvas Twitter / X (Light)"]').click()`);
     await sleep(700);
     for (const [name, w, h] of [
@@ -1120,6 +1143,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
           pressed: [...document.querySelectorAll('[data-layout-tile][aria-pressed=true]')].map((b) => b.getAttribute('data-layout-tile')),
           tiles: document.querySelectorAll('[data-layout-tile]').length,
           custom: !!document.querySelector('[data-layout-tile=custom]'),
+          area: l?.area ?? null,
           mainSrc: regions[0] ? { w: regions[0].src.width, h: regions[0].src.height } : null,
           zones: !!document.querySelector('[data-safe-zone]'),
           editingSource: !!document.querySelector('[data-source-rects]'),
@@ -1137,6 +1161,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(`${T}.playback.setSafeZones(true)`);
     await exec(`document.querySelector('[data-format=portrait]').click()`);
     await sleep(600);
+    await showTheme('light');
     await exec(`document.querySelector('button[aria-label="Canvas Twitter / X (Light)"]').click()`);
     await sleep(700);
     await half('layouts');
@@ -1163,6 +1188,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       layouts[`stack3-${name}`] = await layoutState();
     }
     await half('presets');
+    await showTheme('light');
     await exec(`document.querySelector('button[aria-label="Canvas Twitter / X (Light)"]').click()`);
     await sleep(800);
     layouts['presetAgain'] = await layoutState();
@@ -1176,6 +1202,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(`${T}.editor.addShort()`);
     await sleep(600);
     await half('presets');
+    await showTheme('light');
     await exec(`document.querySelector('button[aria-label="Canvas Twitter / X (Light)"]').click()`);
     await sleep(900);
     const emptyState = (): Promise<Record<string, unknown>> =>
@@ -1476,32 +1503,17 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const rid = first.rid;
     out['start'] = first;
     out['handles'] = await exec<{ handles: number; radius: number }>(
-      `({ handles: document.querySelectorAll('[data-window-handle]').length, radius: document.querySelectorAll('[data-window-radius]').length })`,
+      `({ handles: document.querySelectorAll('[data-window-handle]').length, radius: document.querySelectorAll('[data-window-radius], [data-src-radius]').length })`,
     );
     await shot('19a-pip-start-dark');
 
-    // 0. Not editing the frames: a drag inside the window moves the picture in it and the window stays where it is.
-    const rectsOf = (): Promise<{ src: { x: number; y: number }; dst: { x: number; y: number; width: number } }> =>
+    const rectsOf = (): Promise<{
+      src: { x: number; y: number; width: number; height: number };
+      dst: { x: number; y: number; width: number; height: number };
+    }> =>
       exec(
         `(() => { const l = ${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items[0].layout; const r = l.regions[1]; return { src: r.src, dst: r.dst }; })()`,
       );
-    const panBefore = await rectsOf();
-    await dragElement(`[data-window="${rid}"]`, 18, 10);
-    const panAfter = await rectsOf();
-    out['pan'] = {
-      moved: Math.abs(panAfter.src.x - panBefore.src.x) > 1e-4 || Math.abs(panAfter.src.y - panBefore.src.y) > 1e-4,
-      windowStayed: panAfter.dst.x === panBefore.dst.x && panAfter.dst.y === panBefore.dst.y && panAfter.dst.width === panBefore.dst.width,
-      handlesWhileNotEditing: await exec<number>(`document.querySelectorAll('[data-window-handle]').length`),
-    };
-    // Double-click on the window opens the frame for editing: handles appear.
-    await exec(`document.querySelector('[data-window="${rid}"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
-    await sleep(300);
-    out['doubleClick'] = {
-      editing: (await exec<string | null>(`${T}.layoutEdit.useLayoutEdit.getState().frameEditItemId`)) === JSON.parse(cid),
-      handles: await exec<number>(`document.querySelectorAll('[data-window-handle]').length`),
-      radius: await exec<number>(`document.querySelectorAll('[data-window-radius]').length`),
-      bar: await exec<boolean>(`!!document.querySelector('[data-frame-edit-bar]')`),
-    };
 
     // 1. Drag the window away from its corner: it stays where it is put.
     await dragElement(`[data-window="${rid}"]`, -90, -120);
@@ -1517,13 +1529,48 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     out['edgeDown'] = { before: { w: wide.w, h: wide.h }, after: { w: tall.w, h: tall.h }, aspect: tall.p.pipAspect };
     await shot('19b-pip-rectangle-dark');
 
-    // 3. The round handle rounds the corners; dragged all the way it can go no further.
-    await dragElement('[data-window-radius]', 14, 14);
+    // 3. Double-click: position the video inside the window (move it, zoom it), OK sets it and the window moves as a whole again.
+    const panBefore = await rectsOf();
+    await exec(`document.querySelector('[data-window="${rid}"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await sleep(300);
+    const open = {
+      editing: (await exec<string | null>(`${T}.layoutEdit.useLayoutEdit.getState().contentEditItemId`)) === JSON.parse(cid),
+      handles: await exec<number>(`document.querySelectorAll('[data-window-handle]').length`),
+      zoomHandles: await exec<number>(`document.querySelectorAll('[data-zoom-handle]').length`),
+      bar: await exec<boolean>(`!!document.querySelector('[data-content-edit-bar]')`),
+    };
+    await dragElement(`[data-window="${rid}"]`, 12, 8);
+    const panned = await rectsOf();
+    await dragElement('[data-zoom-handle="se"]', 30, 30);
+    const zoomed = await rectsOf();
+    await shot('19c-position-video-dark');
+    await exec(`document.querySelector('[data-content-edit-ok]')?.click()`);
+    await sleep(300);
+    const afterOk = await rectsOf();
+    await dragElement(`[data-window="${rid}"]`, -20, -16);
+    const movedAgain = await rectsOf();
+    out['content'] = {
+      ...open,
+      srcMoved: Math.abs(panned.src.x - panBefore.src.x) > 1e-4 || Math.abs(panned.src.y - panBefore.src.y) > 1e-4,
+      dstSame: panned.dst.x === panBefore.dst.x && panned.dst.y === panBefore.dst.y && panned.dst.width === panBefore.dst.width,
+      zoomedIn: zoomed.src.width < panned.src.width - 1e-4,
+      ended: (await exec<string | null>(`${T}.layoutEdit.useLayoutEdit.getState().contentEditItemId`)) === null,
+      handlesBack: await exec<number>(`document.querySelectorAll('[data-window-handle]').length`),
+      windowMovesAgain: movedAgain.dst.x !== afterOk.dst.x || movedAgain.dst.y !== afterOk.dst.y,
+      srcKept: Math.abs(movedAgain.src.x - afterOk.src.x) < 1e-6 && Math.abs(movedAgain.src.width - afterOk.src.width) < 1e-6,
+    };
+
+    // 4. The round dot (on the draw-speakers screen) rounds the corners; dragged all the way it can go no further.
+    await exec(`${T}.layoutEdit.editSourceRects(${cid}, ${JSON.stringify(rid)})`);
+    await sleep(500);
+    await dragElement('[data-src-radius]', 14, 14);
     const round = await win();
-    await dragElement('[data-window-radius]', 160, 160);
+    await dragElement('[data-src-radius]', 160, 160);
     const roundest = await win();
     out['radius'] = { first: round.radius, max: roundest.max, all: roundest.radius, shape: roundest.shape, pip: roundest.p.pipRadius };
     await shot('19c-pip-rounded-dark');
+    await exec(`${T}.layoutEdit.doneEditingSource()`);
+    await sleep(300);
 
     // 5. Back into the corner.
     const snapped = await exec<boolean>(
@@ -1536,7 +1583,11 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     // 5b. Reset frame: made a circle and moved by hand, one click puts it back the way the layout has it.
     await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(rid)})`);
     await dragElement(`[data-window="${rid}"]`, -60, -70);
-    await dragElement('[data-window-radius]', 160, 160);
+    await exec(`${T}.layoutEdit.editSourceRects(${cid}, ${JSON.stringify(rid)})`);
+    await sleep(400);
+    await dragElement('[data-src-radius]', 160, 160);
+    await exec(`${T}.layoutEdit.doneEditingSource()`);
+    await sleep(300);
     const messy = await win();
     const resetShown = await exec<boolean>(`(() => { const b = document.querySelector('[data-reset-frame]'); b?.click(); return !!b; })()`);
     await sleep(300);
@@ -1590,6 +1641,8 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const sized = await win();
     await dragElement('[data-src-handle="se"]', 40, 0);
     const wider = await win();
+    await dragElement('[data-src-handle="s"]', 0, -30);
+    const shorter = await win();
     await exec(`document.querySelector('[data-frame-shape="circle"]')?.click()`);
     await sleep(300);
     const circled = await win();
@@ -1599,6 +1652,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     out['sourceShapes'] = {
       before: { w: sized.w, h: sized.h },
       wider: { w: wider.w, h: wider.h },
+      edge: { h: shorter.h, w: shorter.w, before: { h: wider.h, w: wider.w } },
+      dot: await exec<number>(`document.querySelectorAll('[data-src-radius]').length`),
+      handles: await exec<number>(`document.querySelectorAll('[data-src-handle]').length`),
       circle: circled.shape,
       square: squared.shape,
       squareSides: { w: squared.w, h: squared.h },
@@ -1614,6 +1670,18 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       return ${T}.core.setLayoutMode(it, 'pip', s.canvas, { width: m.width || 1920, height: m.height || 1080 });
     }))`);
     await sleep(300);
+    // 7c. The main picture reshaped on the draw-speakers screen (a wider rectangle than the canvas) is fitted into the canvas, at the bottom.
+    await exec(`${T}.layoutEdit.selectRegion('r1'); ${T}.layoutEdit.editSourceRects(${cid}, 'r1')`);
+    await sleep(500);
+    await dragElement('[data-src-handle="s"]', 0, -120);
+    out['mainFit'] = await exec(`(() => {
+      const l = ${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items[0].layout;
+      const d = l.regions[0].dst;
+      return { mode: l.mode, base: l.base, x: d.x, width: d.width, height: d.height, bottom: d.y + d.height, bg: l.background.type };
+    })()`);
+    await shot('19d-main-fit-dark');
+    await exec(`${T}.layoutEdit.doneEditingSource(); ${T}.layoutEdit.resetAllFrames(${cid})`);
+    await sleep(400);
 
     // 8. A text template goes straight on the timeline: no dialog, no video asked for.
     const videosBefore = await items('video');

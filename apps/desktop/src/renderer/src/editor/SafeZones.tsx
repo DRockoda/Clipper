@@ -28,12 +28,9 @@ import type { CSSProperties, ReactNode } from 'react';
  * What a viewer sees laid over the video. For the platforms the app knows (TikTok, Instagram Reels, YouTube Shorts) this
  * is a stand-in of that app's screen: the tabs along the top, the like / comment / share column, the name and caption
  * and the bar along the bottom, drawn with the icons and sample words so it is easy to judge where text can go. Zones
- * from a content pack the app has no stand-in for fall back to shaded boxes. The dashed line is the area to keep
- * important things inside. Zones come from content packs, so they can follow app redesigns.
+ * from a content pack the app has no stand-in for fall back to shaded boxes. Zones come from content packs, so they can follow app redesigns.
  */
-export function SafeZones({ zone, width, height }: { zone: SafeZone; width: number; height: number }) {
-  const { top, bottom, left, right } = zone.area;
-  const pc = (v: number): string => `${v * 100}%`;
+export function SafeZones({ zone, width }: { zone: SafeZone; width: number; height?: number }) {
   const mock = zone.regions.length >= 4 && MOCKS[zone.id] ? MOCKS[zone.id]! : null;
   return (
     <div
@@ -41,17 +38,13 @@ export function SafeZones({ zone, width, height }: { zone: SafeZone; width: numb
       data-safe-zone={zone.id}
       data-safe-zone-mock={mock ? zone.id : undefined}
     >
-      {mock ? <Mock zone={zone} width={width} look={mock} /> : <Shaded zone={zone} width={width} height={height} />}
-      <div
-        className="absolute rounded border border-dashed border-white/50"
-        style={{ top: pc(top), bottom: pc(bottom), left: pc(left), right: pc(right) }}
-      />
+      {mock ? <Mock zone={zone} width={width} look={mock} /> : <Shaded zone={zone} />}
     </div>
   );
 }
 
 /** Plain shaded boxes: the fallback for a zone the app has no stand-in screen for. */
-function Shaded({ zone, width, height }: { zone: SafeZone; width: number; height: number }) {
+function Shaded({ zone }: { zone: SafeZone }) {
   const pc = (v: number): string => `${v * 100}%`;
   return (
     <>
@@ -61,9 +54,6 @@ function Shaded({ zone, width, height }: { zone: SafeZone; width: number; height
           className="absolute overflow-hidden bg-black/40"
           style={{ left: pc(r.x), top: pc(r.y), width: pc(r.w), height: pc(r.h) }}
         >
-          {r.label && r.h * height >= 16 && r.w * width >= 36 && (
-            <span className="block truncate px-1 pt-0.5 text-[9px] leading-tight text-white/70">{r.label}</span>
-          )}
         </div>
       ))}
     </>

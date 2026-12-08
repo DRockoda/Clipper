@@ -1,7 +1,6 @@
 import {
   clearLayout,
   findItem,
-  growMainPicture,
   isFramed,
   rearrange,
   reflowLayout,
@@ -32,19 +31,19 @@ interface LayoutEditState {
    * The layout clip whose frames are being edited on the canvas (opened by double-clicking a window): its windows can be moved,
    * resized and shaped. Otherwise a drag on a window only moves the picture inside it and the frames stay as they are.
    */
-  frameEditItemId: string | null;
+  contentEditItemId: string | null;
 }
 
-export const useLayoutEdit = create<LayoutEditState>(() => ({ sourceItemId: null, regionId: null, frameEditItemId: null }));
+export const useLayoutEdit = create<LayoutEditState>(() => ({ sourceItemId: null, regionId: null, contentEditItemId: null }));
 
 /** Starts editing the frames of a clip on the canvas (double-click on a window). */
-export function startFrameEdit(itemId: string, regionId: string): void {
-  useLayoutEdit.setState({ frameEditItemId: itemId, regionId });
+export function startContentEdit(itemId: string, regionId: string): void {
+  useLayoutEdit.setState({ contentEditItemId: itemId, regionId });
 }
 
 /** The frames are final: a drag on a window moves the picture inside it again. */
-export function endFrameEdit(): void {
-  useLayoutEdit.setState({ frameEditItemId: null });
+export function endContentEdit(): void {
+  useLayoutEdit.setState({ contentEditItemId: null });
 }
 
 /** Switches the preview to the clip's source frame so a rectangle can be drawn round each speaker. */
@@ -107,7 +106,7 @@ export function applyShortLayout(mode: LayoutMode | 'normal'): void {
   const ids = new Set(layoutTargets(short, state.selection).map((t) => t.id));
   if (!ids.size) return;
   doneEditingSource();
-  endFrameEdit();
+  endContentEdit();
   commitShort(mode === 'normal' ? 'Normal layout' : 'Layout', (s) => {
     const base = isFramed(s) ? unframeTemplate(s) : s;
     const picked: string[] = [];
@@ -144,7 +143,9 @@ export function redrawLayoutFrames(itemId: string): void {
   commitShort('Redraw frames', (s) =>
     updateItem<VideoItem>(s, itemId, (it) => {
       if (!it.layout) return it;
-      return it.layout.mode === 'custom' ? refitLayout(it, s.canvas, source) : { ...it, layout: rearrange(it.layout, s.canvas, source) };
+      return it.layout.mode === 'custom'
+        ? refitLayout(it, s.canvas, source)
+        : { ...it, layout: rearrange({ ...it.layout, area: undefined }, s.canvas, source) };
     }),
   );
   getPlayer()?.invalidate();
@@ -179,12 +180,8 @@ export function relayoutForCanvas(short: Short, from: { width: number; height: n
       ...t,
       items: t.items.map((it) => {
         if (it.type !== 'video' || !it.layout) return it;
-        const source = sourceOf(it);
-        // A picture-in-picture's main picture shows as much of the video as fits the new shape.
-        if (it.layout.mode !== 'custom')
-          return { ...it, layout: growMainPicture(rearrange(it.layout, short.canvas, source), short.canvas, source) };
-        const refit = refitLayout({ ...it, layout: reflowLayout(it.layout, from, short.canvas) }, short.canvas, source);
-        return refit.layout ? { ...refit, layout: growMainPicture(refit.layout, short.canvas, source) } : refit;
+        // The arrangement keeps its proportions in the new frame and the background fills the rest.
+        return { ...it, layout: reflowLayout(it.layout, from, short.canvas, sourceOf(it)) };
       }),
     })),
   };

@@ -39,7 +39,6 @@ import { FlipHorizontal2, FlipVertical2, RotateCcw, Snowflake, SlidersHorizontal
 import { activeShort, commitShort, mediaAsset, select, updateShort, useEditor } from '../state/editor';
 import { seek, shortTime } from '../state/playback';
 import { applyProfile, useActiveProfile } from '../state/profiles';
-import { openReplaceMedia } from '../state/replace';
 import { openTemplateDialog, setShortFormat, useAllTemplates } from '../state/templates';
 import { NumberField, SectionTitle, Segmented } from './common';
 import { SITE_NAME } from './LinkImportDialog';
@@ -79,7 +78,7 @@ export function Inspector({ title = 'Inspector' }: { title?: ReactNode }) {
         {video && !text && !presetClip && <LayoutSection key={`l-${video.id}`} item={video} />}
         {visual && <TransformSection key={`t-${visual.id}`} item={visual} />}
         {video && !text && !video.layout && <CropSection key={`c-${video.id}`} item={video} />}
-        {video && !text && !presetClip && <MaskSection key={`m-${video.id}`} item={video} />}
+        {video && !text && !presetClip && !video.layout && <MaskSection key={`m-${video.id}`} item={video} />}
         {visual && <EffectsSection key={`e-${visual.id}`} item={visual} />}
         {(video ?? audio) && !text && <TimeSection key={`s-${(video ?? audio)!.id}`} item={(video ?? audio)!} />}
         {audio && !text && <AudioSection key={`a-${audio.id}`} item={audio} />}
@@ -109,11 +108,6 @@ function ClipHeader({ item, count }: { item: Item; count: number }) {
         {item.type !== 'text' &&
           (item.type === 'video' && item.freeze ? ' · frozen frame' : ` · from ${(item.sourceIn / 1e6).toFixed(2)} s`)}
       </div>
-      {item.type !== 'text' && count === 1 && (
-        <Button size="sm" variant="secondary" className="mt-2" onClick={() => openReplaceMedia(item.id)}>
-          Replace media…
-        </Button>
-      )}
     </div>
   );
 }

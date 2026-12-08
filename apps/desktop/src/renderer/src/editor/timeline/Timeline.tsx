@@ -82,7 +82,6 @@ import { MEDIA_DRAG_TYPE } from '../MediaPanel';
 import { openContextMenu } from '../ContextMenu';
 import { clipMenu, laneMenu, trackMenu } from './menus';
 import { popOutMaskArea, useMaskUi } from '../../state/masks';
-import { canReplaceClip, openReplaceMedia, replaceClipMedia } from '../../state/replace';
 import { rulerLabel, rulerTicks } from './ruler';
 import { TimelineScrollbar, type OverviewBar } from './TimelineScrollbar';
 import { PlayheadFlag, ShortAnchors, type AnchorDrag, type AnchorEdge } from './RulerHandles';
@@ -684,21 +683,9 @@ function TimelineBody({ short }: { short: Short }) {
     const range = mediaId ? sourceSelection(mediaId) : null;
     if (!asset || !range) return;
     e.preventDefault();
-    if (e.altKey) {
-      // Alt+drop onto a clip swaps its file instead of adding a new clip.
-      const target = (e.target as HTMLElement).closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
-      if (target && canReplaceClip(target)) {
-        setMode('timeline');
-        if (replaceClipMedia(target, asset, range.sourceIn)) select([target]);
-        return;
-      }
-    }
     const p = toContent(e);
-    let at = snapFrame(timeAt(p.x));
-    if (snapping) {
-      const hitSnap = snapDelta([at], snapTargets(short, { playhead: time }), snapThreshold);
-      if (hitSnap) at = hitSnap.target.time;
-    }
+    // Media dropped on the timeline always starts at the beginning of the short; which track it lands on follows the pointer.
+    const at = 0;
     const lane = laneAt(p.y);
     const video = tracksOfKind(short, 'video');
     const audio = tracksOfKind(short, 'audio');
@@ -745,7 +732,6 @@ function TimelineBody({ short }: { short: Short }) {
       e.clientX,
       e.clientY,
       clipMenu(short, id, [
-        { label: 'Replace media…', separator: true, disabled: !canReplaceClip(id), onSelect: () => openReplaceMedia(id) },
         ...(clip && popId ? [{ label: 'Copy masked area to new layer', onSelect: () => popOutMaskArea(clip.id, popId) }] : []),
       ]),
     );

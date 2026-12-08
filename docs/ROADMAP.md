@@ -121,7 +121,7 @@ Built; decisions in [ADR 0007](adr/0007-v0.6-templates-profiles.md).
 - [x] **All v1 templates** (SPEC §6.10): post cards (tweet/X, Reddit story, comment reply, chat story), gameplay & streamer, talking & podcast, text-driven (text story, facts, quote, top-N, tier list, would-you-rather, quiz with timer, POV, meme, lyric captions).
   - Templates that use voiceover or auto captions work with typed text in this stage. Stage 3 adds the AI voice and automatic captions to them.
 - [x] **Template packs** delivered through content updates.
-- [x] **Profiles:** everything listed in SPEC §6.11, profile switcher, **Replace media** keeping all settings, `.clipprofile` export/import.
+- [x] **Profiles:** everything listed in SPEC §6.11, profile switcher, `.clipprofile` export/import.
 - [x] Customizable keyboard shortcuts.
 - [x] **Text templates straight onto the timeline** (no video asked for), "Text only" for the others, a **Custom text** button, 10 more fonts in groups, italic and underline ([ADR 0011](adr/0011-frames-and-text.md)).
 

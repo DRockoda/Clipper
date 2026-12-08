@@ -292,7 +292,7 @@ A profile remembers:
 - export preset(s)
 
 - **Profile switcher** in the top bar. "New short" and "Create short from selection" apply it.
-- **Replace media:** drop a new video onto a slot or clip (or right-click → *Replace media*). Everything else stays: crop, layout regions, effects, captions style. This is how "keep the format, swap the videos" works.
+- **Reusing a look:** a preset frames the video that is on the timeline, so to "keep the format, swap the videos" add the new video to the timeline (it always lands at the start) and choose the preset again. (The separate Replace media command was removed in v0.7.)
 - **Export/import profiles** as a single `.clipprofile` file: a zip containing JSON plus the logo, intro/outro and fonts it uses. Send it to a friend; they import it and get the identical setup.
 - Profiles are stored per user (`%APPDATA%\TheClipper\profiles`) and versioned, so old profile files keep importing after updates.
 

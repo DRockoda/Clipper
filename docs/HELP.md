@@ -86,11 +86,11 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Canvas shape.** With nothing selected, the Inspector shows the **Short** settings:
 
-- **Frame:** 9:16 (default), 1:1, 4:5 or 16:9.
+- **Frame:** 9:16 (default), 1:1, 4:5 or 16:9 as buttons, or type your own **width** and **height** in the two boxes above the preview (even numbers from 16 to 7680).
 - **Frame rate** and a **Background** colour.
 - **Template:** save this short as a template (see [Templates](#13-templates)).
 
-**Safe zones.** The grid button above the preview lays a stand-in of the app on top of your video: for TikTok, Instagram Reels or YouTube Shorts you see the tabs along the top, the like, comment and share buttons down the right, the name, caption and sound at the bottom left, and the bar along the bottom, drawn with the real kind of icons and sample words. Keep your text and faces inside the dashed line and clear of those. Pick which app to show next to the button, or right-click the preview.
+**Safe zones.** The grid button above the preview lays a stand-in of the app on top of your video: for TikTok, Instagram Reels or YouTube Shorts you see the tabs along the top, the like, comment and share buttons down the right, the name, caption and sound at the bottom left, and the bar along the bottom, drawn with the real kind of icons and sample words. Keep your text and faces clear of those. Pick which app to show next to the button, or right-click the preview.
 
 **Play and pause.** The play controls (start, previous frame, play / pause, next frame, end, and the time) sit centred right under the preview. `Space` works anywhere. Undo and redo, and in Source mode the In / Out buttons, are in the bar above the timeline.
 
@@ -117,7 +117,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 | `B` | Ripple edit | Trimming an edge moves everything after it |
 | `N` | Rolling edit | Trimming an edge moves the cut between two clips |
 
-**Insert or overwrite.** The mode switch in the timeline toolbar decides whether a new clip pushes the rest along (insert) or replaces what is under it (overwrite).
+**Insert or overwrite.** The mode switch in the timeline toolbar decides whether a new clip pushes the rest along (insert) or replaces what is under it (overwrite). A video dragged from the library onto the timeline always lands at the beginning of the track you drop it on (to put a different video in a window, just add it to the timeline; there is no Replace media).
 
 **Markers.** `M` adds a marker at the playhead. Name them to find places again. `Shift+M` and `Ctrl+Shift+M` jump to the next and previous marker.
 
@@ -135,7 +135,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Right-click menus.** Right-click almost anywhere to get the options for what is under the pointer. The keys shown beside an entry do the same thing.
 
-- **A clip:** Split at the playhead, Copy, Cut, Paste, Link or unlink video and sound, Cross dissolve, **Replace media…** (swap the footage but keep everything you did to the clip), **Copy masked area to new layer** on a clip with masks, Delete, and Delete and close the gap.
+- **A clip:** Split at the playhead, Copy, Cut, Paste, Link or unlink video and sound, Cross dissolve, **Copy masked area to new layer** on a clip with masks, Delete, and Delete and close the gap.
 - **Empty space on the timeline or the ruler:** Paste here, Add a marker here, add a video or an audio track, and Zoom to fit.
 - **A track label (V1, A1…):** Lock, Hide or Mute, add a track, and delete the track (with its clips; one Undo brings it back).
 - **A file in Media:** Open in Source, Add to the short at the playhead, Make a new short from it, Show in folder, Relink, and Remove from the project.
@@ -287,9 +287,9 @@ In the **Layouts** half, click a tile to put it on your video (on the clips you 
 
 A layout needs a video to go on. A **preset** does not: choose it on a short with no video yet and the canvas switches to it (nothing opens), the space for the video stays blank, and the video you add later is framed by it.
 
-**Choosing who is where.** After picking a layout the preview shows the whole **source frame** with a frame for each window. Drag each frame over its speaker and **pull a corner to reshape it into any rectangle**. **Rectangle**, **Square** and **Circle** at the top make the frame that shape (the look of the window stays the same). Changes show in the preview at once and **there is nothing to confirm**. Press **Done** to see the result on the canvas. The picture inside a window is never stretched. The frame just reshapes to match. **Draw speakers** in the Inspector opens this view again, and **Redraw frames** draws all the windows again for the current picture and frame.
+**Choosing who is where.** After picking a layout the preview shows the whole **source frame** with a frame for each window. Drag each frame over its speaker, **pull a corner or a side (the arrows) to reshape it into any rectangle** (hold `Shift` on a corner to keep its proportions) and use the **round dot** inside the top left corner to round the corners. The main window can be resized too; when you press **Done** it is fitted into the canvas, bottom aligned, and the space above it is filled with the background. **Rectangle**, **Square** and **Circle** at the top make the frame that shape (the look of the window stays the same). Changes show in the preview at once and **there is nothing to confirm**. Press **Done** to see the result on the canvas; from then on the corners can no longer be rounded, only resized. The picture inside a window is never stretched. The frame just reshapes to match. **Draw speakers** in the Inspector opens this view again, and **Redraw frames** draws all the windows again for the current picture and frame.
 
-**Moving the picture, or editing the frames.** On the canvas a drag inside a window **moves the video inside that window** and never changes the frames. To change the frames themselves, **double-click** a window (or press **Edit frames** in the Inspector): its handles, round dot and the dividers appear, and the bar at the top says *Editing the frames*. Press **Done** (or `Esc`) when they are right.
+**Moving the window, or the video inside it.** On the canvas a drag on a window **moves the whole window** (with the picture in it) and its eight handles resize it. To move or zoom the **video inside** a window, like in Premiere Pro, **double-click** the window (or press **Position video** in the Inspector): the whole video shows as a dashed outline, drag it to pan and drag its corner handles to zoom. Press **OK** or `Enter` to set it (`Esc` also ends it); after that a drag moves the whole window again.
 
 **Arranging the windows.** While editing the frames, drag the **divider** between two windows to change the split. In picture in picture, drag the small window anywhere: it stays where you drop it, unless you drop it close to its corner, which it goes back to (**Snap to corner** in the Inspector does that too). Dragging a window of the other layouts makes the layout hand-made (shown as "2 stacked (edited)").
 
@@ -297,7 +297,9 @@ A layout needs a video to go on. A **preset** does not: choose it on a short wit
 
 **Reset.** **Reset main window** (or the name of the window you picked) in the Inspector puts that frame back where its layout has it, with the picture it shows. The circular arrow next to the title **Layout** resets every frame.
 
-**Portrait, landscape and square.** The three format buttons above the preview draw the windows again for the new frame, so a layout never ends up squashed or off the canvas, and a window you made square stays square. The main picture of a picture in picture shows the whole video in landscape. The phone-app **safe zones** (TikTok and the others) are drawn only on a portrait canvas; in landscape and square there is nothing on top of the preview.
+**Portrait, landscape and square.** Changing the format (the buttons, or your own width and height) keeps the arrangement and its proportions: it is fitted into the new canvas, bottom aligned, and the layout's background (blur or a colour you choose in the Inspector) fills the rest. Change back and the original arrangement is exactly as it was. **Redraw frames** (or picking the layout again) makes it fill the new canvas. The phone-app **safe zones** (TikTok and the others) are drawn only on a portrait canvas; in landscape and square there is nothing on top of the preview.
+
+**Presets in light or dark.** The **Light / Dark** switch at the top of the Presets half shows the light or the dark version of every look (X, LinkedIn, Threads, the hook, podcast, news, quote, phone, glow, terminal, YouTube and comment looks), and the tiles redraw. Switching while a look is on your short swaps it for its twin and keeps your words.
 
 **Looks.** The Layout section in the Inspector sets gaps, corner radius, border, shadow, and the **background**: whatever the windows don't cover is filled with a blurred copy of the video, a colour or a gradient.
 
@@ -414,8 +416,6 @@ A **canvas** (what used to be called a template) is a finished look for your vid
 (Templates that would use a voiceover or automatic captions work with typed text for now.)
 
 **Making your own.** In the Layouts tab (Presets), **Save current short as template**. New packs can arrive through content updates.
-
-**Replace media.** Right-click a clip and choose **Replace media…** to swap its footage while keeping its effects, layout, masks and keyframes. This is how you reuse a finished look on new footage.
 
 ---
 

@@ -9,8 +9,8 @@ import * as layoutEdit from '../state/layout-edit';
 import * as masks from '../state/masks';
 import * as music from '../state/music';
 import * as playback from '../state/playback';
+import * as presetTheme from '../state/preset-theme';
 import * as profiles from '../state/profiles';
-import * as replace from '../state/replace';
 import * as templates from '../state/templates';
 import { renderGoldenFrames } from './golden';
 
@@ -34,8 +34,8 @@ export function exposeTestHooks(): void {
     masks,
     music,
     playback,
+    presetTheme,
     profiles,
-    replace,
     templates,
     state: () => editor.useEditor.getState(),
     /** Peak level (0..1) of the offline mix in 2 ms windows over its first `ms` milliseconds. */

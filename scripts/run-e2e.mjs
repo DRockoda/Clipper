@@ -392,8 +392,8 @@ function checkFrames() {
     'frames: a picture-in-picture window starts square in its corner',
   );
   check(
-    m.handles?.handles === 0 && m.handles.radius === 0 && m.doubleClick?.handles === 8 && m.doubleClick.radius === 1,
-    `frames: a window shows no handles until it is opened for editing, then it has 4 corner and 4 edge handles and a round-the-corners handle (${m.handles?.handles} + ${m.handles?.radius}, then ${m.doubleClick?.handles} + ${m.doubleClick?.radius})`,
+    m.handles?.handles === 8 && m.handles.radius === 0,
+    `frames: the selected window has 4 corner and 4 edge handles to resize it and no round handle on the canvas (${m.handles?.handles} + ${m.handles?.radius})`,
   );
   check(
     m.moved?.pipX !== null && m.moved?.pipY !== null && m.moved.mode === 'pip',
@@ -439,24 +439,37 @@ function checkFrames() {
     m.presetShaped?.before === 'stack' && m.presetShaped.after === 'custom' && m.presetShaped.radius > 0,
     'frames: shaping a window of a preset layout turns it into a custom layout',
   );
-  const pn = m.pan;
+  const ct = m.content;
   check(
-    pn?.moved === true && pn.windowStayed === true && pn.handlesWhileNotEditing === 0,
-    `frames: dragging a window that is not being edited moves the picture inside it, not the frame (${JSON.stringify(pn)})`,
-  );
-  const dc = m.doubleClick;
-  check(
-    dc?.editing === true && dc.handles > 0 && dc.bar === true,
-    `frames: double-clicking a window opens it for editing, with handles and a Done bar (${JSON.stringify(dc)})`,
+    ct?.editing === true &&
+      ct.handles === 0 &&
+      ct.zoomHandles === 4 &&
+      ct.bar === true &&
+      ct.srcMoved === true &&
+      ct.dstSame === true &&
+      ct.zoomedIn === true &&
+      ct.ended === true &&
+      ct.handlesBack === 8 &&
+      ct.windowMovesAgain === true &&
+      ct.srcKept === true,
+    `frames: double-click positions the video inside the window (move, zoom), OK sets it and then a drag moves the whole window (${JSON.stringify(ct)})`,
   );
   const ss = m.sourceShapes;
   check(
     ss &&
       ss.buttons === 3 &&
+      ss.handles === 8 &&
+      ss.dot === 1 &&
       Math.abs(ss.wider.w / ss.wider.h - ss.before.w / ss.before.h) > 0.02 &&
+      Math.abs(ss.edge.h - ss.edge.before.h) > 2 &&
       ss.circle === 'circle' &&
       ss.square === 'square',
-    `frames: on the draw-speakers screen a corner resizes the frame freely and the Circle and Square buttons shape it (${JSON.stringify(ss)})`,
+    `frames: on the draw-speakers screen the corners and edges resize the frame freely, a dot rounds it and the Circle and Square buttons shape it (${JSON.stringify(ss)})`,
+  );
+  const mf = m.mainFit;
+  check(
+    mf && mf.width > 0.99 && mf.height < 0.9 && Math.abs(mf.bottom - 1) < 1e-6 && mf.mode === 'custom' && mf.base === 'pip',
+    `frames: the main picture reshaped to a wide rectangle is fitted into the canvas, at the bottom, the background fills the rest (${JSON.stringify(mf)})`,
   );
   check(
     m.presetReset?.mode === 'stack' && m.presetReset.radius === 0,
@@ -524,7 +537,7 @@ function checkUi() {
     `ui: preview menu (${(m.preview ?? []).join(' | ')})`,
   );
   check(
-    has(m.clip, 'Split at the playhead', 'Copy', 'Cut', 'Paste', 'Cross dissolve', 'Replace media', 'Delete'),
+    has(m.clip, 'Split at the playhead', 'Copy', 'Cut', 'Paste', 'Cross dissolve', 'Delete'),
     `ui: clip menu (${(m.clip ?? []).join(' | ')})`,
   );
   check(has(m.track, 'Lock track', 'track', 'Delete track'), `ui: track menu (${(m.track ?? []).join(' | ')})`);
@@ -558,6 +571,10 @@ function checkUi() {
       fr.framed.shorts === fr.before.shorts &&
       fr.framed.cardLength === fr.framed.clipLength,
     `ui: a template clicked in the gallery frames the short being edited, no new short (${JSON.stringify(fr?.framed)})`,
+  );
+  check(
+    fr?.framed.swapped?.id === 'post-x-dark' && fr.framed.swapped.name === 'Sam Doe',
+    `ui: the Dark switch swaps the post on the short for its dark twin and keeps the typed words (${JSON.stringify(fr?.framed.swapped)})`,
   );
   check(fr?.edited.name === 'Sam Doe', `ui: the template's fields change the card on the short (${fr?.edited.name})`);
   check(
@@ -655,12 +672,14 @@ function checkUi() {
   );
   check(
     !!ly &&
-      Math.abs(ly['pip-landscape']?.mainSrc?.w - 1) < 1e-6 &&
-      Math.abs(ly['pip-landscape'].mainSrc.h - 1) < 1e-6 &&
-      Math.abs(ly['pip-square']?.mainSrc?.h - 1) < 1e-6 &&
-      Math.abs(ly['pip-portrait']?.mainSrc?.h - 1) < 1e-6 &&
-      ly['pip-portrait'].mainSrc.w < 0.6,
-    'ui: the main picture of a picture-in-picture shows the whole video in landscape and a full-height slice in portrait, whatever order the formats are chosen in',
+      ly['pip-portrait']?.area === null &&
+      ly['pip-landscape']?.area?.height === 1 &&
+      Math.abs(ly['pip-landscape'].area.width * 1920 - 607.5) < 1 &&
+      Math.abs(ly['pip-square']?.area?.width * 1080 - 607.5) < 1 &&
+      Math.abs(ly['stack3-landscape']?.area?.width * 1920 - 607.5) < 1 &&
+      ly['stack3-portrait']?.area === null &&
+      Math.abs(ly['pip-landscape'].mainSrc.w - ly['pip-portrait'].mainSrc.w) < 1e-6,
+    'ui: changing the format keeps the layout in proportion (nothing squashed), fills the rest with the background, and the way back gives the layout back exactly',
   );
   check(
     !!ly &&
@@ -864,8 +883,13 @@ function checkTemplates() {
   if (!t) return check(false, 'templates: not run');
   const gallery = t.gallery;
   check(
-    gallery?.cards === 13 && gallery.blank.length === 0,
+    gallery?.cards === 12 && gallery.blank.length === 0,
     `templates: ${gallery?.cards} templates in the gallery, every thumbnail drawn${gallery?.blank?.length ? `; blank: ${gallery.blank.join(', ')}` : ''}`,
+  );
+  const gl = t.galleryLight;
+  check(
+    gl?.cards === 12 && gl.light === 12 && gl.bright >= 6,
+    `templates: the Light switch shows the light version of all twelve looks, drawn bright (${JSON.stringify(gl)})`,
   );
   check(
     t.gallerySearch === 0 && t.galleryButtons === 0 && t.noneFirst === true,
@@ -889,11 +913,6 @@ function checkTemplates() {
   check(
     !!e && e.streams.some((x) => x.startsWith('video')) && e.streams.some((x) => x.startsWith('audio')) && e.durationSec > 0.5,
     `profile: export has video and audio (${e?.streams?.join(', ')}; ${e?.durationSec?.toFixed(2)} s)`,
-  );
-  const r = t.replace;
-  check(
-    r?.ok && r.mediaChanged && r.effects >= 1 && r.fit === 'blur-fill' && r.sameLength,
-    `replace media: the clip shows the new file and keeps its effect and fit (${JSON.stringify(r)})`,
   );
   const rt = t.roundTrip;
   check(

@@ -1559,14 +1559,44 @@ const FRAME_APPS = {
 Object.assign(POST_APPS, FRAME_APPS);
 
 /** The looks that sit flat on the background (no box), like the thirteen of the gallery: kind-theme → background. */
-const FLAT_BG = { 'post-x-light': '#ffffff', 'post-x-dark': '#000000', 'post-linkedin-light': '#ffffff', 'post-threads-dark': '#101010' };
+const FLAT_BG = {
+  'post-x-light': '#ffffff',
+  'post-x-dark': '#000000',
+  'post-linkedin-light': '#ffffff',
+  'post-linkedin-dark': '#1b1f23',
+  'post-threads-light': '#ffffff',
+  'post-threads-dark': '#101010',
+};
 /** The flat versions of three cards have their own sizes (they match core/post-cards.ts, a test checks it). */
 POST_PLAN['post-x-flat'] = { fixed: 659, perLine: 60, mediaTop: 130, mediaPerLine: 60, x: 0, width: 940, height: 529, radius: 20 };
 POST_PLAN['post-threads-flat'] = { fixed: 659, perLine: 50, mediaTop: 130, mediaPerLine: 50, x: 0, width: 940, height: 529, radius: 20 };
 POST_PLAN['post-linkedin-flat'] = { fixed: 711, perLine: 52, mediaTop: 182, mediaPerLine: 52, x: 0, width: 940, height: 529, radius: 20 };
 
 /** The gallery's looks: drawn 1000 px wide on the 1080 frame (40 px beside the video) instead of their natural 940. */
+/** The light screen behind each one-off look (the dark ones keep the bg in their definition). */
+const LIGHT_BG = {
+  'post-hook': '#f4f4f7',
+  'post-podcast': '#e8ecf4',
+  'post-news': '#eef2f8',
+  'post-quote': '#f6f3ec',
+  'post-phone': '#ece8f7',
+  'post-glow': '#efe9fb',
+  'post-terminal': '#e9eef2',
+  'post-youtube': '#f4f4f4',
+  'post-comment': '#eef2f7',
+};
 const LOOK_IDS = new Set([
+  'hook-viral-light',
+  'podcast-studio-light',
+  'news-breaking-light',
+  'quote-cinema-light',
+  'phone-mockup-light',
+  'creator-glow-light',
+  'dev-terminal-light',
+  'youtube-shorts-banner-light',
+  'comment-spotlight-light',
+  'post-linkedin-dark',
+  'post-threads-light',
   'post-x-light',
   'post-x-dark',
   'post-linkedin-light',
@@ -1626,17 +1656,18 @@ const AVATAR_AT = {
   'post-comment': [38, 60, 64],
 };
 
-function postTemplate(kind, theme) {
+function postTemplate(kind, theme, variant) {
   const app = POST_APPS[kind];
   const single = !theme;
-  const id = single ? app.id : kind + '-' + theme;
+  const lightLook = single && variant === 'light';
+  const id = single ? (lightLook ? app.id + '-light' : app.id) : kind + '-' + theme;
   const look = LOOK_IDS.has(id);
   const s = look ? LOOK_SCALE : 1;
   const light = theme === 'light';
   const flat = !single && id in FLAT_BG;
   const plan = POST_PLAN[flat ? kind + '-flat' : kind];
   const lines = app.lines;
-  const bg = single ? app.bg : flat ? FLAT_BG[id] : light ? '#2b3a67' : '#e6eaf2';
+  const bg = single ? (lightLook ? LIGHT_BG[kind] : app.bg) : flat ? FLAT_BG[id] : light ? '#2b3a67' : '#e6eaf2';
   const yMul = (s * (plan.mediaPerLine - plan.perLine / 2)) / 1920;
   const yAdd = (960 + s * (plan.mediaTop - plan.fixed / 2)) / 1920;
   const main = clip('main', {
@@ -1671,13 +1702,13 @@ function postTemplate(kind, theme) {
   const data = {
     ...app.data,
     textLines: lines,
-    ...(single ? {} : { theme }),
+    ...(single ? { theme: lightLook ? 'light' : 'dark' } : { theme }),
     ...(flat ? { flat: true } : {}),
     ...(look ? { font: LOOK_FONT[kind], textSize: 100 } : {}),
   };
   add({
     id,
-    name: single ? app.name : app.label + ' post (' + theme + ')',
+    name: single ? app.name + (lightLook ? ' (light)' : '') : app.label + ' post (' + theme + ')',
     category: single ? app.category : 'social',
     description: single
       ? app.description
@@ -1686,7 +1717,7 @@ function postTemplate(kind, theme) {
         ' post card, like an embedded post. ' +
         (light ? 'Light' : 'Dark') +
         ' mode; switch the theme in the fields.',
-    tags: single ? app.tags : [...app.tags, theme + ' mode'],
+    tags: single ? [...app.tags, lightLook ? 'light mode' : 'dark mode'] : [...app.tags, theme + ' mode'],
     timing: mediaTiming('main', { stretch: ['main', 'post', 'bg', 'music', ...(avatar ? ['avatar'] : [])] }),
     short: shortOf(
       [
@@ -1732,7 +1763,7 @@ function postTemplate(kind, theme) {
         ],
         { group: 'Post', hint: 'More lines for a longer text. The video moves down with it.' },
       ),
-      ...(single ? [] : [selSlot('theme', 'Theme', theme, app.themes, field('post', 'theme'))]),
+      selSlot('theme', 'Theme', single ? (lightLook ? 'light' : 'dark') : theme, single ? THEME2 : app.themes, field('post', 'theme')),
       colorSlot('accent', app.accentLabel ?? 'Avatar colour', app.data.accent, field('post', 'accent'), { brand: 0 }),
       ...(app.extra ? app.extra('post') : []),
       ...(look
@@ -1758,8 +1789,10 @@ function postTemplate(kind, theme) {
   });
 }
 for (const kind of Object.keys(POST_APPS)) {
-  if (POST_APPS[kind].bg) postTemplate(kind, null);
-  else for (const theme of ['light', 'dark']) postTemplate(kind, theme);
+  if (POST_APPS[kind].bg) {
+    postTemplate(kind, null);
+    postTemplate(kind, null, 'light');
+  } else for (const theme of ['light', 'dark']) postTemplate(kind, theme);
 }
 
 /**
@@ -1769,17 +1802,28 @@ for (const kind of Object.keys(POST_APPS)) {
 const GALLERY = [
   ['post-x-light', 'Twitter / X (Light)', 'social'],
   ['post-x-dark', 'Twitter / X (Dark)', 'social'],
-  ['post-linkedin-light', 'LinkedIn Post (Pro)', 'social'],
-  ['post-threads-dark', 'Threads Minimalist', 'social'],
-  ['hook-viral', 'Viral TikTok / Reel Hook', 'hooks'],
-  ['podcast-studio', 'Podcast / Studio Show', 'talking'],
-  ['news-breaking', 'Breaking News Broadcast', 'broadcast'],
-  ['quote-cinema', 'Minimalist Cinema Quote', 'aesthetic'],
-  ['phone-mockup', 'Smartphone Mockup Frame', 'aesthetic'],
-  ['creator-glow', 'Creator Studio Glow', 'aesthetic'],
-  ['dev-terminal', 'Dev / Hacker Terminal', 'aesthetic'],
-  ['youtube-shorts-banner', 'YouTube Shorts Banner', 'social'],
-  ['comment-spotlight', 'Viral Comment Spotlight', 'hooks'],
+  ['post-linkedin-light', 'LinkedIn Post (Light)', 'social'],
+  ['post-linkedin-dark', 'LinkedIn Post (Dark)', 'social'],
+  ['post-threads-light', 'Threads Minimalist (Light)', 'social'],
+  ['post-threads-dark', 'Threads Minimalist (Dark)', 'social'],
+  ['hook-viral', 'Viral TikTok / Reel Hook (Dark)', 'hooks'],
+  ['hook-viral-light', 'Viral TikTok / Reel Hook (Light)', 'hooks'],
+  ['podcast-studio', 'Podcast / Studio Show (Dark)', 'talking'],
+  ['podcast-studio-light', 'Podcast / Studio Show (Light)', 'talking'],
+  ['news-breaking', 'Breaking News Broadcast (Dark)', 'broadcast'],
+  ['news-breaking-light', 'Breaking News Broadcast (Light)', 'broadcast'],
+  ['quote-cinema', 'Minimalist Cinema Quote (Dark)', 'aesthetic'],
+  ['quote-cinema-light', 'Minimalist Cinema Quote (Light)', 'aesthetic'],
+  ['phone-mockup', 'Smartphone Mockup Frame (Dark)', 'aesthetic'],
+  ['phone-mockup-light', 'Smartphone Mockup Frame (Light)', 'aesthetic'],
+  ['creator-glow', 'Creator Studio Glow (Dark)', 'aesthetic'],
+  ['creator-glow-light', 'Creator Studio Glow (Light)', 'aesthetic'],
+  ['dev-terminal', 'Dev / Hacker Terminal (Dark)', 'aesthetic'],
+  ['dev-terminal-light', 'Dev / Hacker Terminal (Light)', 'aesthetic'],
+  ['youtube-shorts-banner', 'YouTube Shorts Banner (Dark)', 'social'],
+  ['youtube-shorts-banner-light', 'YouTube Shorts Banner (Light)', 'social'],
+  ['comment-spotlight', 'Viral Comment Spotlight (Dark)', 'hooks'],
+  ['comment-spotlight-light', 'Viral Comment Spotlight (Light)', 'hooks'],
 ];
 for (const t of pack) {
   const g = GALLERY.find(([id]) => id === t.id);
@@ -1798,7 +1842,7 @@ export default {
   format: 1,
   id: 'templates',
   name: 'Templates',
-  version: 4,
+  version: 5,
   minAppVersion: '0.7.0',
   description:
     'Social post cards and posts with your video inside (X, Instagram, Threads, LinkedIn), viral hook, podcast, breaking news, cinema quote, phone, glow, terminal, Shorts and comment looks, gameplay and talking layouts, and text-driven shorts.',

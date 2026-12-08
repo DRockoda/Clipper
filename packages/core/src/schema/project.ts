@@ -315,6 +315,11 @@ export const LayoutSchema = z.object({
   /** The preset a custom layout came from (windows moved by hand), so the frames can be reset to it. */
   base: LayoutModeSchema.optional(),
   regions: z.array(RegionSchema).min(1).max(8),
+  /**
+   * Where the arrangement sits on the canvas (fractions), when the canvas is not the shape it was made for: it keeps its own
+   * proportions, is fitted into the canvas (bottom aligned) and the background fills the rest. Absent = the whole canvas.
+   */
+  area: RectSchema.optional(),
   background: LayoutBackgroundSchema.default({ type: 'blur', dim: 0.25 }),
   params: LayoutParamsSchema.prefault({}),
 });
