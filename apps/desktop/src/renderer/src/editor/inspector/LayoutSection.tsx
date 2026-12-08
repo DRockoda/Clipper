@@ -153,7 +153,7 @@ export function LayoutSection({ item }: { item: VideoItem }) {
           <p className="text-[11px] leading-snug text-subtle">
             {editing
               ? 'Drag each coloured rectangle over its speaker. Scrub the timeline to check other moments.'
-              : 'Drag a window on the preview to move it and pull its edges to resize it (Shift keeps its shape, Alt resizes from the centre); double-click it to move and zoom the video inside it. With three or more windows, drag one along the list below to change which is on top. To change layout part way through, put the playhead there, press Split here, then pick a layout for the new part.'}
+              : 'Drag a window on the preview to move it and pull a corner to resize it (its shape stays; Alt resizes from the centre, and Draw speakers changes the shape); double-click it to move and zoom the video inside it. With three or more windows, drag one along the list below to change which is on top. To change layout part way through, put the playhead there, press Split here, then pick a layout for the new part.'}
           </p>
 
           <div className="flex flex-wrap gap-1">

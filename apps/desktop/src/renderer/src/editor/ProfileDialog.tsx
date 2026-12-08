@@ -1,4 +1,5 @@
 import { listTransitions, newEffect, PLATFORM_PRESETS, slotDefaults, type Profile, type SlotValue, type Template } from '@clipper/core';
+import { hasSafeZoneLook } from './SafeZones';
 import { Button, cn, IconButton } from '@clipper/ui';
 import { Copy, FileDown, FileUp, ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -319,7 +320,7 @@ function Editor({
         <Labelled label="Safe zone">
           <select className={SELECT} value={profile.safeZoneId ?? ''} onChange={(e) => update({ safeZoneId: e.target.value || null })}>
             <option value="">None</option>
-            {library.safeZones.map((z) => (
+            {library.safeZones.filter(hasSafeZoneLook).map((z) => (
               <option key={z.id} value={z.id}>
                 {z.name}
               </option>

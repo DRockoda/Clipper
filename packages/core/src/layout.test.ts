@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { History } from './history';
-import { coverUv, hitTestLayer, layerCorners, layerGeometry, snapToGuides } from './layout';
+import { coverUv, hitTestLayer, layerCorners, layerGeometry, snapToGuides, withFitMode } from './layout';
 import { DEFAULT_CROP, DEFAULT_TRANSFORM } from './schema/project';
 
 const canvas = { width: 1080, height: 1920 };
@@ -81,5 +81,35 @@ describe('History', () => {
     const h = new History<number>(3);
     for (let i = 0; i < 10; i++) h.record(i, `s${i}`);
     expect(h.size).toBe(3);
+  });
+});
+
+describe('withFitMode', () => {
+  const canvas = { width: 1080, height: 1920 };
+  const source = { width: 1920, height: 1080 };
+  const layer = { fit: 'fill' as const, crop: { ...DEFAULT_CROP }, transform: { ...DEFAULT_TRANSFORM, scale: 0.318 }, keyframes: {} };
+
+  it('keeps the size the picture shows when Fill becomes Blur fill', () => {
+    const before = layerGeometry(canvas, source, layer);
+    const next = withFitMode(layer, 'blur-fill', canvas, source);
+    const after = layerGeometry(canvas, source, next);
+    expect(next.fit).toBe('blur-fill');
+    expect(after.width).toBeCloseTo(before.width, 6);
+    expect(after.height).toBeCloseTo(before.height, 6);
+  });
+
+  it('rescales scale keyframes too and returns to the same scale going back', () => {
+    const keyed = { ...layer, keyframes: { 'transform.scale': [{ t: 0, v: 0.5, ease: 'linear' as const }] } };
+    const fit = withFitMode(keyed, 'fit', canvas, source);
+    // Fill is 1920/1080 → 3413 wide here, Fit is 1080 wide: the same size needs 3.16 times the scale.
+    expect(fit.keyframes['transform.scale']?.[0]?.v).toBeCloseTo(0.5 * (3413.333 / 1080), 2);
+    const back = withFitMode(fit, 'fill', canvas, source);
+    expect(back.transform.scale).toBeCloseTo(0.318, 9);
+  });
+
+  it('does nothing when the mode is the same, and Fit to Blur fill keeps the scale', () => {
+    expect(withFitMode(layer, 'fill', canvas, source)).toBe(layer);
+    const fit = { ...layer, fit: 'fit' as const };
+    expect(withFitMode(fit, 'blur-fill', canvas, source).transform.scale).toBe(0.318);
   });
 });

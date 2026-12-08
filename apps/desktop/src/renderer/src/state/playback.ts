@@ -24,7 +24,7 @@ export const usePlayback = create<PlaybackState>(() => ({
   contextKey: null,
   quality: readQuality(),
   safeZones: localStorage.getItem('clipper.safeZones') === '1',
-  safeZoneId: localStorage.getItem('clipper.safeZone') ?? 'all-vertical',
+  safeZoneId: localStorage.getItem('clipper.safeZone') ?? 'tiktok',
 }));
 
 let player: TimelinePlayer | null = null;

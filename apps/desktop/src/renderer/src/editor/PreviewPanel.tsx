@@ -24,10 +24,10 @@ import {
 import { NumberField, Segmented, useElementSize } from './common';
 import { LayoutWindows, SourceRects, useLayoutItem } from './LayoutOverlay';
 import { MaskOverlay } from './MaskOverlay';
-import { setShortFormat } from '../state/templates';
+import { setShortFormat, showCanvasOptions } from '../state/templates';
 import { openContextMenu, type ContextMenuItem } from './ContextMenu';
 import { PlaybackBar } from './PlaybackBar';
-import { SafeZones } from './SafeZones';
+import { hasSafeZoneLook, SafeZones } from './SafeZones';
 import { TransformOverlay } from './TransformOverlay';
 
 /** The short (or source clip) the preview shows, and the key its playhead is remembered under. */
@@ -140,7 +140,7 @@ export function PreviewPanel() {
     player.setOutputSize(w, (w * shown.canvas.height) / shown.canvas.width);
   }, [display.width, display.height, quality, shown]);
 
-  const shapeZones = short ? allZones.filter((z) => z.aspect === frameShape(short.canvas)) : [];
+  const shapeZones = short ? allZones.filter((z) => z.aspect === frameShape(short.canvas) && hasSafeZoneLook(z)) : [];
   const zone = shapeZones.find((z) => z.id === safeZoneId) ?? shapeZones[0] ?? null;
 
   return (
@@ -197,6 +197,11 @@ export function PreviewPanel() {
       <div
         ref={stageRef}
         className="relative m-3 flex min-h-0 flex-1 items-center justify-center"
+        data-preview-stage
+        // The empty space round the picture (as in Photoshop's pasteboard): clicking it opens the canvas settings.
+        onPointerDown={(e) => {
+          if (e.button === 0 && e.target === e.currentTarget && mode === 'timeline' && short) showCanvasOptions();
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           openContextMenu(e.clientX, e.clientY, previewMenu(shapeZones, zone?.id ?? null, safeZones, quality, !!short));

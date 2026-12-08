@@ -317,7 +317,7 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
   return (
     <div
       ref={rootRef}
-      className="absolute inset-0 overflow-hidden"
+      className="absolute inset-0"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

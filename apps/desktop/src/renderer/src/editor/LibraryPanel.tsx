@@ -19,7 +19,7 @@ import { useState, type MouseEvent, type ReactNode } from 'react';
 import { useContent } from '../state/content';
 import { activeShort, addEffectTo, addTextFromPreset, addTransitionAt, applyEffectPresetTo, useEditor } from '../state/editor';
 import { shortTime } from '../state/playback';
-import { removePreset, saveTextPreset, usePresets } from '../state/presets';
+import { removePreset, saveTextPreset, useTextLibraryTab, usePresets } from '../state/presets';
 import { addTemplateText, useAllTemplates } from '../state/templates';
 import { addSelectedTextToProfile, removeProfileTextPreset, useActiveProfile } from '../state/profiles';
 import { Segmented } from './common';
@@ -224,7 +224,8 @@ function addSaved(p: { style: Partial<TextStyle>; animation?: TextPreset['animat
 }
 
 export function TextLibrary() {
-  const [tab, setTab] = useState<'presets' | 'saved'>('presets');
+  const tab = useTextLibraryTab((s) => s.tab);
+  const setTab = (t: 'presets' | 'saved'): void => useTextLibraryTab.setState({ tab: t });
   const saved = usePresets((s) => s.text);
   const presets = useContent((s) => s.library.textPresets);
   const hasShort = useEditor((s) => !!activeShort(s));
@@ -283,28 +284,34 @@ function SavedStyles({
       >
         Save the selected text's style
       </button>
-      <Group title="Your own text">
-        <div className="grid grid-cols-2 gap-1.5">
-          <CustomTextTile />
-          {saved.map((p) => (
-            <TextCard
-              key={p.id}
-              name={p.name}
-              text={{ content: p.name, style: p.style, animation: p.animation }}
-              onAdd={() => addSaved(p)}
-              onRemove={() => void removePreset('text', p.id)}
-              onMenu={(e) =>
-                textCardMenu(
-                  e,
-                  p.name,
-                  () => addSaved(p),
-                  () => void removePreset('text', p.id),
-                )
-              }
-            />
-          ))}
-        </div>
-      </Group>
+      {saved.length === 0 && (
+        <p className="mb-2 rounded-md border border-dashed border-border p-3 text-center text-[11px] text-subtle">
+          Nothing saved yet. Select a text on the timeline and save its style here, or use the bookmark in the Inspector.
+        </p>
+      )}
+      {saved.length > 0 && (
+        <Group title="Your own text">
+          <div className="grid grid-cols-2 gap-1.5">
+            {saved.map((p) => (
+              <TextCard
+                key={p.id}
+                name={p.name}
+                text={{ content: p.name, style: p.style, animation: p.animation }}
+                onAdd={() => addSaved(p)}
+                onRemove={() => void removePreset('text', p.id)}
+                onMenu={(e) =>
+                  textCardMenu(
+                    e,
+                    p.name,
+                    () => addSaved(p),
+                    () => void removePreset('text', p.id),
+                  )
+                }
+              />
+            ))}
+          </div>
+        </Group>
+      )}
       {profile && (
         <Group title={`${profile.name} styles`}>
           <div className="grid grid-cols-2 gap-1.5">
@@ -344,6 +351,11 @@ function SavedStyles({
 function PresetStyles({ presets }: { presets: readonly TextPreset[] }) {
   return (
     <>
+      <Group title="Custom">
+        <div className="grid grid-cols-2 gap-1.5">
+          <CustomTextTile />
+        </div>
+      </Group>
       {TEXT_CATEGORIES.map((c) => (
         <Group key={c.id} title={c.label}>
           <div className="grid grid-cols-2 gap-1.5">

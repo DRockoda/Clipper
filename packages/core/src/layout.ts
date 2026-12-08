@@ -1,4 +1,4 @@
-import type { Crop, FitMode, Transform } from './schema/project';
+import type { Crop, FitMode, Keyframes, Transform } from './schema/project';
 
 /**
  * Where a visual layer lands on the canvas. One function used by the preview, the exporter and
@@ -46,6 +46,30 @@ export function fitSize(canvas: Size, source: Size, fit: FitMode): Size {
   const sy = canvas.height / source.height;
   const s = fit === 'fill' ? Math.max(sx, sy) : Math.min(sx, sy);
   return { width: source.width * s, height: source.height * s };
+}
+
+/**
+ * Switches a clip between Fill, Fit and Blur fill without changing the size it shows: Fill and Fit give the picture
+ * different base sizes, so the scale (and any scale keyframes) are rescaled to match.
+ */
+export function withFitMode<T extends { fit: FitMode; crop: Crop; transform: Transform; keyframes: Keyframes }>(
+  item: T,
+  fit: FitMode,
+  canvas: Size,
+  source: Size,
+): T {
+  if (item.fit === fit) return item;
+  const cropped = {
+    width: source.width * Math.max(0, 1 - item.crop.left - item.crop.right),
+    height: source.height * Math.max(0, 1 - item.crop.top - item.crop.bottom),
+  };
+  const before = fitSize(canvas, cropped, item.fit).width;
+  const after = fitSize(canvas, cropped, fit).width;
+  const k = before > 0 && after > 0 ? before / after : 1;
+  if (Math.abs(k - 1) < 1e-9) return { ...item, fit };
+  const track = item.keyframes['transform.scale'];
+  const keyframes = track ? { ...item.keyframes, 'transform.scale': track.map((p) => ({ ...p, v: p.v * k })) } : item.keyframes;
+  return { ...item, fit, keyframes, transform: { ...item.transform, scale: item.transform.scale * k } };
 }
 
 export function layerGeometry(canvas: Size, source: Size, layer: VisualLayer): LayerGeometry {

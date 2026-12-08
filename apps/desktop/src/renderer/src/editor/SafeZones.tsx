@@ -27,37 +27,27 @@ import type { CSSProperties, ReactNode } from 'react';
 /**
  * What a viewer sees laid over the video. For the platforms the app knows (TikTok, Instagram Reels, YouTube Shorts) this
  * is a stand-in of that app's screen: the tabs along the top, the like / comment / share column, the name and caption
- * and the bar along the bottom, drawn with the icons and sample words so it is easy to judge where text can go. Zones
- * from a content pack the app has no stand-in for fall back to shaded boxes. Zones come from content packs, so they can follow app redesigns.
+ * and the bar along the bottom, drawn with the icons and sample words so it is easy to judge where text can go. There
+ * are no plain shaded boxes: a zone the app has no stand-in for shows nothing (and is not offered, see `hasSafeZoneLook`).
  */
 export function SafeZones({ zone, width }: { zone: SafeZone; width: number; height?: number }) {
-  const mock = zone.regions.length >= 4 && MOCKS[zone.id] ? MOCKS[zone.id]! : null;
+  const mock = zoneLook(zone);
+  if (!mock) return null;
   return (
     <div
       className="pointer-events-none absolute inset-0 overflow-hidden"
       data-safe-zone={zone.id}
       data-safe-zone-mock={mock ? zone.id : undefined}
     >
-      {mock ? <Mock zone={zone} width={width} look={mock} /> : <Shaded zone={zone} />}
+      <Mock zone={zone} width={width} look={mock} />
     </div>
   );
 }
 
-/** Plain shaded boxes: the fallback for a zone the app has no stand-in screen for. */
-function Shaded({ zone }: { zone: SafeZone }) {
-  const pc = (v: number): string => `${v * 100}%`;
-  return (
-    <>
-      {zone.regions.map((r, i) => (
-        <div
-          key={i}
-          className="absolute overflow-hidden bg-black/40"
-          style={{ left: pc(r.x), top: pc(r.y), width: pc(r.w), height: pc(r.h) }}
-        ></div>
-      ))}
-    </>
-  );
-}
+const zoneLook = (zone: SafeZone): Look | null => (zone.regions.length >= 4 && MOCKS[zone.id] ? MOCKS[zone.id]! : null);
+
+/** Whether the app has a stand-in screen (icons and sample words) for this zone; only those are offered. */
+export const hasSafeZoneLook = (zone: SafeZone): boolean => zoneLook(zone) !== null;
 
 // ---------------------------------------------------------------------------------------------
 // The stand-in screens

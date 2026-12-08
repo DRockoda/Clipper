@@ -55,12 +55,38 @@ function renumber(tracks: Track[]): Track[] {
   return tracks.map((t) => ({ ...t, name: t.kind === 'video' ? `V${++v}` : `A${++a}` }));
 }
 
+type OriginalClip = NonNullable<NonNullable<Short['templateRef']>['applied']>['clips'][number];
+
+/**
+ * What the clips of a framed short were before the frame. A clip cut out of a framed one (split, duplicated, pasted) is a copy
+ * of its frame, so it has no record of its own: it gets the record of the framed clip of the same video it is a copy of (the
+ * nearest one that is framed exactly the same way), or it would keep the frame's window, fill and effects when the frame goes.
+ */
+function originalsOf(short: Short, clips: readonly OriginalClip[]): Map<string, OriginalClip> {
+  const original = new Map(clips.map((c) => [c.id, c]));
+  const items = short.tracks.flatMap((t) => (t.kind === 'video' ? t.items : [])).filter((it): it is VideoItem => it.type === 'video');
+  const known = items.filter((it) => original.has(it.id));
+  const framing = (it: VideoItem): string => JSON.stringify([it.layout, it.fit, it.transform]);
+  for (const it of items) {
+    if (original.has(it.id) || it.slotId) continue;
+    const key = framing(it);
+    let parent: VideoItem | undefined;
+    for (const k of known) {
+      if (k.mediaId !== it.mediaId || framing(k) !== key) continue;
+      if (!parent || Math.abs(k.start - it.start) < Math.abs(parent.start - it.start)) parent = k;
+    }
+    const record = parent && original.get(parent.id);
+    if (record) original.set(it.id, { ...record, id: it.id });
+  }
+  return original;
+}
+
 /** Takes a template off: its added tracks go and the clips and the canvas are as they were. */
 export function unframeTemplate(short: Short): Short {
   const applied = short.templateRef?.applied;
   if (!applied) return short;
   const added = new Set(applied.trackIds);
-  const original = new Map(applied.clips.map((c) => [c.id, c]));
+  const original = originalsOf(short, applied.clips);
   const tracks = short.tracks.flatMap((t): Track[] => {
     if (added.has(t.id)) {
       // Whatever you put on such a track yourself stays; the template's own items go.

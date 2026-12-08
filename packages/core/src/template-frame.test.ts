@@ -6,10 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { ContentPackSchema } from './content';
 import { postGeometry } from './post-cards';
 import { createShort } from './project';
-import { ShortSchema, type Short } from './schema/project';
+import { ShortSchema, type Short, type VideoItem } from './schema/project';
 import { slotDefaults, type MediaInfo } from './template';
 import { canFrame, extraMediaSlots, frameWithTemplate, isFramed, needsFraming, unframeTemplate } from './template-frame';
-import { shortDuration } from './timeline';
+import { shortDuration, splitAt } from './timeline';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pack = ContentPackSchema.parse(JSON.parse(readFileSync(join(here, '../../../content/packs/templates.json'), 'utf8')));
@@ -117,6 +117,31 @@ describe('templates put on a short', () => {
     expect(back.templateRef).toBeUndefined();
     expect(back.canvas).toEqual(before.canvas);
     expect(back.tracks).toEqual(before.tracks);
+  });
+
+  it('takes the frame off the parts of a clip that was cut after the template went on', () => {
+    const t = tpl('post-x-light');
+    const before = withClip();
+    const framed = frameWithTemplate(before, t, slotDefaults(t), { media });
+    // Cut twice, the way the app does it: each part is a copy of the framed clip, and the short is framed again for the new parts.
+    const cutOnce = splitAt(framed, 5_000_000).short;
+    const cutTwice = splitAt(frameWithTemplate(cutOnce, t, slotDefaults(t), { media }), 8_000_000).short;
+    const again = frameWithTemplate(cutTwice, t, slotDefaults(t), { media });
+    const plain = (short: Short) => short.tracks.flatMap((x) => x.items).filter((i): i is VideoItem => i.type === 'video');
+    expect(plain(again)).toHaveLength(3);
+    for (const shorts of [cutTwice, again]) {
+      const back = unframeTemplate(shorts);
+      expect(isFramed(back)).toBe(false);
+      const clips = plain(back);
+      expect(clips).toHaveLength(3);
+      for (const clip of clips) {
+        // No window, fill, size or effect of the frame is left on any part.
+        expect(clip.layout).toBeNull();
+        expect(clip.fit).toBe(plain(before)[0]!.fit);
+        expect(clip.transform).toEqual(plain(before)[0]!.transform);
+        expect(clip.effects).toEqual(plain(before)[0]!.effects);
+      }
+    }
   });
 
   it('changing the template or its values replaces the earlier one', () => {

@@ -21,6 +21,7 @@ import {
   transitionValues,
   updateTransition,
   valueAt,
+  withFitMode,
   type AudioItem,
   type Crop,
   type Duck,
@@ -118,6 +119,8 @@ const TRANSFORM_PATHS = ['transform.x', 'transform.y', 'transform.scale', 'trans
 function TransformSection({ item }: { item: VisualItem }) {
   const edit = useItemEdit<VisualItem>(item.id);
   const t = item.transform;
+  const media = useEditor((s) => mediaAsset(item.type === 'video' ? item.mediaId : null, s));
+  const canvas = useEditor((s) => activeShort(s)?.canvas);
   const flip = (patch: Partial<VisualItem['transform']>): void =>
     edit.change('Flip', (it) => ({ ...it, transform: { ...it.transform, ...patch } }), true);
 
@@ -154,7 +157,17 @@ function TransformSection({ item }: { item: VisualItem }) {
       {item.type === 'video' && !item.layout && (
         <Segmented<FitMode>
           value={item.fit}
-          onChange={(fit) => edit.change('Fit', (it) => ({ ...it, fit }) as VisualItem, true)}
+          // The picture keeps the size it shows: Fill and Fit measure the scale from different sizes.
+          onChange={(fit) =>
+            edit.change(
+              'Fit',
+              (it) =>
+                canvas && it.type === 'video'
+                  ? withFitMode(it, fit, canvas, { width: media?.width || 1920, height: media?.height || 1080 })
+                  : ({ ...it, fit } as VisualItem),
+              true,
+            )
+          }
           options={[
             { value: 'fill', label: 'Fill', title: 'Cover the whole frame (crops the sides)' },
             { value: 'fit', label: 'Fit', title: 'Show the whole picture (bars)' },

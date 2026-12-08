@@ -5,6 +5,9 @@ import { notify } from './editor';
 /** The user's saved effect stacks and text styles, kept in step with main's presets file. */
 export const usePresets = create<PresetsFile>(() => ({ version: 1, effects: [], text: [] }));
 
+/** Which half of the Text tab is open: saving a style (from the tab or the Inspector) opens Saved, where it appears. */
+export const useTextLibraryTab = create<{ tab: 'presets' | 'saved' }>(() => ({ tab: 'presets' }));
+
 export function loadPresets(): void {
   window.clipper.presets
     .list()
@@ -26,7 +29,10 @@ export function saveEffectPreset(name: string, effects: EffectStackPreset['effec
 }
 
 export function saveTextPreset(name: string, style: TextStylePreset['style'], animation: TextStylePreset['animation']): Promise<void> {
-  return run(window.clipper.presets.save('text', { id: newPresetId(), name, style, animation }), `Saved “${name}” to My styles.`);
+  return run(
+    window.clipper.presets.save('text', { id: newPresetId(), name, style, animation }),
+    `Saved “${name}” to the Saved tab of Text.`,
+  ).then(() => useTextLibraryTab.setState({ tab: 'saved' }));
 }
 
 export function removePreset(kind: 'effects' | 'text', id: string): Promise<void> {

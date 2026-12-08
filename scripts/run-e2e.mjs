@@ -392,8 +392,8 @@ function checkFrames() {
     'frames: a picture-in-picture window starts as a square with square corners in its corner',
   );
   check(
-    m.handles?.handles === 8 && m.handles.radius === 0,
-    `frames: the selected window has 4 corner and 4 edge handles to resize it and no round handle on the canvas (${m.handles?.handles} + ${m.handles?.radius})`,
+    m.handles?.handles === 4 && m.handles.radius === 0,
+    `frames: the selected window has 4 corner handles to resize it (no edge handles) and no round handle on the canvas (${m.handles?.handles} + ${m.handles?.radius})`,
   );
   check(
     m.moved?.pipX !== null && m.moved?.pipY !== null && m.moved.mode === 'pip',
@@ -401,13 +401,8 @@ function checkFrames() {
   );
   const e = m.edge;
   check(
-    e && e.after.w > e.before.w + 4 && Math.abs(e.after.h - e.before.h) <= 2 && e.aspect < 1,
-    `frames: an edge handle stretches the window to a rectangle (${Math.round(e?.before.w)}×${Math.round(e?.before.h)} to ${Math.round(e?.after.w)}×${Math.round(e?.after.h)})`,
-  );
-  const d = m.edgeDown;
-  check(
-    d && d.after.h > d.before.h + 2 && Math.abs(d.after.w - d.before.w) <= 2,
-    `frames: the bottom edge changes only the height (${Math.round(d?.before.h)} to ${Math.round(d?.after.h)})`,
+    e && e.edgeHandles === 0 && e.after.w > e.before.w + 4 && Math.abs(e.after.w / e.after.h - e.before.w / e.before.h) < 0.03,
+    `frames: a corner handle resizes the window and keeps its shape, and no edge can be pulled (${Math.round(e?.before.w)}×${Math.round(e?.before.h)} to ${Math.round(e?.after.w)}×${Math.round(e?.after.h)})`,
   );
   const r = m.radius;
   check(
@@ -452,7 +447,7 @@ function checkFrames() {
       ct.dstSame === true &&
       ct.zoomedIn === true &&
       ct.ended === true &&
-      ct.handlesBack === 8 &&
+      ct.handlesBack === 4 &&
       ct.windowMovesAgain === true &&
       ct.srcKept === true,
     `frames: double-click positions the video inside the window (move, zoom with dots off the corners, the hidden part greyed), no OK button, clicking away sets it and then a drag moves the whole window (${JSON.stringify(ct)})`,
@@ -461,11 +456,37 @@ function checkFrames() {
     m.drawAway?.before === true && m.drawAway.done === false && m.drawAway.after === false,
     `frames: the draw-speakers screen has no Done button and clicking away finishes it (${JSON.stringify(m.drawAway)})`,
   );
+  const sc = m.sourceCircle;
+  check(
+    sc && sc.shape === 'circle' && Math.abs(sc.srcAspect - 1) < 0.01,
+    `frames: pulling the round dot all the way on a frame of any shape makes a perfect circle (${JSON.stringify(sc)})`,
+  );
+  const ci = m.circle;
+  check(
+    ci && ci.handles === 4 && ci.edges === 0 && Math.abs(ci.ratioAfter - ci.ratioBefore) < 0.02 && ci.shapeAfter === 'circle',
+    `frames: a circle window shows only its corner handles and keeps its shape when resized (${JSON.stringify(ci)})`,
+  );
+  const ou = m.outside;
+  check(
+    ou &&
+      ou.outsideHit === 'nw' &&
+      ou.afterWhite.selected === 0 &&
+      ou.afterWhite.canvas === true &&
+      ou.afterWhite.fill === true &&
+      ou.fillColour === 'color' &&
+      ou.fillBlur === 'blur' &&
+      ou.hasCrop === false,
+    `frames: a window's handles show outside the canvas, a click on the empty space opens the canvas settings, and their fill (blur or colour) reaches the layout's background (${JSON.stringify(ou)})`,
+  );
+  const cu = m.cutThenUnframe;
+  check(
+    cu && cu.clips === 3 && cu.layouts === 0 && cu.framed === false && cu.fits.length === 1 && cu.fits[0] === 'fill',
+    `frames: clips cut after a preset went on lose its window when it is taken off, and the fill reaches every part (${JSON.stringify(cu)})`,
+  );
   const ly = m.layers;
   check(
     ly &&
-      ly.under.covered === true &&
-      ly.under.hit === 'n' &&
+      ly.under.hit === 'nw' &&
       ly.moved3.length === 4 &&
       ly.moved3[1] === ly.stackBefore[3] &&
       ly.moved3[2] === ly.stackBefore[1] &&
@@ -473,7 +494,7 @@ function checkFrames() {
       ly.mainFixed === true &&
       ly.toMainSame === true &&
       ly.reorderMode === 'custom',
-    `frames: the selected window's side can be taken under another window, and a window dragged in the list moves up or down the stack while the main window stays first (${JSON.stringify(ly)})`,
+    `frames: the selected window's corner handles sit above the windows, and a window dragged in the list moves up or down the stack while the main window stays first (${JSON.stringify(ly)})`,
   );
   const ss = m.sourceShapes;
   check(
@@ -521,6 +542,10 @@ function checkFrames() {
   );
   const c = m.custom;
   check(c?.added === 1 && c.content === 'Your text', 'frames: "Custom text" adds a plain text clip to edit');
+  check(
+    m.savedTab?.customHere === false && m.savedTab?.empty === true,
+    `frames: the Saved half of the Text tab starts empty, with Custom text in Presets (${JSON.stringify(m.savedTab)})`,
+  );
   check(
     c?.font === 'Pacifico' && c.italic === true && c.underline === true && c.loaded === true,
     `frames: its font, italic and underline can be changed (${c?.font}, italic ${c?.italic}, underline ${c?.underline})`,
@@ -1172,6 +1197,10 @@ if (content) {
         c.textPresets.includes('hook-neon') &&
         ['all-vertical', 'tiktok', 'reels', 'shorts'].every((z) => c.zones.includes(z)),
       `content: ${c.looks.length} looks in the Filter effect, ${c.starters.length} starter presets, ${c.textPresets.length} text presets, zones ${c.zones.join(', ')}`,
+    );
+    check(
+      c.oldChoice?.mock === true && c.oldChoice.boxes === 0 && !c.oldChoice.options.includes('all-vertical'),
+      `content: there are no plain shaded safe-zone boxes: the old "All platforms" choice shows an app's screen and is not offered (${JSON.stringify(c.oldChoice)})`,
     );
     check(c.zoneShown === 'tiktok', `content: preview shows the ${c.zoneShown} safe zones`);
     check(

@@ -75,9 +75,8 @@ const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
 /** A resize handle: a corner changes both sides, an edge one side. */
 type Handle = Corner | 'n' | 's' | 'e' | 'w';
 const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
-const EDGES: Array<'n' | 's' | 'e' | 'w'> = ['n', 's', 'e', 'w'];
-/** Screen pixels of the strip along a selected window's side that can be pulled. */
-const EDGE_GRAB = 8;
+/** A window is only resized from its corners and in proportion: its shape is changed on the draw-speakers screen. */
+const CORNER_HANDLES: Handle[] = ['nw', 'ne', 'se', 'sw'];
 const CURSOR: Record<Handle, string> = {
   nw: 'nwse-resize',
   se: 'nwse-resize',
@@ -114,7 +113,7 @@ type SourceDrag =
       item: VideoItem;
       local: Micros;
     }
-  | { kind: 'radius'; region: string; dst: UvRect; item: VideoItem };
+  | { kind: 'radius'; region: string; dst: UvRect; src: UvRect; main: boolean; box: UvRect; item: VideoItem; local: Micros };
 
 /**
  * While speakers are being picked out, the preview shows the clip's whole source frame and this draws a rectangle for each
@@ -187,6 +186,30 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
     );
   };
 
+  /**
+   * The corner dot pulled all the way makes a circle: the frame becomes a true square (as wide as its shorter side, around the same
+   * centre), so the window is a perfect circle that stays one when it is resized afterwards. Pulled back, the frame is as it was.
+   */
+  const applyCircle = (d: Extract<SourceDrag, { kind: 'radius' }>): void => {
+    const side = Math.min(d.src.width * source.width, d.src.height * source.height);
+    const w = side / source.width;
+    const h = side / source.height;
+    const square: UvRect = { x: d.src.x + d.src.width / 2 - w / 2, y: d.src.y + d.src.height / 2 - h / 2, width: w, height: h };
+    previewShortGesture((s) =>
+      updateItem<VideoItem>(s, item.id, () => {
+        if (d.region === pipWindowId) {
+          const px = dstPixels(d.dst, canvas);
+          const pipSize = Math.min(0.9, Math.max(0.1, Math.min(px.width, px.height) / canvas.width));
+          const next = setLayoutParams(d.item, { pipAspect: 1, pipSize, pipRadius: (pipSize * 1080) / 2 }, canvas, source);
+          return writeRect(next, d.region, 'src', d.local, square);
+        }
+        const dst = containRect(1, d.box, canvas, d.main ? 'bottom' : 'center');
+        const next = writeRect(writeRect(makeCustom(d.item), d.region, 'dst', d.local, dst), d.region, 'src', d.local, square);
+        return updateRegion(next, d.region, { radius: maxWindowRadius(dst, canvas) });
+      }),
+    );
+  };
+
   const startMove = (e: React.PointerEvent, r: ResolvedRegion): void => {
     if (e.button !== 0) return;
     selectRegion(r.id);
@@ -220,7 +243,17 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
   const startRadius = (e: React.PointerEvent, r: ResolvedRegion): void => {
     if (e.button !== 0) return;
     beginGesture();
-    drag.current = { kind: 'radius', region: r.id, dst: r.dst, item };
+    const main = r.id === mainId;
+    drag.current = {
+      kind: 'radius',
+      region: r.id,
+      dst: r.dst,
+      src: r.src,
+      main,
+      box: main && layout ? layoutBox(layout) : r.dst,
+      item,
+      local,
+    };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     e.stopPropagation();
     e.preventDefault();
@@ -249,7 +282,8 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
         else if (rs <= 3) rs = 0;
       }
       const max = maxWindowRadius(d.dst, canvas);
-      applyRadius(d, rs >= maxS ? max : Math.min(max, (rs / maxS) * max));
+      if (rs >= maxS) applyCircle(d);
+      else applyRadius(d, Math.min(max, (rs / maxS) * max));
       return;
     }
     // Alt resizes from the centre, Shift keeps the proportions (both can be held, and are read as the pointer moves).
@@ -359,20 +393,30 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
 
 type WindowDrag =
   | { kind: 'move'; region: string; x0: number; y0: number; rect: UvRect; item: VideoItem; local: Micros }
-  | { kind: 'resize'; region: string; handle: Handle; rect: UvRect; src: UvRect; main: boolean; item: VideoItem; local: Micros }
+  | {
+      kind: 'resize';
+      region: string;
+      handle: Handle;
+      rect: UvRect;
+      src: UvRect;
+      main: boolean;
+      /** A circle is resized in proportion and stays a circle. */
+      circle: boolean;
+      item: VideoItem;
+      local: Micros;
+    }
   | { kind: 'pan'; region: string; x0: number; y0: number; src: UvRect; dst: UvRect; item: VideoItem; local: Micros }
   | { kind: 'zoom'; region: string; src: UvRect; cx: number; cy: number; d0: number; item: VideoItem; local: Micros }
   | { kind: 'divider'; item: VideoItem };
 
 /** Screen pixels within which a window snaps to the frame's centre and edges. */
 const SNAP = 6;
-/** How far the zoom handles sit off the window's corners (screen pixels), and the least they keep from the frame's edge. */
+/** How far the zoom handles sit off the window's corners (screen pixels). */
 const ZOOM_OFFSET = 16;
-const ZOOM_EDGE = 10;
 
 /**
- * The windows of the selected layout clip on the canvas. Drag a window to move it, a corner or an edge of the selected one to
- * resize it (Shift keeps its proportions, Alt resizes from the centre, Ctrl turns snapping off), the line between two stacked or side-by-side windows to change
+ * The windows of the selected layout clip on the canvas. Drag a window to move it, a corner of the selected one to
+ * resize it in proportion (Alt resizes from the centre, Ctrl turns snapping off), the line between two stacked or side-by-side windows to change
  * the split. Moving or resizing by hand turns a preset into a custom layout; a picture-in-picture window instead stays one: it
  * goes where it is dropped, or settles into the preset corner when dropped near it. The main picture shows as much of the video
  * as fits whatever shape it is given. Double-click a window to position the video inside it, as in a video editor: drag the
@@ -408,6 +452,20 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
   const mainId = mainRegionId(layout);
   const canvas = short.canvas;
 
+  // A circle keeps its shape: it is only resized from its corners, and always in proportion.
+  const keepsShape = (id: string): boolean => {
+    const r = resolved.regions.find((x) => x.id === id);
+    if (!r) return false;
+    // Close enough counts (a frame drawn by hand can be a pixel or two off square): it is then kept a perfect circle.
+    const px = dstPixels(r.dst, canvas);
+    const side = Math.min(px.width, px.height);
+    return (
+      r.radius > 0 &&
+      Math.abs(px.width - px.height) <= Math.max(1.5, side * 0.03) &&
+      r.radius >= maxWindowRadius(r.dst, canvas) - Math.max(0.5, side * 0.01)
+    );
+  };
+
   const toScreen = (r: UvRect): UvRect => ({ x: r.x * width, y: r.y * height, width: r.width * width, height: r.height * height });
   const pointer = (e: { clientX: number; clientY: number }): { x: number; y: number } => {
     const b = rootRef.current!.getBoundingClientRect();
@@ -423,7 +481,8 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
     // A picture-in-picture window is written as a plain rectangle while dragged and becomes parameters on release.
     previewShortGesture((s) =>
       updateItem<VideoItem>(s, item.id, () => {
-        const next = writeRect(pipWindow(d.region) ? d.item : makeCustom(d.item), d.region, 'dst', d.local, r);
+        let next = writeRect(pipWindow(d.region) ? d.item : makeCustom(d.item), d.region, 'dst', d.local, r);
+        if (d.kind === 'resize' && d.circle) next = updateRegion(next, d.region, { radius: maxWindowRadius(r, canvas) });
         return src ? writeRect(next, d.region, 'src', d.local, src) : next;
       }),
     );
@@ -479,10 +538,10 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
       // A window stays on the canvas.
       apply(d, { ...d.rect, x: Math.min(Math.max(0, 1 - w), Math.max(0, x)), y: Math.min(Math.max(0, 1 - h), Math.max(0, y)) });
     } else if (d.kind === 'resize') {
-      // Alt resizes from the centre, Shift keeps the proportions, Ctrl turns the snapping off.
+      // Always in proportion (the shape is changed on the draw-speakers screen); Alt resizes from the centre, Ctrl turns the snapping off.
       const rect = resizeRect(d.rect, d.handle, p, {
         fromCentre: e.altKey,
-        keepRatio: e.shiftKey,
+        keepRatio: true,
         snap: e.ctrlKey ? undefined : (v, axis) => snap(v, [0, 0.5, 1], axis === 'x' ? width : height),
       });
       // The main picture keeps showing as much of the video as fits its new shape.
@@ -516,9 +575,11 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
       const cornerY = pipCorner.startsWith('top') ? m : canvas.height - h - m;
       const near = (SNAP * 2 * canvas.width) / width;
       const atCorner = Math.abs(r.x * canvas.width - cornerX) <= near && Math.abs(r.y * canvas.height - cornerY) <= near;
+      // A circle that was resized is still a circle (its radius is in pixels of a 1080-wide canvas).
+      const round = d.kind === 'resize' && d.circle ? { pipRadius: (pipSize * 1080) / 2 } : {};
       const patch = atCorner
-        ? { pipCorner, pipSize, pipAspect, pipX: null, pipY: null }
-        : { pipCorner, pipSize, pipAspect, pipX: r.x, pipY: r.y };
+        ? { pipCorner, pipSize, pipAspect, pipX: null, pipY: null, ...round }
+        : { pipCorner, pipSize, pipAspect, pipX: r.x, pipY: r.y, ...round };
       previewShortGesture((s) => updateItem<VideoItem>(s, item.id, () => setLayoutParams(d.item, patch, canvas, source)));
     }
     live.current = null;
@@ -548,7 +609,7 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
   return (
     <div
       ref={rootRef}
-      className="pointer-events-none absolute inset-0 overflow-hidden"
+      className="pointer-events-none absolute inset-0"
       data-layout-windows
       onPointerMove={onMove}
       onPointerUp={onUp}
@@ -571,18 +632,20 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
             {content && isActive && (
               <>
                 {/* Everything the window does not show is greyed, the hidden part of the video (drawn under it) included. */}
-                <div
-                  className="pointer-events-none absolute"
-                  data-content-scrim
-                  style={{
-                    left: s.x,
-                    top: s.y,
-                    width: s.width,
-                    height: s.height,
-                    borderRadius: radius,
-                    boxShadow: '0 0 0 4000px rgb(0 0 0 / 0.4)',
-                  }}
-                />
+                <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                  <div
+                    className="absolute"
+                    data-content-scrim
+                    style={{
+                      left: s.x,
+                      top: s.y,
+                      width: s.width,
+                      height: s.height,
+                      borderRadius: radius,
+                      boxShadow: '0 0 0 4000px rgb(0 0 0 / 0.4)',
+                    }}
+                  />
+                </div>
                 <div
                   className="pointer-events-none absolute border border-dashed"
                   style={{ left: whole.x, top: whole.y, width: whole.width, height: whole.height, borderColor: color }}
@@ -623,33 +686,9 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
                 {layout.regions[i]?.name || `Window ${i + 1}`}
               </span>
             </div>
-            {/* The selected window's sides can be pulled anywhere along them, even where another window lies over them. */}
             {!content &&
               isActive &&
-              EDGES.map((h) => {
-                const across = h === 'n' || h === 's';
-                return (
-                  <div
-                    key={`edge-${h}`}
-                    data-window-edge={h}
-                    className="pointer-events-auto absolute"
-                    style={{
-                      left: across ? s.x : (h === 'w' ? s.x : s.x + s.width) - EDGE_GRAB / 2,
-                      top: across ? (h === 'n' ? s.y : s.y + s.height) - EDGE_GRAB / 2 : s.y,
-                      width: across ? s.width : EDGE_GRAB,
-                      height: across ? EDGE_GRAB : s.height,
-                      cursor: CURSOR[h],
-                      zIndex: 9,
-                    }}
-                    onPointerDown={(e) =>
-                      start(e, { kind: 'resize', region: r.id, handle: h, rect: r.dst, src: r.src, main: r.id === mainId, item, local })
-                    }
-                  />
-                );
-              })}
-            {!content &&
-              isActive &&
-              HANDLES.map((h) => {
+              CORNER_HANDLES.map((h) => {
                 const corner = h.length === 2;
                 return (
                   <div
@@ -667,7 +706,17 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
                       zIndex: 10,
                     }}
                     onPointerDown={(e) =>
-                      start(e, { kind: 'resize', region: r.id, handle: h, rect: r.dst, src: r.src, main: r.id === mainId, item, local })
+                      start(e, {
+                        kind: 'resize',
+                        region: r.id,
+                        handle: h,
+                        rect: r.dst,
+                        src: r.src,
+                        main: r.id === mainId,
+                        circle: keepsShape(r.id),
+                        item,
+                        local,
+                      })
                     }
                   />
                 );
@@ -675,17 +724,11 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
             {content &&
               isActive &&
               CORNERS.map((c) => {
-                // Off the window's corner, so it is not taken for the corner itself; kept on the frame where the window reaches its edge.
+                // Off the window's corner, so it is not taken for the corner itself (outside the frame it is still drawn).
                 const west = c.endsWith('w');
                 const north = c.startsWith('n');
-                const hx = Math.min(
-                  width - ZOOM_EDGE,
-                  Math.max(ZOOM_EDGE, (west ? s.x : s.x + s.width) + (west ? -ZOOM_OFFSET : ZOOM_OFFSET)),
-                );
-                const hy = Math.min(
-                  height - ZOOM_EDGE,
-                  Math.max(ZOOM_EDGE, (north ? s.y : s.y + s.height) + (north ? -ZOOM_OFFSET : ZOOM_OFFSET)),
-                );
+                const hx = (west ? s.x : s.x + s.width) + (west ? -ZOOM_OFFSET : ZOOM_OFFSET);
+                const hy = (north ? s.y : s.y + s.height) + (north ? -ZOOM_OFFSET : ZOOM_OFFSET);
                 const cx = s.x + s.width / 2;
                 const cy = s.y + s.height / 2;
                 return (

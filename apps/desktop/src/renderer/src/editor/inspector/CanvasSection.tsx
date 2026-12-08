@@ -3,6 +3,7 @@ import { Button } from '@clipper/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { updateShort, useEditor } from '../../state/editor';
 import {
+  canvasClipKinds,
   canvasFillOf,
   editTemplateFrame,
   framedTemplateOf,
@@ -41,12 +42,23 @@ const FILLS: Array<{ value: CanvasFill; label: string; title: string }> = [
 
 function NoCanvasOptions({ short }: { short: Short }) {
   const fill = canvasFillOf(short);
+  const kinds = canvasClipKinds(short);
+  // Crop enlarges one picture to cover the frame: windows are cropped to their frames already, so a short of windows only has no Crop.
+  const options = kinds.plain || !kinds.layouts ? FILLS : FILLS.filter((f) => f.value !== 'crop');
   return (
-    <div className="space-y-2.5">
-      <p className="text-[11px] text-subtle">Your video as it is. Choose what fills the frame round it.</p>
+    <div className="space-y-2.5" data-canvas-fill>
+      <p className="text-[11px] text-subtle">
+        {kinds.layouts
+          ? 'Your video as it is. Choose what fills the frame round it, and behind its windows when one is moved away from the edge.'
+          : 'Your video as it is. Choose what fills the frame round it.'}
+      </p>
       <div>
         <div className="mb-1 text-[11px] text-muted">Fill with</div>
-        <Segmented<CanvasFill> value={fill ?? 'crop'} onChange={(v) => setCanvasFill(v)} options={FILLS} />
+        <Segmented<CanvasFill>
+          value={fill ?? (options.some((o) => o.value === 'crop') ? 'crop' : 'blur')}
+          onChange={(v) => setCanvasFill(v)}
+          options={options}
+        />
       </div>
       <div className="flex items-center gap-2">
         <input

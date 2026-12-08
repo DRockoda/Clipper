@@ -12,6 +12,7 @@ import {
   isMediaValue,
   mediaInfo,
   needsFraming,
+  setLayoutBackground,
   shortDuration,
   shortToTemplate,
   templateOverlay,
@@ -22,6 +23,7 @@ import {
   type Short,
   type SlotValues,
   type Template,
+  type VideoItem,
 } from '@clipper/core';
 import { create } from 'zustand';
 import { loadPeaks } from '../editor/timeline/peaks';
@@ -257,8 +259,8 @@ export function removeTemplateFrame(): void {
   showCanvasOptions();
 }
 
-/** Nothing selected: the Inspector shows the canvas (its options, or the fill of "None"). */
-function showCanvasOptions(): void {
+/** Nothing selected: the Inspector shows the canvas (its options, or the fill of "None"). Clicking the empty space round the preview does this. */
+export function showCanvasOptions(): void {
   useEditor.setState({ selection: [], selectedMarkerId: null });
 }
 
@@ -267,26 +269,55 @@ export type CanvasFill = 'blur' | 'color' | 'crop';
 
 const FILL_FIT = { blur: 'blur-fill', color: 'fit', crop: 'fill' } as const;
 
-/** The fill the short's clips have (null when they differ or there are none). */
-export function canvasFillOf(short: Short | null | undefined): CanvasFill | null {
-  const fits = new Set(
-    (short?.tracks ?? []).flatMap((t) => t.items.flatMap((it) => (it.type === 'video' && !it.layout && !it.slotId ? [it.fit] : []))),
-  );
-  if (fits.size !== 1) return null;
-  const fit = [...fits][0];
-  return fit === 'blur-fill' ? 'blur' : fit === 'fit' ? 'color' : fit === 'fill' ? 'crop' : null;
+/** The video clips the fill is about (the ones a preset's slots do not own). */
+const fillClips = (short: Short | null | undefined): VideoItem[] =>
+  (short?.tracks ?? []).flatMap((t) => t.items.filter((it): it is VideoItem => it.type === 'video' && !it.slotId));
+
+/** What fills the frame behind a clip: its fit when it is one picture, the background behind its windows when it has a layout. */
+function clipFill(it: VideoItem): CanvasFill | null {
+  if (it.layout) return it.layout.background.type === 'blur' ? 'blur' : it.layout.background.type === 'color' ? 'color' : null;
+  return it.fit === 'blur-fill' ? 'blur' : it.fit === 'fit' ? 'color' : it.fit === 'fill' ? 'crop' : null;
 }
 
-/** "None" canvas: the video clips are shown with a blurred copy behind them, on a plain colour, or cropped to fill the frame. */
+/** The fill the short's clips have (null when they differ or there are none). Clips with a layout count by their background. */
+export function canvasFillOf(short: Short | null | undefined): CanvasFill | null {
+  const fills = new Set(fillClips(short).map(clipFill));
+  if (fills.size !== 1) return null;
+  return [...fills][0] ?? null;
+}
+
+/** Whether the short has a clip of one plain picture (Crop only means something for those) and one with a layout (windows). */
+export function canvasClipKinds(short: Short | null | undefined): { plain: boolean; layouts: boolean } {
+  const clips = fillClips(short);
+  return { plain: clips.some((c) => !c.layout), layouts: clips.some((c) => !!c.layout) };
+}
+
+/**
+ * "None" canvas: the video clips are shown with a blurred copy behind them, on a plain colour, or cropped to fill the frame. A
+ * clip with a layout has its windows on the same blur or colour (a window moved away leaves the fill showing); Crop does not
+ * apply to windows, which are cropped to their frames already.
+ */
 export function setCanvasFill(fill: CanvasFill, color?: string): void {
-  commitShort('Change what fills the canvas', (s) => ({
-    ...s,
-    canvas: color ? { ...s.canvas, background: color } : s.canvas,
-    tracks: s.tracks.map((t) => ({
-      ...t,
-      items: t.items.map((it) => (it.type === 'video' && !it.layout && !it.slotId ? { ...it, fit: FILL_FIT[fill] } : it)),
-    })),
-  }));
+  commitShort('Change what fills the canvas', (s) => {
+    const background = color ?? s.canvas.background;
+    return {
+      ...s,
+      canvas: color ? { ...s.canvas, background: color } : s.canvas,
+      tracks: s.tracks.map((t) => ({
+        ...t,
+        items: t.items.map((it) => {
+          if (it.type !== 'video' || it.slotId) return it;
+          if (!it.layout) return { ...it, fit: FILL_FIT[fill] };
+          if (fill === 'blur') {
+            const was = it.layout.background;
+            return setLayoutBackground(it, { type: 'blur', dim: was.type === 'blur' ? was.dim : 0.25 });
+          }
+          if (fill === 'color') return setLayoutBackground(it, { type: 'color', color: background });
+          return it;
+        }),
+      })),
+    };
+  });
 }
 
 /** Changes the space round the picture of the canvas on the short. */

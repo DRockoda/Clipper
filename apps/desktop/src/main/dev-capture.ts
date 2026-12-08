@@ -343,7 +343,13 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(
       `${T}.editor.applyEffectPresetTo(${C}.library.effectPresets.find((p) => p.id === 'starter-golden'), ${JSON.stringify(clipId)})`,
     );
-    await exec(`${T}.playback.setSafeZoneId('tiktok'); ${T}.playback.setSafeZones(true); ${T}.playback.seek(1.2e6)`);
+    // The old "All platforms" choice (plain shaded boxes) is gone: choosing it still shows a real app screen, never boxes.
+    await exec(`${T}.playback.setSafeZoneId('all-vertical'); ${T}.playback.setSafeZones(true); ${T}.playback.seek(1.2e6)`);
+    await sleep(500);
+    const oldChoice = await exec<{ mock: boolean; boxes: number; options: string[] }>(
+      `(() => { const z = document.querySelector('[data-safe-zone]'); return { mock: !!z?.getAttribute('data-safe-zone-mock'), boxes: z?.querySelectorAll('[class*="bg-black/40"]').length ?? 0, options: [...document.querySelectorAll('select[aria-label="Safe zones for"] option')].map((o) => o.value) }; })()`,
+    );
+    await exec(`${T}.playback.setSafeZoneId('tiktok')`);
     await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Inspector')?.click()`);
     await sleep(900);
     await shot('08f-content-pack-dark');
@@ -374,7 +380,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       download = await exec(
         `${T}.content.checkContentNow().then((s) => { const lib = ${C}.library; return { state: s.state, message: s.message, packs: s.info.map((p) => p.id + '@' + p.version + ':' + p.source), look: lib.looks.some((l) => l.id === 'e2e-look'), text: lib.textPresets.some((p) => p.id === 'e2e-title'), filter: ${T}.core.effectDef('filter').params[0].options.some((o) => o.value === 'e2e-look') }; })`,
       );
-    return { ...loaded, zoneShown, safeMock, still, plain, cover, download };
+    return { ...loaded, oldChoice, zoneShown, safeMock, still, plain, cover, download };
   };
 
   /** Drags the centre of an element by (dx, dy) with real mouse events. */
@@ -1494,6 +1500,26 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await waitFor('timeline', `${T}.state().mode === 'timeline'`, 5000);
     await sleep(1200);
     const cid = JSON.stringify(await exec<string>(`${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items[0].id`));
+    // Clips cut after a preset went on are not left with its window when it is taken off, and a fill reaches every part.
+    const savedShort = await exec<string>(`JSON.stringify(${T}.editor.activeShort())`);
+    await exec(`${T}.editor.select([]); ${T}.templates.chooseTemplate(${T}.templates.findTemplate('post-x-light'))`);
+    await sleep(600);
+    await exec(`${T}.playback.seek(2e6); ${T}.editor.splitAtTime(2e6)`);
+    await sleep(400);
+    await exec(`${T}.playback.seek(4e6); ${T}.editor.splitAtTime(4e6)`);
+    await sleep(400);
+    await exec(`${T}.templates.removeTemplateFrame()`);
+    await sleep(600);
+    await exec(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Crop')?.click()`);
+    await sleep(500);
+    out['cutThenUnframe'] = await exec<{ clips: number; layouts: number; fits: string[]; framed: boolean }>(
+      `(() => { const s = ${T}.editor.activeShort(); const its = s.tracks.flatMap((t) => t.items).filter((i) => i.type === 'video'); return { clips: its.length, layouts: its.filter((i) => i.layout).length, fits: [...new Set(its.map((i) => i.fit))], framed: !!s.templateRef }; })()`,
+    );
+    await shot('19a0-cut-then-preset-off-dark');
+    await exec(
+      `${T}.editor.commitShort('Restore', () => JSON.parse(${JSON.stringify(savedShort)})); ${T}.editor.select([]); ${T}.playback.seek(0)`,
+    );
+    await sleep(500);
     await exec(`${T}.editor.commitShort('Layout', (s) => ${T}.core.updateItem(s, ${cid}, (it) => {
       const m = ${T}.state().doc.project.media.find((x) => x.id === ${id});
       return ${T}.core.setLayoutMode(it, 'pip', s.canvas, { width: m.width || 1920, height: m.height || 1080 });
@@ -1524,13 +1550,17 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const moved = await win();
     out['moved'] = { pipX: moved.p.pipX, pipY: moved.p.pipY, mode: moved.mode, size: moved.p.pipSize };
 
-    // 2. An edge makes it a rectangle: wider, the same height.
-    await dragElement('[data-window-handle="e"]', 36, 0);
+    // 2. A corner resizes it in proportion; there are no edge handles, so its shape cannot be changed here.
+    await dragElement('[data-window-handle="se"]', 36, 6);
     const wide = await win();
-    out['edge'] = { before: { w: moved.w, h: moved.h }, after: { w: wide.w, h: wide.h }, aspect: wide.p.pipAspect };
-    await dragElement('[data-window-handle="s"]', 0, 14);
-    const tall = await win();
-    out['edgeDown'] = { before: { w: wide.w, h: wide.h }, after: { w: tall.w, h: tall.h }, aspect: tall.p.pipAspect };
+    out['edge'] = {
+      before: { w: moved.w, h: moved.h },
+      after: { w: wide.w, h: wide.h },
+      aspect: wide.p.pipAspect,
+      edgeHandles: await exec<number>(
+        `document.querySelectorAll('[data-window-edge], [data-window-handle="n"], [data-window-handle="e"], [data-window-handle="s"], [data-window-handle="w"]').length`,
+      ),
+    };
     await shot('19b-pip-rectangle-dark');
 
     // 3. Double-click: position the video inside the window (move it, zoom it), OK sets it and the window moves as a whole again.
@@ -1556,7 +1586,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await shot('19c-position-video-dark');
     // Clicking away (on the empty preview) sets it, as in Adobe's apps.
     await exec(
-      `document.querySelector('[data-preview]').parentElement.parentElement.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`,
+      `document.querySelector('[data-preview]').parentElement.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`,
     );
     await sleep(300);
     const afterOk = await rectsOf();
@@ -1615,7 +1645,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(mainId)})`);
     await sleep(400);
     const under = await exec<{ covered: boolean; hit: string | null }>(
-      `(() => { const e = document.querySelector('[data-window-edge="n"]').getBoundingClientRect(); const x = e.x + e.width / 2; const y = e.y + e.height - 1; const hit = document.elementFromPoint(x, y); const small = document.querySelector('[data-window="${rid}"]').getBoundingClientRect(); return { covered: x >= small.x && x <= small.right && y >= small.y && y <= small.bottom, hit: hit?.getAttribute('data-window-edge') ?? hit?.getAttribute('data-window-handle') ?? null }; })()`,
+      `(() => { const e = document.querySelector('[data-window-handle="nw"]').getBoundingClientRect(); const x = e.x + e.width / 2; const y = e.y + e.height / 2; const hit = document.elementFromPoint(x, y); const small = document.querySelector('[data-window="${rid}"]').getBoundingClientRect(); return { covered: x >= small.x && x <= small.right && y >= small.y && y <= small.bottom, hit: hit?.getAttribute('data-window-edge') ?? hit?.getAttribute('data-window-handle') ?? null }; })()`,
     );
     for (let i = 0; i < 2; i++) {
       await exec(`document.querySelector('[aria-label="Add a window"]').click()`);
@@ -1650,6 +1680,62 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       toMainSame: JSON.stringify(toMain) === JSON.stringify(moved3),
       reorderMode,
     };
+
+    // 5a2. A selected window's handles are drawn even outside the canvas, and the empty space round the preview opens the canvas settings
+    // (where the fill, blur or colour, reaches clips with a layout too).
+    await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(mainId)})`);
+    await sleep(300);
+    const outsideHit = await exec<string | null>(
+      `(() => { const h = document.querySelector('[data-window-handle="nw"]').getBoundingClientRect(); const c = document.querySelector('canvas[data-preview]').getBoundingClientRect(); const el = document.elementFromPoint(h.x + h.width / 2, c.top - 3); return el?.getAttribute('data-window-handle') ?? null; })()`,
+    );
+    await exec(
+      `document.querySelector('[data-preview-stage]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`,
+    );
+    await sleep(500);
+    const afterWhite = await exec<{ selected: number; canvas: boolean; fill: boolean }>(
+      `({ selected: ${T}.state().selection.length, canvas: !!document.querySelector('[data-canvas-section]'), fill: !!document.querySelector('[data-canvas-fill]') })`,
+    );
+    const fillBg = async (label: string): Promise<string> => {
+      await exec(
+        `[...document.querySelectorAll('[data-canvas-fill] button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)})?.click()`,
+      );
+      await sleep(400);
+      return exec<string>(`${videoItem}.layout.background.type`);
+    };
+    const fillColour = await fillBg('Solid colour');
+    const fillBlur = await fillBg('Gaussian blur');
+    const hasCrop = await exec<boolean>(
+      `[...document.querySelectorAll('[data-canvas-fill] button')].some((b) => b.textContent.trim() === 'Crop')`,
+    );
+    await exec(`${T}.editor.select([${cid}], { linked: false })`);
+    await sleep(300);
+    out['outside'] = { outsideHit, afterWhite, fillColour, fillBlur, hasCrop };
+
+    // 5a3. A circle keeps its shape: only its corners can be pulled, and the proportions stay.
+    await exec(
+      `${T}.editor.commitShort('Circle', (s) => ${T}.core.updateItem(s, ${cid}, (it) => ${T}.core.setWindowShape(it, ${JSON.stringify(rid)}, 'circle', 0, s.canvas, { width: 1920, height: 1080 })))`,
+    );
+    await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(rid)})`);
+    await sleep(400);
+    const circleHandles = await exec<{ handles: number; edges: number }>(
+      `({ handles: document.querySelectorAll('[data-window-handle]').length, edges: document.querySelectorAll('[data-window-edge]').length })`,
+    );
+    const ratio = (): Promise<number> =>
+      exec<number>(
+        `(() => { const r = document.querySelector('[data-window="${rid}"]').getBoundingClientRect(); return r.width / r.height; })()`,
+      );
+    const ratioBefore = await ratio();
+    await dragElement('[data-window-handle="se"]', 30, 8);
+    const ratioAfter = await ratio();
+    const shapeAfter = await exec<string>(
+      `(() => { const it = ${videoItem}; const r = it.layout.regions.find((x) => x.id === ${JSON.stringify(rid)}); return ${T}.core.windowShape(r, it.layout.canvas ?? ${T}.editor.activeShort().canvas); })()`,
+    );
+    out['circle'] = { ...circleHandles, ratioBefore, ratioAfter, shapeAfter };
+    await exec(
+      `${T}.editor.commitShort('Restore', (s) => ${T}.core.updateItem(s, ${cid}, (it) => ({ ...it, layout: JSON.parse(${JSON.stringify(savedLayout)}) })))`,
+    );
+    await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(rid)})`);
+    await sleep(300);
 
     // 5b. Reset frame: made a circle and moved by hand, one click puts it back the way the layout has it.
     await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(rid)})`);
@@ -1739,6 +1825,13 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       buttons: await exec<number>(`document.querySelectorAll('[data-frame-shape]').length`),
     };
     await shot('19d-source-shapes-dark');
+    // The round dot pulled all the way makes a true circle (the frame becomes square) from a frame of any shape.
+    await dragElement('[data-src-radius]', 300, 300);
+    out['sourceCircle'] = await exec(`(() => {
+      const it = ${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items[0];
+      const r = it.layout.regions.find((x) => x.id === ${JSON.stringify(stack.rid)});
+      return { shape: ${T}.core.windowShape(r, ${T}.editor.activeShort().canvas), srcAspect: (r.src.width * 1920) / (r.src.height * 1080) };
+    })()`);
     await exec(`${T}.layoutEdit.doneEditingSource()`);
     await exec(`document.querySelector('[data-reset-frame]')?.click()`);
     await sleep(300);
@@ -1834,11 +1927,18 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await tab('Text');
     await shot('19h-text-tab-dark');
     const customBefore = await items('text');
-    // Custom text sits under the Saved half of the Text tab.
+    // Custom text is the first tile of the Presets half of the Text tab; Saved starts empty.
     await exec(
       `[...document.querySelectorAll('button, [role=tab]')].find((b) => (b.textContent ?? '').trim().startsWith('Saved'))?.click()`,
     );
-    await sleep(400);
+    await sleep(300);
+    out['savedTab'] = await exec<{ customHere: boolean; empty: boolean }>(
+      `({ customHere: !!document.querySelector('[data-custom-text]'), empty: document.body.textContent.includes('Nothing saved yet') })`,
+    );
+    await exec(
+      `[...document.querySelectorAll('button, [role=tab]')].find((b) => (b.textContent ?? '').trim().startsWith('Presets'))?.click()`,
+    );
+    await sleep(300);
     await clickButton('Custom text');
     await sleep(600);
     await tab('Inspector');
@@ -1943,6 +2043,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(800);
     out['inspector'] = await exec<boolean>(`!!document.querySelector('[role=toolbar][aria-label="Mask tools"]')`);
 
+    // The "Exports finished" list pops up when earlier exports end; it is put away so it cannot take the drag.
+    await exec(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Clear finished')?.click()`);
+    await sleep(400);
     // 1. Draw an ellipse on the left of the picture with the mouse.
     await tool('Ellipse');
     await waitFor('mask overlay', `document.querySelector('[data-mask-overlay]')`, 3000);
