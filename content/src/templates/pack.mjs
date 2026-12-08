@@ -1253,7 +1253,7 @@ const POST_PLAN = {
   'post-podcast': { fixed: 703, perLine: 70, mediaTop: 150, mediaPerLine: 70, x: 0, width: 940, height: 529, radius: 22 },
   'post-news': { fixed: 713, perLine: 68, mediaTop: 100, mediaPerLine: 68, x: 0, width: 940, height: 529, radius: 0 },
   'post-quote': { fixed: 769, perLine: 72, mediaTop: 220, mediaPerLine: 72, x: 0, width: 940, height: 529, radius: 6 },
-  'post-phone': { fixed: 744, perLine: 60, mediaTop: 150, mediaPerLine: 60, x: 40, width: 860, height: 484, radius: 36 },
+  'post-phone': { fixed: 1600, perLine: 0, mediaTop: 498, mediaPerLine: 60, x: 40, width: 860, height: 484, radius: 36 },
   'post-glow': { fixed: 664, perLine: 64, mediaTop: 140, mediaPerLine: 64, x: 40, width: 860, height: 484, radius: 28 },
   'post-terminal': { fixed: 684, perLine: 54, mediaTop: 160, mediaPerLine: 54, x: 40, width: 860, height: 484, radius: 10 },
   'post-youtube': { fixed: 709, perLine: 62, mediaTop: 150, mediaPerLine: 62, x: 0, width: 940, height: 529, radius: 22 },
@@ -1842,7 +1842,7 @@ export default {
   format: 1,
   id: 'templates',
   name: 'Templates',
-  version: 5,
+  version: 6,
   minAppVersion: '0.7.0',
   description:
     'Social post cards and posts with your video inside (X, Instagram, Threads, LinkedIn), viral hook, podcast, breaking news, cinema quote, phone, glow, terminal, Shorts and comment looks, gameplay and talking layouts, and text-driven shorts.',

@@ -13,10 +13,10 @@
     {
       "id": "templates",
       "name": "Templates",
-      "version": 5,
+      "version": 6,
       "minAppVersion": "0.7.0",
-      "size": 236864,
-      "sha256": "035207b1000f7f78f419a9285c499e2a7689954009f5953004b6931f17fbe676",
+      "size": 236862,
+      "sha256": "932b78ab8f042cc3ab4768a0b8de72d8e54be90e7c9cc5ec98f807fbd3c0b362",
       "url": "packs/templates.json"
     }
   ]

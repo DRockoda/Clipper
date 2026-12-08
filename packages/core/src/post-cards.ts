@@ -160,17 +160,17 @@ const PLANS: Record<PostKind, Plan> = {
     bodyTop: 150,
     lineHeight: 72,
   },
-  // A phone: status bar and island, a caption, the screen with the picture and the home bar.
+  // A tall phone (its height does not change with the caption): status bar and island, a caption, the picture and the home bar.
   'post-phone': {
-    fixed: 744,
-    perLine: 60,
-    mediaTop: 150,
+    fixed: 1600,
+    perLine: 0,
+    mediaTop: 498,
     mediaPerLine: 60,
     media: { x: 40, width: 860, height: 484 },
     mediaRadius: 36,
     bodyX: 60,
     bodyWidth: 820,
-    bodyTop: 112,
+    bodyTop: 460,
     lineHeight: 60,
   },
   // A glowing glass card: a tag, the text and the picture.

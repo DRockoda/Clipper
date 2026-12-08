@@ -457,14 +457,14 @@ function checkFrames() {
   const ss = m.sourceShapes;
   check(
     ss &&
-      ss.buttons === 3 &&
+      ss.buttons === 0 &&
       ss.handles === 8 &&
       ss.dot === 1 &&
       Math.abs(ss.wider.w / ss.wider.h - ss.before.w / ss.before.h) > 0.02 &&
       Math.abs(ss.edge.h - ss.edge.before.h) > 2 &&
-      ss.circle === 'circle' &&
-      ss.square === 'square',
-    `frames: on the draw-speakers screen the corners and edges resize the frame freely, a dot rounds it and the Circle and Square buttons shape it (${JSON.stringify(ss)})`,
+      ss.altCentred === true &&
+      ss.shiftRatio === true,
+    `frames: on the draw-speakers screen the corners and edges resize the frame freely (Alt from the centre, Shift keeps the shape), a dot rounds it and there are no shape buttons (${JSON.stringify(ss)})`,
   );
   const mf = m.mainFit;
   check(

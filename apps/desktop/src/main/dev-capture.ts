@@ -378,24 +378,24 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
   };
 
   /** Drags the centre of an element by (dx, dy) with real mouse events. */
-  const dragElement = async (selector: string, dx: number, dy: number): Promise<void> => {
+  const dragElement = async (selector: string, dx: number, dy: number, keys: Array<'shift' | 'alt' | 'control'> = []): Promise<void> => {
     const r = await exec<{ x: number; y: number; width: number; height: number }>(
       `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`,
     );
     const x = Math.round(r.x + r.width / 2);
     const y = Math.round(r.y + r.height / 2);
     wc.sendInputEvent({ type: 'mouseMove', x, y });
-    wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+    wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1, modifiers: keys });
     for (let i = 1; i <= 6; i++) {
       wc.sendInputEvent({
         type: 'mouseMove',
         x: x + Math.round((dx * i) / 6),
         y: y + Math.round((dy * i) / 6),
-        modifiers: ['leftbuttondown'],
+        modifiers: ['leftbuttondown', ...keys],
       });
       await sleep(40);
     }
-    wc.sendInputEvent({ type: 'mouseUp', x: x + dx, y: y + dy, button: 'left', clickCount: 1 });
+    wc.sendInputEvent({ type: 'mouseUp', x: x + dx, y: y + dy, button: 'left', clickCount: 1, modifiers: keys });
     await sleep(250);
   };
 
@@ -1639,25 +1639,32 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(`${T}.layoutEdit.editSourceRects(${cid}, ${JSON.stringify(stack.rid)})`);
     await sleep(600);
     const sized = await win();
-    await dragElement('[data-src-handle="se"]', 40, 0);
+    await dragElement('[data-src-handle="se"]', -60, 0);
     const wider = await win();
     await dragElement('[data-src-handle="s"]', 0, -30);
     const shorter = await win();
-    await exec(`document.querySelector('[data-frame-shape="circle"]')?.click()`);
-    await sleep(300);
-    const circled = await win();
-    await exec(`document.querySelector('[data-frame-shape="square"]')?.click()`);
-    await sleep(300);
-    const squared = await win();
+    // Alt resizes from the centre (the frame's centre stays), Shift keeps its proportions.
+    const centre = async (): Promise<{ cx: number; cy: number; w: number; h: number }> => {
+      const r = await exec<{ x: number; y: number; width: number; height: number }>(
+        `(() => { const b = [...document.querySelectorAll('[data-src-rect]')].find((el) => el.getAttribute('data-src-rect') === ${JSON.stringify(stack.rid)}).getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()`,
+      );
+      return { cx: r.x + r.width / 2, cy: r.y + r.height / 2, w: r.width, h: r.height };
+    };
+    const c0 = await centre();
+    await dragElement('[data-src-handle="e"]', -20, 0, ['alt']);
+    const c1 = await centre();
+    await dragElement('[data-src-handle="se"]', -25, -25, ['shift']);
+    const c2 = await centre();
+    const ratioKept = Math.abs(c2.w / c2.h - c1.w / c1.h) < 0.02;
+    const centred = Math.abs(c1.cx - c0.cx) < 2 && c1.w < c0.w - 20;
     out['sourceShapes'] = {
       before: { w: sized.w, h: sized.h },
       wider: { w: wider.w, h: wider.h },
       edge: { h: shorter.h, w: shorter.w, before: { h: wider.h, w: wider.w } },
       dot: await exec<number>(`document.querySelectorAll('[data-src-radius]').length`),
       handles: await exec<number>(`document.querySelectorAll('[data-src-handle]').length`),
-      circle: circled.shape,
-      square: squared.shape,
-      squareSides: { w: squared.w, h: squared.h },
+      altCentred: centred,
+      shiftRatio: ratioKept,
       buttons: await exec<number>(`document.querySelectorAll('[data-frame-shape]').length`),
     };
     await shot('19d-source-shapes-dark');

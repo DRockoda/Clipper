@@ -74,6 +74,87 @@ export function fitSrcToDst(src: UvRect, dstPx: Size, source: Size): UvRect {
   return { x: cx - w / 2, y: cy - h / 2, width: w, height: h };
 }
 
+/** The eight handles of a rectangle: the sides it touches (n, e, s, w). */
+export type ResizeHandle = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
+
+export interface ResizeOptions {
+  /** Like Alt in Photoshop or Illustrator: resize from the centre, so the opposite side moves the same distance the other way. */
+  fromCentre?: boolean;
+  /** Like Shift: keep the proportions the rectangle had. */
+  keepRatio?: boolean;
+  /** What the rectangle must stay inside. The whole frame by default. */
+  bounds?: UvRect;
+  /** Smallest width and height. */
+  min?: number;
+  /** Pulls a position (along 'x' or 'y') to something it should stick to. */
+  snap?: (value: number, axis: 'x' | 'y') => number;
+}
+
+/**
+ * The rectangle `r0` after a handle was dragged to `p`. A side the handle touches follows the pointer and the opposite side
+ * stays, unless `fromCentre` (the centre stays) or `keepRatio` (width and height change together; a side handle then also
+ * grows the other direction around the middle). Never leaves `bounds` or gets smaller than `min`.
+ */
+export function resizeRect(r0: UvRect, handle: ResizeHandle, p: { x: number; y: number }, o: ResizeOptions = {}): UvRect {
+  const min = o.min ?? MIN_RECT;
+  const bx = o.bounds?.x ?? 0;
+  const by = o.bounds?.y ?? 0;
+  const br = bx + (o.bounds?.width ?? 1);
+  const bb = by + (o.bounds?.height ?? 1);
+  const west = handle.includes('w');
+  const east = handle.includes('e');
+  const north = handle.includes('n');
+  const south = handle.includes('s');
+  const px = o.snap ? o.snap(p.x, 'x') : p.x;
+  const py = o.snap ? o.snap(p.y, 'y') : p.y;
+  const right0 = r0.x + r0.width;
+  const bottom0 = r0.y + r0.height;
+  const cx = r0.x + r0.width / 2;
+  const cy = r0.y + r0.height / 2;
+  const horizontal = west || east;
+  const vertical = north || south;
+
+  if (o.keepRatio) {
+    // How many times larger than the start the pointer asks for, along each direction it moves.
+    const wantW = o.fromCentre ? 2 * Math.abs(px - cx) : west ? right0 - px : px - r0.x;
+    const wantH = o.fromCentre ? 2 * Math.abs(py - cy) : north ? bottom0 - py : py - r0.y;
+    let scale = horizontal && vertical ? Math.max(wantW / r0.width, wantH / r0.height) : horizontal ? wantW / r0.width : wantH / r0.height;
+    // Room to grow: a side that stays holds its edge, otherwise it grows both ways around the middle.
+    const roomW = o.fromCentre || !horizontal ? 2 * Math.min(cx - bx, br - cx) : west ? right0 - bx : br - r0.x;
+    const roomH = o.fromCentre || !vertical ? 2 * Math.min(cy - by, bb - cy) : north ? bottom0 - by : bb - r0.y;
+    scale = Math.min(scale, roomW / r0.width, roomH / r0.height);
+    scale = Math.max(scale, min / r0.width, min / r0.height);
+    const w = r0.width * scale;
+    const h = r0.height * scale;
+    const x = o.fromCentre || !horizontal ? cx - w / 2 : west ? right0 - w : r0.x;
+    const y = o.fromCentre || !vertical ? cy - h / 2 : north ? bottom0 - h : r0.y;
+    return { x, y, width: w, height: h };
+  }
+
+  let l = r0.x;
+  let rt = right0;
+  let t = r0.y;
+  let b = bottom0;
+  if (o.fromCentre) {
+    if (horizontal) {
+      const half = Math.min(Math.max(min / 2, Math.abs(px - cx)), cx - bx, br - cx);
+      l = cx - half;
+      rt = cx + half;
+    }
+    if (vertical) {
+      const half = Math.min(Math.max(min / 2, Math.abs(py - cy)), cy - by, bb - cy);
+      t = cy - half;
+      b = cy + half;
+    }
+  } else {
+    if (west) l = Math.min(Math.max(bx, px), rt - min);
+    if (east) rt = Math.max(Math.min(br, px), l + min);
+    if (north) t = Math.min(Math.max(by, py), b - min);
+    if (south) b = Math.max(Math.min(bb, py), t + min);
+  }
+  return { x: l, y: t, width: rt - l, height: b - t };
+}
+
 /** A window's size in canvas pixels. */
 export function dstPixels(dst: UvRect, canvas: Size): Size {
   return { width: dst.width * canvas.width, height: dst.height * canvas.height };
@@ -203,6 +284,53 @@ function defaultSrc(mode: LayoutMode, index: number, count: number): UvRect {
   return { x: index * w, y: 0, width: w, height: 1 };
 }
 
+/**
+ * How much of the source a speaker's frame can take at most: the whole frame for a single window or the main picture, an even
+ * slice for each of several speakers (so they never overlap), and a small square-ish part for the small window of a picture in
+ * picture (a face camera is only a small part of the picture).
+ */
+function frameLimit(mode: LayoutMode, index: number, count: number): { width: number; height: number } {
+  if (count <= 1 || (mode === 'pip' && index === 0)) return { width: 1, height: 1 };
+  if (mode === 'pip') return { width: 0.5, height: 0.42 };
+  return { width: 1 / count, height: 1 };
+}
+
+/**
+ * The best frame for a window of `dstPx` pixels: the largest one of its proportions inside the speaker's limit, centred on
+ * `around` (or where the speaker usually is) and kept inside the source. It does not depend on what the frame was before, so
+ * switching layouts back and forth never makes the frames smaller.
+ */
+function bestSrc(mode: LayoutMode, index: number, count: number, dstPx: Size, source: Size, around?: UvRect): UvRect {
+  if (dstPx.width <= 0 || dstPx.height <= 0 || source.width <= 0 || source.height <= 0) return around ?? defaultSrc(mode, index, count);
+  const limit = frameLimit(mode, index, count);
+  const want = dstPx.width / dstPx.height;
+  let wPx = limit.width * source.width;
+  let hPx = wPx / want;
+  if (hPx > limit.height * source.height) {
+    hPx = limit.height * source.height;
+    wPx = hPx * want;
+  }
+  const w = wPx / source.width;
+  const h = hPx / source.height;
+  let cx: number;
+  let cy: number;
+  if (around) {
+    cx = around.x + around.width / 2;
+    cy = around.y + around.height / 2;
+  } else if (mode === 'pip' && index > 0) {
+    // Face cameras sit in a corner: start at the bottom right.
+    cx = 1 - w / 2 - 0.02;
+    cy = 1 - h / 2 - 0.03;
+  } else {
+    const d = defaultSrc(mode, index, count);
+    cx = d.x + d.width / 2;
+    cy = d.y + d.height / 2;
+  }
+  cx = clamp(cx, w / 2, 1 - w / 2);
+  cy = clamp(cy, h / 2, 1 - h / 2);
+  return { x: cx - w / 2, y: cy - h / 2, width: w, height: h };
+}
+
 function regionName(mode: LayoutMode, index: number, count: number): string {
   if (mode === 'pip') return index === 0 ? 'Main' : 'Window';
   return count === 1 ? 'Speaker' : `Speaker ${index + 1}`;
@@ -253,7 +381,7 @@ export function buildLayout(mode: LayoutMode, canvas: Size, source: Size, previo
     return {
       id: old?.id ?? `r${i + 1}`,
       name: regionName(mode, i, slots.length),
-      src: fitSrcToDst(old?.src ?? defaultSrc(mode, i, slots.length), dstPixels(slot.dst, canvas), source),
+      src: bestSrc(mode, i, slots.length, dstPixels(slot.dst, canvas), source, old?.src),
       dst: slot.dst,
       radius: slot.radius,
       border: slot.border,

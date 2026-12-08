@@ -53,8 +53,7 @@ function Shaded({ zone }: { zone: SafeZone }) {
           key={i}
           className="absolute overflow-hidden bg-black/40"
           style={{ left: pc(r.x), top: pc(r.y), width: pc(r.w), height: pc(r.h) }}
-        >
-        </div>
+        ></div>
       ))}
     </>
   );

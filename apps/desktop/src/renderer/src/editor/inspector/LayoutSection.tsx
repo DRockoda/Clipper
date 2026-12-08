@@ -146,7 +146,7 @@ export function LayoutSection({ item }: { item: VideoItem }) {
           <p className="text-[11px] leading-snug text-subtle">
             {editing
               ? 'Drag each coloured rectangle over its speaker. Scrub the timeline to check other moments.'
-              : 'Drag a window on the preview to move it and pull its edges to resize it; double-click it to move and zoom the video inside it. To change layout part way through, put the playhead there, press Split here, then pick a layout for the new part.'}
+              : 'Drag a window on the preview to move it and pull its edges to resize it (Shift keeps its shape, Alt resizes from the centre); double-click it to move and zoom the video inside it. To change layout part way through, put the playhead there, press Split here, then pick a layout for the new part.'}
           </p>
 
           <div className="flex flex-wrap gap-1">
@@ -394,7 +394,8 @@ function ArrangeControls({
             </Button>
           )}
           <p className="text-[11px] leading-snug text-subtle">
-            Drag the window anywhere on the preview and pull its corners or edges to make it any shape. To round the corners, use Draw speakers.
+            Drag the window anywhere on the preview and pull its corners or edges to make it any shape. To round the corners, use Draw
+            speakers.
           </p>
           <div className="grid grid-cols-2 gap-1.5">
             <NumberField

@@ -20,6 +20,7 @@ import {
   removeRegion,
   resetLayout,
   resetRegion,
+  resizeRect,
   resolveLayout,
   setLayoutBackground,
   setLayoutMode,
@@ -111,6 +112,29 @@ describe('speaker layouts', () => {
     expect(sameCentre(side.regions[0]!.src)[0]).toBeCloseTo(sameCentre(drawn)[0], 3);
     expect(side.regions[0]!.id).toBe(l.regions[0]!.id);
     expect(side.mode).toBe('side');
+  });
+
+  it('never makes the frames smaller when the layout is switched back and forth', () => {
+    const area = (l: { regions: Array<{ src: { width: number; height: number } }> }): number[] =>
+      l.regions.map((r) => r.src.width * r.src.height);
+    let l = buildLayout('stack', canvas, wide);
+    const first = area(l);
+    for (let round = 0; round < 4; round++) {
+      for (const mode of ['side', 'stack3', 'pip', 'stack'] as const) l = buildLayout(mode, canvas, wide, l);
+    }
+    expect(area(l)).toEqual(first.map((v) => expect.closeTo(v, 6)));
+    // Two speakers never overlap, and the frames fit their windows.
+    expect(l.regions[0]!.src.x + l.regions[0]!.src.width).toBeLessThanOrEqual(l.regions[1]!.src.x + 1e-9);
+    for (const r of l.regions) expect(aspect(r.src, wide)).toBeCloseTo(aspect(r.dst, canvas), 3);
+  });
+
+  it('starts the small window of a picture in picture as a small frame in the corner of the source', () => {
+    const l = buildLayout('pip', canvas, wide);
+    const small = l.regions[1]!.src;
+    expect(small.height).toBeLessThanOrEqual(0.43);
+    expect(small.x + small.width).toBeGreaterThan(0.9);
+    expect(small.y + small.height).toBeGreaterThan(0.9);
+    expect(l.regions[0]!.src.height).toBeCloseTo(1, 3);
   });
 
   it('fits a source rectangle to a window without leaving the frame', () => {
@@ -508,5 +532,59 @@ describe('3 stacked, reflowing and resetting frames', () => {
     expect(item.layout!.mode).toBe('stack');
     expect(item.layout!.params.gap).toBe(0);
     expect(item.layout!.background).toEqual({ type: 'color', color: '#123456' });
+  });
+});
+
+describe('resizing a rectangle by its handles', () => {
+  const r0 = { x: 0.3, y: 0.3, width: 0.2, height: 0.1 };
+  it('moves only the sides a handle touches', () => {
+    const e = resizeRect(r0, 'e', { x: 0.7, y: 0.9 });
+    expect(e.x).toBeCloseTo(0.3, 9);
+    expect(e.y).toBeCloseTo(0.3, 9);
+    expect(e.width).toBeCloseTo(0.4, 9);
+    expect(e.height).toBeCloseTo(0.1, 9);
+    const nw = resizeRect(r0, 'nw', { x: 0.1, y: 0.2 });
+    expect(nw.x).toBeCloseTo(0.1);
+    expect(nw.y).toBeCloseTo(0.2);
+    expect(nw.x + nw.width).toBeCloseTo(0.5);
+    expect(nw.y + nw.height).toBeCloseTo(0.4);
+  });
+  it('with the centre held (Alt) the opposite side moves the same distance the other way', () => {
+    const e = resizeRect(r0, 'e', { x: 0.7, y: 0.3 }, { fromCentre: true });
+    expect(e.x).toBeCloseTo(0.1);
+    expect(e.width).toBeCloseTo(0.6);
+    expect(e.y).toBeCloseTo(0.3);
+    expect(e.height).toBeCloseTo(0.1);
+    const se = resizeRect(r0, 'se', { x: 0.6, y: 0.5 }, { fromCentre: true });
+    expect(se.x + se.width / 2).toBeCloseTo(0.4);
+    expect(se.y + se.height / 2).toBeCloseTo(0.35);
+  });
+  it('keeps the proportions with Shift, on a corner and on a side', () => {
+    const ratio = r0.width / r0.height;
+    const se = resizeRect(r0, 'se', { x: 0.9, y: 0.4 }, { keepRatio: true });
+    expect(se.width / se.height).toBeCloseTo(ratio);
+    expect(se.x).toBeCloseTo(0.3);
+    expect(se.y).toBeCloseTo(0.3);
+    const e = resizeRect(r0, 'e', { x: 0.7, y: 0.9 }, { keepRatio: true });
+    expect(e.width / e.height).toBeCloseTo(ratio);
+    expect(e.width).toBeCloseTo(0.4);
+    // The other direction grows around the middle.
+    expect(e.y + e.height / 2).toBeCloseTo(0.35);
+  });
+  it('Shift and Alt together keep the proportions around the centre, and nothing leaves the frame', () => {
+    const both = resizeRect(r0, 'ne', { x: 0.7, y: 0.1 }, { keepRatio: true, fromCentre: true });
+    expect(both.width / both.height).toBeCloseTo(r0.width / r0.height);
+    expect(both.x + both.width / 2).toBeCloseTo(0.4);
+    expect(both.y + both.height / 2).toBeCloseTo(0.35);
+    const huge = resizeRect(r0, 'se', { x: 5, y: 5 }, { keepRatio: true, fromCentre: true });
+    expect(huge.x).toBeGreaterThanOrEqual(-1e-9);
+    expect(huge.y).toBeGreaterThanOrEqual(-1e-9);
+    expect(huge.x + huge.width).toBeLessThanOrEqual(1 + 1e-9);
+    expect(huge.y + huge.height).toBeLessThanOrEqual(1 + 1e-9);
+    expect(huge.width / huge.height).toBeCloseTo(r0.width / r0.height);
+  });
+  it('never gets smaller than the minimum', () => {
+    const tiny = resizeRect(r0, 'w', { x: 0.9, y: 0.3 });
+    expect(tiny.width).toBeGreaterThanOrEqual(0.04 - 1e-9);
   });
 });

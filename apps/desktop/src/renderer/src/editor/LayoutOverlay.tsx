@@ -10,26 +10,24 @@ import {
   MIN_RECT,
   mainRegionId,
   regionPath,
+  resizeRect,
   resolveLayout,
   setLayoutParams,
   setPropertyValue,
-  setWindowShape,
   updateItem,
   makeCustom,
   maxWindowRadius,
   updateRegion,
-  windowShape,
   type Micros,
   type ResolvedRegion,
   type Short,
   type UvRect,
   type VideoItem,
-  type WindowShape,
 } from '@clipper/core';
 import { Button } from '@clipper/ui';
 import { Check } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { beginGesture, commitShort, endGesture, previewShortGesture, useEditor } from '../state/editor';
+import { beginGesture, endGesture, previewShortGesture, useEditor } from '../state/editor';
 import { doneEditingSource, endContentEdit, selectRegion, startContentEdit, useLayoutEdit } from '../state/layout-edit';
 import { usePlayback } from '../state/playback';
 import { REGION_COLORS } from './inspector/LayoutSection';
@@ -91,8 +89,6 @@ type SourceDrag =
       region: string;
       handle: Handle;
       rect: UvRect;
-      /** Shift on a corner keeps the proportions of the window. */
-      ratio: number | null;
       /** The main picture is fitted into the whole canvas (bottom aligned), any other window into the box it had. */
       main: boolean;
       box: UvRect;
@@ -105,8 +101,7 @@ type SourceDrag =
  * While speakers are being picked out, the preview shows the clip's whole source frame and this draws a rectangle for each
  * window: drag one over a speaker; pull a corner or an edge to reshape it (the window takes the shape of the rectangle, `Shift` on a
  * corner keeps its proportions); the round dot inside the top left corner rounds the corners. The main picture can be reshaped
- * too: it is then fitted into the canvas, at the bottom, and the background fills the rest. The buttons make the frame a rectangle, a square or
- * a circle. Where a rectangle is animated the change is a keyframe at the playhead.
+ * too: it is then fitted into the canvas, at the bottom, and the background fills the rest. Where a rectangle is animated the change is a keyframe at the playhead.
  */
 export function SourceRects({ short, item, width, height }: { short: Short; item: VideoItem; width: number; height: number }) {
   const source = useSource(item);
@@ -119,9 +114,14 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
   const layout = item.layout;
   const canvas = short.canvas;
 
-  const g = layerGeometry({ width, height }, source, { transform: { ...DEFAULT_TRANSFORM }, crop: { ...DEFAULT_CROP }, fit: 'fit' });
-  const left = g.cx - g.width / 2;
-  const top = g.cy - g.height / 2;
+  // A margin around the source frame keeps the handles of a frame that touches its edge fully in view.
+  const g = layerGeometry({ width: width - 2 * EDGE_ROOM, height: height - 2 * EDGE_ROOM }, source, {
+    transform: { ...DEFAULT_TRANSFORM },
+    crop: { ...DEFAULT_CROP },
+    fit: 'fit',
+  });
+  const left = EDGE_ROOM + g.cx - g.width / 2;
+  const top = EDGE_ROOM + g.cy - g.height / 2;
   const toScreen = (r: UvRect): UvRect => ({
     x: left + r.x * g.width,
     y: top + r.y * g.height,
@@ -171,13 +171,6 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
     );
   };
 
-  const setShape = (shape: WindowShape): void => {
-    commitShort('Window shape', (s) =>
-      updateItem<VideoItem>(s, item.id, (it) => setWindowShape(it, active.id, shape, local, s.canvas, source)),
-    );
-  };
-  const activeShape = windowShape(active, short.canvas);
-
   const startMove = (e: React.PointerEvent, r: ResolvedRegion): void => {
     if (e.button !== 0) return;
     selectRegion(r.id);
@@ -191,7 +184,6 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
 
   const startResize = (e: React.PointerEvent, r: ResolvedRegion, handle: Handle): void => {
     if (e.button !== 0) return;
-    const dst = dstPixels(r.dst, canvas);
     const main = r.id === mainId;
     beginGesture();
     drag.current = {
@@ -199,7 +191,6 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
       region: r.id,
       handle,
       rect: r.src,
-      ratio: e.shiftKey && handle.length === 2 ? dst.width / dst.height / (source.width / source.height) : null,
       main,
       box: main && layout ? layoutBox(layout) : r.dst,
       item,
@@ -237,7 +228,7 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
       const sy = e.clientY - rect.top;
       let rs = (sx - box.x + (sy - box.y)) / 2 - RADIUS_HANDLE_OFFSET;
       rs = Math.min(maxS, Math.max(0, rs));
-      if (!e.altKey) {
+      if (!e.altKey && !e.ctrlKey) {
         if (maxS - rs <= 6) rs = maxS;
         else if (rs <= 3) rs = 0;
       }
@@ -245,35 +236,8 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
       applyRadius(d, rs >= maxS ? max : Math.min(max, (rs / maxS) * max));
       return;
     }
-    // Each side the handle touches follows the pointer; the others stay where they were.
-    const r0 = d.rect;
-    const west = d.handle.includes('w');
-    const east = d.handle.includes('e');
-    const north = d.handle.includes('n');
-    const south = d.handle.includes('s');
-    let l = r0.x;
-    let rt = r0.x + r0.width;
-    let t = r0.y;
-    let b = r0.y + r0.height;
-    if (west) l = Math.min(Math.max(0, p.x), rt - MIN_RECT);
-    if (east) rt = Math.max(Math.min(1, p.x), l + MIN_RECT);
-    if (north) t = Math.min(Math.max(0, p.y), b - MIN_RECT);
-    if (south) b = Math.max(Math.min(1, p.y), t + MIN_RECT);
-    if (d.ratio) {
-      // Shift on a corner: the window keeps its proportions.
-      let w = rt - l;
-      let h = w / d.ratio;
-      const room = north ? b : 1 - t;
-      if (h > room) {
-        h = room;
-        w = h * d.ratio;
-      }
-      if (west) l = rt - w;
-      else rt = l + w;
-      if (north) t = b - h;
-      else b = t + h;
-    }
-    applyFree(d, { x: l, y: t, width: rt - l, height: b - t });
+    // Alt resizes from the centre, Shift keeps the proportions (both can be held, and are read as the pointer moves).
+    applyFree(d, resizeRect(d.rect, d.handle, p, { fromCentre: e.altKey, keepRatio: e.shiftKey }));
   };
 
   const onUp = (): void => {
@@ -342,6 +306,8 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
                       left: h.includes('w') ? s.x : h.includes('e') ? s.x + s.width : s.x + s.width / 2,
                       top: h.includes('n') ? s.y : h.includes('s') ? s.y + s.height : s.y + s.height / 2,
                       cursor: CURSOR[h],
+                      // Above every frame, so a handle where two frames meet is not taken by the neighbour.
+                      zIndex: 10,
                     }}
                     onPointerDown={(e) => startResize(e, r, h)}
                   />
@@ -357,6 +323,7 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
                   left: s.x + RADIUS_HANDLE_OFFSET + round,
                   top: s.y + RADIUS_HANDLE_OFFSET + round,
                   cursor: 'pointer',
+                  zIndex: 10,
                 }}
                 onPointerDown={(e) => startRadius(e, r)}
               />
@@ -366,18 +333,8 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
       })}
       <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center">
         <div className="pointer-events-auto flex items-center gap-2 rounded-md bg-black/70 py-1 pr-1 pl-2.5 text-[11px] text-white">
-          Drag a frame over each speaker; pull a corner or an edge to reshape it, the dot to round it
-          {(['rectangle', 'square', 'circle'] as const).map((shape) => (
-            <Button
-              key={shape}
-              size="sm"
-              variant={activeShape === shape || (shape === 'rectangle' && activeShape === 'rounded') ? 'primary' : 'secondary'}
-              data-frame-shape={shape}
-              onClick={() => setShape(shape)}
-            >
-              {shape === 'rectangle' ? 'Rectangle' : shape === 'square' ? 'Square' : 'Circle'}
-            </Button>
-          ))}
+          Drag a frame over each speaker; pull a corner or an edge to reshape it (Shift keeps the shape, Alt resizes from the centre), the
+          dot rounds it
           <Button size="sm" variant="primary" icon={<Check size={13} />} onClick={doneEditingSource}>
             Done
           </Button>
@@ -398,12 +355,15 @@ type WindowDrag =
   | { kind: 'zoom'; region: string; src: UvRect; cx: number; cy: number; d0: number; item: VideoItem; local: Micros }
   | { kind: 'divider'; item: VideoItem };
 
+/** Screen pixels left around the source frame on the draw-speakers screen, so the handles on its edge can be grabbed. */
+const EDGE_ROOM = 12;
+
 /** Screen pixels within which a window snaps to the frame's centre and edges. */
 const SNAP = 6;
 
 /**
  * The windows of the selected layout clip on the canvas. Drag a window to move it, a corner or an edge of the selected one to
- * resize it (hold Shift on a corner to keep its proportions), the line between two stacked or side-by-side windows to change
+ * resize it (Shift keeps its proportions, Alt resizes from the centre, Ctrl turns snapping off), the line between two stacked or side-by-side windows to change
  * the split. Moving or resizing by hand turns a preset into a custom layout; a picture-in-picture window instead stays one: it
  * goes where it is dropped, or settles into the preset corner when dropped near it. The main picture shows as much of the video
  * as fits whatever shape it is given. Double-click a window to position the video inside it, as in a video editor: drag the
@@ -500,7 +460,7 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
       let y = d.rect.y + p.y - d.y0;
       const w = d.rect.width;
       const h = d.rect.height;
-      if (!e.altKey) {
+      if (!e.altKey && !e.ctrlKey) {
         const mx = pipWindow(d.region) ? (layout.params.pipMargin * (canvas.width / 1080)) / canvas.width : 0;
         const my = pipWindow(d.region) ? (layout.params.pipMargin * (canvas.width / 1080)) / canvas.height : 0;
         x = snap(snap(snap(snap(snap(x, [0], width), [1 - w], width), [0.5 - w / 2], width), [mx], width), [1 - w - mx], width);
@@ -509,29 +469,12 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
       // A window stays on the canvas.
       apply(d, { ...d.rect, x: Math.min(Math.max(0, 1 - w), Math.max(0, x)), y: Math.min(Math.max(0, 1 - h), Math.max(0, y)) });
     } else if (d.kind === 'resize') {
-      // Each side the handle touches follows the pointer; the opposite side stays where it was.
-      const r0 = d.rect;
-      const west = d.handle.includes('w');
-      const east = d.handle.includes('e');
-      const north = d.handle.includes('n');
-      const south = d.handle.includes('s');
-      const snapEdge = (v: number, size: number): number => (e.altKey ? v : snap(v, [0, 0.5, 1], size));
-      let left = r0.x;
-      let right = r0.x + r0.width;
-      let top = r0.y;
-      let bottom = r0.y + r0.height;
-      if (west) left = Math.min(Math.max(0, snapEdge(p.x, width)), right - MIN_RECT);
-      if (east) right = Math.max(Math.min(1, snapEdge(p.x, width)), left + MIN_RECT);
-      if (north) top = Math.min(Math.max(0, snapEdge(p.y, height)), bottom - MIN_RECT);
-      if (south) bottom = Math.max(Math.min(1, snapEdge(p.y, height)), top + MIN_RECT);
-      if (e.shiftKey && (west || east) && (north || south)) {
-        // A corner with Shift keeps the window's proportions (in pixels, not in fractions of the canvas).
-        const ratio = (r0.height * canvas.height) / (r0.width * canvas.width);
-        const h = ((right - left) * canvas.width * ratio) / canvas.height;
-        if (north) top = bottom - h;
-        else bottom = top + h;
-      }
-      const rect = { x: left, y: top, width: right - left, height: bottom - top };
+      // Alt resizes from the centre, Shift keeps the proportions, Ctrl turns the snapping off.
+      const rect = resizeRect(d.rect, d.handle, p, {
+        fromCentre: e.altKey,
+        keepRatio: e.shiftKey,
+        snap: e.ctrlKey ? undefined : (v, axis) => snap(v, [0, 0.5, 1], axis === 'x' ? width : height),
+      });
       // The main picture keeps showing as much of the video as fits its new shape.
       apply(d, rect, d.main ? growSrcToDst(d.src, dstPixels(rect, canvas), source) : undefined);
     } else {
