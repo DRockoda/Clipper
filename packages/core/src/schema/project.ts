@@ -250,7 +250,7 @@ const SourceFields = {
 // Speaker layouts (SPEC §6.6): one source frame drawn as several regions
 // ---------------------------------------------------------------------------------------------
 
-export const LayoutModeSchema = z.enum(['single', 'stack', 'side', 'pip', 'grid3', 'grid4', 'custom']);
+export const LayoutModeSchema = z.enum(['single', 'stack', 'stack3', 'side', 'pip', 'grid3', 'grid4', 'custom']);
 
 /**
  * One window onto the source. `src` is the part of the source frame shown and `dst` is where it
@@ -312,6 +312,8 @@ export const LayoutParamsSchema = z.object({
 
 export const LayoutSchema = z.object({
   mode: LayoutModeSchema,
+  /** The preset a custom layout came from (windows moved by hand), so the frames can be reset to it. */
+  base: LayoutModeSchema.optional(),
   regions: z.array(RegionSchema).min(1).max(8),
   background: LayoutBackgroundSchema.default({ type: 'blur', dim: 0.25 }),
   params: LayoutParamsSchema.prefault({}),
@@ -507,6 +509,8 @@ export const TemplateRefSchema = z.object({
   values: z.record(z.string(), SlotValueSchema).default({}),
   /** Set when the template was put on an existing short (re-framing it) instead of making a new one. */
   applied: TemplateFrameSchema.optional(),
+  /** Space round the picture of a canvas put on a short (pixels on a 1080-wide frame); absent = the template's own. */
+  margin: z.number().min(0).max(200).optional(),
 });
 
 export const ShortSchema = z.object({
@@ -518,6 +522,8 @@ export const ShortSchema = z.object({
   tracks: z.array(TrackSchema).default([]),
   markers: z.array(MarkerSchema).default([]),
   templateRef: TemplateRefSchema.optional(),
+  /** The part of the short that plays and is exported when asked for (the anchors): the rest stays on the timeline, greyed out. Absent = all of it. */
+  range: z.object({ start: z.number().int().nonnegative(), end: z.number().int().positive() }).optional(),
   /** Profile (by id) the short was made with. */
   profileRef: z.string().min(1).optional(),
 });

@@ -15,6 +15,8 @@ export interface RunOptions {
   signal?: AbortSignal;
   /** Keep stdout as a buffer (for ffprobe JSON or raw PCM). Off for ffmpeg jobs that report progress there. */
   captureStdout?: boolean;
+  /** With `captureStdout`: called with how many bytes of output there are so far (progress of a decode written to the pipe). */
+  onBytes?: (bytes: number) => void;
   /** Run below normal priority (background jobs that must not slow the editor down). */
   lowPriority?: boolean;
 }
@@ -44,6 +46,7 @@ export function runProcess(binary: string, args: string[], options: RunOptions =
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     let progressBuffer = '';
+    let stdoutBytes = 0;
 
     const onAbort = (): void => {
       child.kill();
@@ -53,6 +56,8 @@ export function runProcess(binary: string, args: string[], options: RunOptions =
     child.stdout.on('data', (chunk: Buffer) => {
       if (options.captureStdout) {
         stdoutChunks.push(chunk);
+        stdoutBytes += chunk.length;
+        options.onBytes?.(stdoutBytes);
         return;
       }
       if (options.onProgress && options.durationSec) {

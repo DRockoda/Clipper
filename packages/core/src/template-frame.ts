@@ -11,6 +11,7 @@ import {
   type Template,
 } from './template';
 import { shortDuration } from './timeline';
+import { isPostKind, postGeometry, POST_CARD_WIDTH } from './post-cards';
 
 /**
  * A template put on the short you are editing, instead of making a new short from it: the clips that are there are
@@ -81,8 +82,62 @@ export function unframeTemplate(short: Short): Short {
   return { ...rest, canvas: { ...applied.canvas, fps: short.canvas.fps }, tracks: renumber(tracks) };
 }
 
+/** Where the template's picture is in its own (portrait, 1080 × 1920) design: its card, if it has one that has a known size. */
+function designBox(short: Short): { cx: number; cy: number; width: number; height: number } {
+  for (const track of short.tracks) {
+    for (const it of track.items) {
+      if (it.type !== 'text' || !it.card || !isPostKind(it.card.kind)) continue;
+      const data = it.card.data;
+      const geo = postGeometry(it.card.kind, Number(data.textLines) || 1, data.flat === true);
+      const k = it.transform.scale;
+      return { cx: it.transform.x * 1080, cy: it.transform.y * 1920, width: POST_CARD_WIDTH * k, height: geo.height * k };
+    }
+  }
+  return { cx: 540, cy: 960, width: 1080, height: 1920 };
+}
+
+/**
+ * A template is designed on a portrait frame. On another frame (landscape, square) its picture (the card and the video
+ * windows on it) is made smaller, never larger, so it fits with a margin all round, and is centred; the background
+ * still fills the whole frame. A portrait frame is left as it is. Sizes in pixels follow the picture's scale.
+ */
+export function fitToCanvas(short: Short, canvas: { width: number; height: number }, margin?: number): Short {
+  const u = canvas.width / 1080;
+  const unitsH = canvas.height / u; // the frame's height in 1080-wide pixels
+  const box = designBox(short);
+  // The template's own margin is what its picture leaves beside it on a portrait frame; a chosen one resizes the picture to leave that much.
+  const m = margin ?? Math.max(0, (1080 - box.width) / 2);
+  const f = Math.min((1080 - 2 * m) / box.width, (unitsH - 2 * m) / box.height);
+  const same = Math.abs(unitsH - 1920) < 0.5 && f >= 0.9999;
+  if (same) return { ...short, canvas: { ...short.canvas, width: canvas.width, height: canvas.height } };
+  const x = (v: number): number => 0.5 + (v - 0.5) * f;
+  const y = (v: number): number => 0.5 + ((v * 1920 - 960) * f) / unitsH;
+  const tracks = short.tracks.map((t) => ({
+    ...t,
+    items: t.items.map((it): Item => {
+      if (it.type === 'video' && it.layout) {
+        const regions = it.layout.regions.map((r) => ({
+          ...r,
+          dst: { x: x(r.dst.x), y: y(r.dst.y), width: r.dst.width * f, height: (r.dst.height * 1920 * f) / unitsH },
+          radius: r.radius * f,
+          border: r.border ? { ...r.border, width: r.border.width * f } : r.border,
+        }));
+        return { ...it, layout: { ...it.layout, regions } };
+      }
+      if (it.type === 'text' && it.card) {
+        const tr = it.transform;
+        return { ...it, transform: { ...tr, x: x(tr.x), y: y(tr.y), scale: tr.scale * f } };
+      }
+      return it;
+    }),
+  }));
+  return { ...short, canvas: { ...short.canvas, width: canvas.width, height: canvas.height }, tracks };
+}
+
 export interface FrameOptions {
   media: MediaLookup;
+  /** Space round the picture (pixels on a 1080-wide frame); the one the short has now, else the template's own. */
+  margin?: number;
 }
 
 /**
@@ -91,14 +146,23 @@ export interface FrameOptions {
  * takes the earlier one off. A short without a video clip is returned as it is.
  */
 export function frameWithTemplate(short: Short, template: Template, values: SlotValues, opts: FrameOptions): Short {
+  const margin = opts.margin ?? short.templateRef?.margin;
   const base = unframeTemplate(short);
   const slot = mainSlotOf(template);
   const clips = videoClips(base);
   const length = shortDuration(base);
-  if (!slot || !clips.length || length <= 0) return base;
+  if (!slot) return base;
+  // No video yet: the canvas is put on all the same, with the space for the video left blank; the video is framed when it is added.
+  if (!clips.length) return frameEmpty(base, template, slot, values, opts, margin);
+  if (length <= 0) return base;
   const first = clips[0]!;
   const handles = new Set(slotTargets(slot).map((t) => t.item));
-  const built = instantiateTemplate(template, { ...values, [slot.id]: { mediaId: first.mediaId, sourceIn: first.sourceIn } }, opts);
+  // Built for a portrait frame, then fitted to the frame the short has (it keeps its size: the format is the user's choice).
+  const built = fitToCanvas(
+    instantiateTemplate(template, { ...values, [slot.id]: { mediaId: first.mediaId, sourceIn: first.sourceIn } }, opts),
+    base.canvas,
+    margin,
+  );
   const builtItems = built.tracks.flatMap((t) => t.items);
   const frame = builtItems.find((it): it is VideoItem => it.type === 'video' && !!it.slotId && handles.has(it.slotId));
   if (!frame) return base;
@@ -161,5 +225,61 @@ export function frameWithTemplate(short: Short, template: Template, values: Slot
     ...own.filter((t) => t.kind === 'audio'),
     ...sound,
   ]);
-  return { ...base, canvas, tracks, templateRef: { id: template.id, version: template.version, values, applied: originals } };
+  return {
+    ...base,
+    canvas,
+    tracks,
+    templateRef: { id: template.id, version: template.version, values, applied: originals, ...(margin !== undefined ? { margin } : {}) },
+  };
+}
+
+/**
+ * A template on a short that has no video yet: its card, background and extras are added at the template's own length, and
+ * the space for the video stays blank (the card draws an empty picture area). The short is marked as framed, so a video
+ * added later is framed like the template frames its video (see `needsFraming`).
+ */
+function frameEmpty(
+  base: Short,
+  template: Template,
+  slot: MediaSlot,
+  values: SlotValues,
+  opts: FrameOptions,
+  margin: number | undefined,
+): Short {
+  const handles = new Set(slotTargets(slot).map((t) => t.item));
+  const built = fitToCanvas(instantiateTemplate(template, values, opts), base.canvas, margin);
+  const mainAt = template.short.tracks.findIndex((t) => t.items.some((it) => it.slotId && handles.has(it.slotId)));
+  const added = built.tracks.map((track, i) => ({ track, i })).filter((x) => x.track.items.length);
+  const below = added.filter((x) => x.track.kind === 'video' && x.i < mainAt).map((x) => x.track);
+  const above = added.filter((x) => x.track.kind === 'video' && x.i >= mainAt).map((x) => x.track);
+  const sound = added.filter((x) => x.track.kind === 'audio').map((x) => x.track);
+  const canvas: Canvas = { ...built.canvas, fps: base.canvas.fps };
+  const own = base.tracks;
+  const tracks = renumber([
+    ...below,
+    ...own.filter((t) => t.kind === 'video'),
+    ...above,
+    ...own.filter((t) => t.kind === 'audio'),
+    ...sound,
+  ]);
+  return {
+    ...base,
+    canvas,
+    tracks,
+    templateRef: {
+      id: template.id,
+      version: template.version,
+      values,
+      applied: { trackIds: [...below, ...above, ...sound].map((t) => t.id), clips: [], canvas: base.canvas },
+      ...(margin !== undefined ? { margin } : {}),
+    },
+  };
+}
+
+/** True when a short has a template on it and a video clip that is not framed by it yet (one added after the template was). */
+export function needsFraming(short: Short): boolean {
+  const applied = short.templateRef?.applied;
+  if (!applied) return false;
+  const known = new Set(applied.clips.map((c) => c.id));
+  return short.tracks.some((t) => t.kind === 'video' && t.items.some((it) => it.type === 'video' && !it.slotId && !known.has(it.id)));
 }

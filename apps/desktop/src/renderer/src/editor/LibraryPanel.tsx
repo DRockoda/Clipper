@@ -6,7 +6,9 @@ import {
   TEXT_CATEGORIES,
   TextStyleSchema,
   type EffectDef,
+  type TextItem,
   type TextPreset,
+  type TextStylePreset,
   type Template,
   type TextStyle,
   type TransitionDef,
@@ -17,9 +19,10 @@ import { useState, type MouseEvent, type ReactNode } from 'react';
 import { useContent } from '../state/content';
 import { activeShort, addEffectTo, addTextFromPreset, addTransitionAt, applyEffectPresetTo, useEditor } from '../state/editor';
 import { shortTime } from '../state/playback';
-import { removePreset, usePresets } from '../state/presets';
+import { removePreset, saveTextPreset, usePresets } from '../state/presets';
 import { addTemplateText, useAllTemplates } from '../state/templates';
 import { addSelectedTextToProfile, removeProfileTextPreset, useActiveProfile } from '../state/profiles';
+import { Segmented } from './common';
 import { openContextMenu } from './ContextMenu';
 import { CardThumb } from './templates/CardThumb';
 import { AnimatedTextCard, animationNames, type PreviewText } from './TextPreview';
@@ -221,17 +224,65 @@ function addSaved(p: { style: Partial<TextStyle>; animation?: TextPreset['animat
 }
 
 export function TextLibrary() {
+  const [tab, setTab] = useState<'presets' | 'saved'>('presets');
   const saved = usePresets((s) => s.text);
   const presets = useContent((s) => s.library.textPresets);
   const hasShort = useEditor((s) => !!activeShort(s));
   const profile = useActiveProfile();
-  const plainTextSelected = useEditor((s) => {
+  const selectedText = useEditor((s) => {
     const short = activeShort(s);
-    return !!short?.tracks.some((t) => t.items.some((it) => s.selection.includes(it.id) && it.type === 'text' && !it.card));
+    for (const t of short?.tracks ?? []) {
+      for (const it of t.items) if (s.selection.includes(it.id) && it.type === 'text' && !it.card) return it;
+    }
+    return null;
   });
+  const plainTextSelected = !!selectedText;
   if (!hasShort) return <p className="p-2 text-xs text-muted">Open or create a short to add text.</p>;
   return (
     <>
+      <div className="sticky top-0 z-10 -mx-2 -mt-2 mb-2 border-b border-border bg-surface px-2 py-1.5">
+        <Segmented<'presets' | 'saved'>
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'presets', label: 'Presets', title: 'The styles that come with the app, and cards and stories' },
+            {
+              value: 'saved',
+              label: `Saved${saved.length ? ` (${saved.length})` : ''}`,
+              title: 'Your own text styles: fonts, colours and animation you saved',
+            },
+          ]}
+        />
+      </div>
+      {tab === 'saved' && <SavedStyles saved={saved} selectedText={selectedText} profile={profile} plainTextSelected={plainTextSelected} />}
+      {tab === 'presets' && <PresetStyles presets={presets} />}
+    </>
+  );
+}
+
+function SavedStyles({
+  saved,
+  selectedText,
+  profile,
+  plainTextSelected,
+}: {
+  saved: TextStylePreset[];
+  selectedText: TextItem | null;
+  profile: ReturnType<typeof useActiveProfile>;
+  plainTextSelected: boolean;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        data-save-text-style
+        disabled={!selectedText}
+        onClick={() => selectedText && void saveTextPreset(`Style ${saved.length + 1}`, selectedText.style, selectedText.animation)}
+        className="mb-2 h-7 w-full rounded-md border border-dashed border-border text-xs text-muted hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+        title="Select a text on the timeline, then save its font, colours and animation here"
+      >
+        Save the selected text's style
+      </button>
       <Group title="Your own text">
         <div className="grid grid-cols-2 gap-1.5">
           <CustomTextTile />
@@ -285,6 +336,14 @@ export function TextLibrary() {
           </button>
         </Group>
       )}
+    </>
+  );
+}
+
+/** The styles that come with the app, then the cards and stories under them. */
+function PresetStyles({ presets }: { presets: readonly TextPreset[] }) {
+  return (
+    <>
       {TEXT_CATEGORIES.map((c) => (
         <Group key={c.id} title={c.label}>
           <div className="grid grid-cols-2 gap-1.5">

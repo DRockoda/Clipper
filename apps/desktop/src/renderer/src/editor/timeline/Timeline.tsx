@@ -21,8 +21,8 @@ import {
   transitionDef,
   transitionSpans,
   trimItem,
-  trimShortEnd,
-  trimShortStart,
+  shortRange,
+  withRange,
   updateMarker,
   updateTransition,
   type Short,
@@ -84,6 +84,7 @@ import { clipMenu, laneMenu, trackMenu } from './menus';
 import { popOutMaskArea, useMaskUi } from '../../state/masks';
 import { canReplaceClip, openReplaceMedia, replaceClipMedia } from '../../state/replace';
 import { rulerLabel, rulerTicks } from './ruler';
+import { TimelineScrollbar, type OverviewBar } from './TimelineScrollbar';
 import { PlayheadFlag, ShortAnchors, type AnchorDrag, type AnchorEdge } from './RulerHandles';
 import { TimelineItemView } from './TimelineItem';
 
@@ -576,15 +577,19 @@ function TimelineBody({ short }: { short: Short }) {
     return v;
   };
 
-  /** Lets go of an anchor: cuts the short there and keeps the playhead on the same picture (or inside the short). */
+  /** The part of the short that plays and is exported on request, and while an anchor is being dragged, where it would be. */
+  const range = shortRange(short);
+  const shownRange = anchorDrag
+    ? { start: anchorDrag.edge === 'start' ? anchorDrag.time : range.start, end: anchorDrag.edge === 'end' ? anchorDrag.time : range.end }
+    : range;
+
+  /** Lets go of an anchor: the short now plays from / to there. Nothing is deleted: the rest is greyed out and comes back when the anchor moves out again. */
   const commitAnchor = (edge: AnchorEdge, t: number): void => {
-    if (edge === 'end') {
-      updateShort(short.id, 'Cut the end of the short', (s) => trimShortEnd(s, t));
-      setPosition(key, Math.min(time, t));
-    } else {
-      updateShort(short.id, 'Cut the start of the short', (s) => trimShortStart(s, t));
-      setPosition(key, Math.max(0, time - t));
-    }
+    const next = edge === 'start' ? { start: t, end: range.end } : { start: range.start, end: t };
+    updateShort(short.id, edge === 'start' ? 'Move the start of the short' : 'Move the end of the short', (s) =>
+      withRange(s, next.start, next.end),
+    );
+    if (time < next.start || time > next.end) setPosition(key, Math.min(Math.max(time, next.start), next.end));
   };
 
   // ---------------------------------------------------------------- drop from Media
@@ -770,6 +775,14 @@ function TimelineBody({ short }: { short: Short }) {
     setScrubbing(false);
   };
   const viewLeft = view.left;
+  const overview: OverviewBar[] = lanes.flatMap((lane, row) =>
+    lane.track.items.map((it) => ({
+      left: (it.start / 1e6) * pxPerSec,
+      right: (itemEnd(it) / 1e6) * pxPerSec,
+      row,
+      kind: it.type === 'text' ? ('text' as const) : lane.track.kind,
+    })),
+  );
   const viewRight = view.left + view.width - HEADER_W;
 
   return (
@@ -864,6 +877,7 @@ function TimelineBody({ short }: { short: Short }) {
               ))}
               <ShortAnchors
                 duration={duration}
+                range={range}
                 pxPerSec={pxPerSec}
                 frame={frame}
                 drag={anchorDrag}
@@ -974,29 +988,53 @@ function TimelineBody({ short }: { short: Short }) {
                 }}
               />
             )}
-            {anchorDrag && (
-              <div
-                className="absolute bottom-0 bg-black/45"
-                style={{
-                  top: RULER_H,
-                  left: anchorDrag.edge === 'start' ? 0 : (anchorDrag.time / 1e6) * pxPerSec,
-                  width:
-                    anchorDrag.edge === 'start'
-                      ? (anchorDrag.time / 1e6) * pxPerSec
-                      : Math.max(0, ((duration - anchorDrag.time) / 1e6) * pxPerSec),
-                }}
-              />
-            )}
             {duration > 0 && (
               <>
-                <div className="absolute bottom-0 w-px bg-amber-400/70" style={{ left: 0, top: RULER_H }} />
-                <div className="absolute bottom-0 w-px bg-amber-400/70" style={{ left: (duration / 1e6) * pxPerSec, top: RULER_H }} />
+                {/* What lies outside the anchors stays on the timeline, greyed out; only the part inside is in colour. */}
+                {shownRange.start > 0 && (
+                  <div
+                    data-outside="start"
+                    className="absolute bottom-0 bg-black/55 backdrop-grayscale"
+                    style={{ top: RULER_H, left: 0, width: (shownRange.start / 1e6) * pxPerSec }}
+                  />
+                )}
+                <div
+                  data-outside="end"
+                  className="absolute right-0 bottom-0 bg-black/55 backdrop-grayscale"
+                  style={{ top: RULER_H, left: (shownRange.end / 1e6) * pxPerSec }}
+                />
+                <div
+                  className="absolute bottom-0 w-px bg-amber-400/70"
+                  style={{ left: (shownRange.start / 1e6) * pxPerSec, top: RULER_H }}
+                />
+                <div className="absolute bottom-0 w-px bg-amber-400/70" style={{ left: (shownRange.end / 1e6) * pxPerSec, top: RULER_H }} />
               </>
             )}
             <div className="absolute top-0 bottom-0 w-0.5 -translate-x-1/2 bg-accent" style={{ left: playheadX, top: RULER_H }} />
           </div>
         </div>
       </div>
+      <TimelineScrollbar
+        // The bar covers the short and a little room after it, not the empty seconds the timeline keeps for dropping clips.
+        contentWidth={Math.min(contentWidth, Math.max(view.width - HEADER_W, (duration / 1e6) * pxPerSec + (view.width - HEADER_W) * 0.2))}
+        viewLeft={view.left}
+        viewWidth={Math.max(1, view.width - HEADER_W)}
+        inset={HEADER_W}
+        bars={overview}
+        rows={lanes.length}
+        rangeLeft={(shownRange.start / 1e6) * pxPerSec}
+        rangeRight={(shownRange.end / 1e6) * pxPerSec}
+        playhead={playheadX}
+        onScroll={(left) => {
+          if (scrollerRef.current) scrollerRef.current.scrollLeft = left;
+        }}
+        onZoom={(visible, left) => {
+          const px = useEditor.getState().pxPerSec;
+          const next = clampZoom((px * Math.max(1, view.width - HEADER_W)) / Math.max(1, visible));
+          pendingScroll.current = Math.max(0, left * (next / px));
+          useEditor.setState({ pxPerSec: next });
+        }}
+      />
     </Panel>
   );
 }

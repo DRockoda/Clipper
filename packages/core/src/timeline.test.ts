@@ -6,6 +6,10 @@ import {
   audioSegments,
   clearRange,
   closeGaps,
+  cropToRange,
+  hasRange,
+  shortRange,
+  withRange,
   copyItems,
   expandLinked,
   findItem,
@@ -343,5 +347,40 @@ describe('the short’s start and end anchors', () => {
     };
     expect(trimShortStart(marked, 4 * S).markers).toEqual([{ id: 'b', time: 4 * S, name: '', color: '#fff' }]);
     expect(trimShortEnd(marked, 5 * S).markers.map((m) => m.id)).toEqual(['a']);
+  });
+});
+
+describe('the anchors as a range (nothing is deleted)', () => {
+  it('moving them only sets a range; the clips stay as they were', () => {
+    const { short } = twoClips();
+    const total = shortDuration(short);
+    expect(shortRange(short)).toEqual({ start: 0, end: total });
+    expect(hasRange(short)).toBe(false);
+    const ranged = withRange(short, 3 * S, 14 * S);
+    expect(ranged.tracks).toEqual(short.tracks);
+    expect(shortDuration(ranged)).toBe(total);
+    expect(shortRange(ranged)).toEqual({ start: 3 * S, end: 14 * S });
+    expect(hasRange(ranged)).toBe(true);
+    // Moving them back out restores everything, and the range is gone.
+    const back = withRange(ranged, 0, total);
+    expect(back.range).toBeUndefined();
+    expect(hasRange(back)).toBe(false);
+  });
+
+  it('an export of the selected region is the short cut at the anchors; the whole timeline is the short itself', () => {
+    const { short } = twoClips();
+    const ranged = withRange(short, 3 * S, 14 * S);
+    const cut = cropToRange(ranged);
+    expect(shortDuration(cut)).toBe(11 * S);
+    expect(cut.range).toBeUndefined();
+    expect(shortDuration(ranged)).toBe(shortDuration(short));
+  });
+
+  it('keeps the range inside the short', () => {
+    const { short } = twoClips();
+    const odd = withRange(short, -5, 999 * S);
+    expect(odd.range).toBeUndefined();
+    const tight = withRange(short, 5 * S, 5 * S);
+    expect(shortRange(tight).end).toBeGreaterThan(shortRange(tight).start);
   });
 });

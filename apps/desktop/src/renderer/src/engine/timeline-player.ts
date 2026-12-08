@@ -1,4 +1,4 @@
-import { shortDuration, transitionWindow, visualsAt, type Short, type TrackVisual, type VideoItem } from '@clipper/core';
+import { shortDuration, shortRange, transitionWindow, visualsAt, type Short, type TrackVisual, type VideoItem } from '@clipper/core';
 import { AudioScheduler, FrameStream, MediaPool, type ClockAnchor } from '@clipper/playback';
 import { AudioPlanner } from './audio-plan';
 import { isAnimated, ShortRenderer, type FrameSource } from './short-renderer';
@@ -139,6 +139,13 @@ export class TimelinePlayer {
     return this.short ? shortDuration(this.short) : 0;
   }
 
+  /** Where playback starts and stops, seconds: the part between the anchors (the whole short without them). */
+  private bounds(): { start: number; end: number } {
+    if (!this.short) return { start: 0, end: 0 };
+    const r = shortRange(this.short);
+    return { start: r.start / 1e6, end: r.end / 1e6 };
+  }
+
   /** Current position, microseconds. */
   get time(): number {
     return Math.round(this.now() * 1e6);
@@ -146,9 +153,9 @@ export class TimelinePlayer {
 
   play(): void {
     if (this.playingState || !this.short) return;
-    const end = this.duration / 1e6;
+    const { start, end } = this.bounds();
     if (end <= 0) return;
-    if (this.positionSec >= end - 0.01) this.positionSec = 0;
+    if (this.positionSec >= end - 0.01 || this.positionSec < start - 0.001) this.positionSec = start;
     this.playingState = true;
     void this.ctx?.resume();
     this.startAudio(this.positionSec, START_DELAY_SEC);
@@ -242,7 +249,7 @@ export class TimelinePlayer {
     if (!short) return;
 
     let t = this.now();
-    const end = this.duration / 1e6;
+    const end = this.bounds().end;
     if (this.playingState && t >= end) {
       this.positionSec = end;
       this.playingState = false;

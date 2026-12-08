@@ -11,9 +11,13 @@ import {
   layoutDividers,
   makeCustom,
   maxWindowRadius,
+  growMainPicture,
   rearrange,
+  reflowLayout,
   regionPath,
   removeRegion,
+  resetLayout,
+  resetRegion,
   resolveLayout,
   setLayoutBackground,
   setLayoutMode,
@@ -64,7 +68,7 @@ describe('speaker layouts', () => {
   });
 
   it('builds every preset inside the canvas', () => {
-    for (const mode of ['single', 'stack', 'side', 'pip', 'grid3', 'grid4'] as const) {
+    for (const mode of ['single', 'stack', 'stack3', 'side', 'pip', 'grid3', 'grid4'] as const) {
       const l = buildLayout(mode, canvas, wide);
       expect(LayoutSchema.safeParse(l).success, mode).toBe(true);
       for (const r of l.regions) {
@@ -328,11 +332,138 @@ describe('window shapes', () => {
     expect(setWindowShape(stacked, stacked.layout!.regions[0]!.id, 'rounded', 0, canvas, wide).layout!.mode).toBe('custom');
   });
 
+  it('makes a window a square (equal sides, same centre) and a square back into a rectangle', () => {
+    const custom = makeCustom(setLayoutMode(plain(), 'stack', canvas, wide));
+    const id = custom.layout!.regions[0]!.id;
+    const before = px(custom.layout!.regions[0]!.dst);
+    const square = setWindowShape(custom, id, 'square', 0, canvas, wide);
+    const w = square.layout!.regions[0]!;
+    const p = px(w.dst);
+    expect(p.width).toBeCloseTo(p.height);
+    expect(p.width).toBeCloseTo(Math.min(before.width, before.height));
+    expect(p.x + p.width / 2).toBeCloseTo(before.x + before.width / 2);
+    expect(w.radius).toBe(0);
+    expect(windowShape(w, canvas)).toBe('square');
+    const back = setWindowShape(square, id, 'rectangle', 0, canvas, wide).layout!.regions[0]!;
+    expect(windowShape(back, canvas)).toBe('rectangle');
+    expect(px(back.dst).height).toBeCloseTo(px(back.dst).width * 0.75);
+  });
+
+  it('turns a picture-in-picture window into a square', () => {
+    let item = setLayoutParams(pip(), { pipSize: 0.4, pipAspect: 0.6 }, canvas, wide);
+    item = setWindowShape(item, item.layout!.regions[1]!.id, 'square', 0, canvas, wide);
+    expect(item.layout!.mode).toBe('pip');
+    expect(windowShape(item.layout!.regions[1]!, canvas)).toBe('square');
+  });
+
   it('lets a shape be animated: a circle at a time into a keyframed window writes keyframes there', () => {
     let custom = makeCustom(setLayoutMode(plain(), 'stack', canvas, wide));
     const id = custom.layout!.regions[0]!.id;
     custom = setKeyframe(custom, regionPath(id, 'dst', 'width'), 0, 1);
     const next = setWindowShape(custom, id, 'circle', S, canvas, wide);
     expect(next.keyframes[regionPath(id, 'dst', 'width')]!.length).toBeGreaterThan(1);
+  });
+});
+
+describe('3 stacked, reflowing and resetting frames', () => {
+  const square = { width: 1080, height: 1080 };
+  const plain = (): VideoItem => newVideoItem({ mediaId: 'm', start: 0, duration: 4 * S, sourceIn: 0 });
+  const pip = (): VideoItem => setLayoutMode(plain(), 'pip', canvas, wide);
+  const px = (d: { x: number; y: number; width: number; height: number }, c: { width: number; height: number }) => ({
+    x: d.x * c.width,
+    y: d.y * c.height,
+    width: d.width * c.width,
+    height: d.height * c.height,
+  });
+
+  it('stacks three windows with the gap between them and two dividers', () => {
+    const base = buildLayout('stack3', canvas, wide);
+    expect(base.regions).toHaveLength(3);
+    const l = rearrange({ ...base, params: { ...base.params, gap: 30, divider: { width: 4, color: '#fff' } } }, canvas, wide);
+    const [a, b, c] = l.regions.map((r) => px(r.dst, canvas));
+    expect(a!.height).toBeCloseTo(b!.height);
+    expect(b!.y - (a!.y + a!.height)).toBeCloseTo(30);
+    expect(c!.y + c!.height).toBeCloseTo(canvas.height);
+    expect(layoutDividers(l, l.regions, canvas)).toHaveLength(2);
+  });
+
+  it('arranges a preset again for a square canvas, inside it', () => {
+    for (const mode of ['stack', 'stack3', 'pip'] as const) {
+      const l = rearrange(buildLayout(mode, canvas, wide), square, wide);
+      for (const r of l.regions) {
+        expect(r.dst.x + r.dst.width, mode).toBeLessThanOrEqual(1 + 1e-9);
+        expect(r.dst.y + r.dst.height, mode).toBeLessThanOrEqual(1 + 1e-9);
+      }
+    }
+  });
+
+  it('keeps a hand-placed square window square when the canvas changes shape', () => {
+    let item = makeCustom(setLayoutMode(plain(), 'pip', canvas, wide));
+    const id = item.layout!.regions[1]!.id;
+    item = setWindowShape(item, id, 'square', 0, canvas, wide);
+    const before = px(item.layout!.regions[1]!.dst, canvas);
+    expect(before.width).toBeCloseTo(before.height);
+    const after = reflowLayout(item.layout!, canvas, square);
+    const r = after.regions[1]!;
+    const p = px(r.dst, square);
+    expect(p.width).toBeCloseTo(p.height);
+    expect(r.dst.x + r.dst.width).toBeLessThanOrEqual(1 + 1e-9);
+    expect(r.dst.y + r.dst.height).toBeLessThanOrEqual(1 + 1e-9);
+    // The main window still fills the canvas.
+    expect(after.regions[0]!.dst).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+  });
+
+  it('shows the whole video again in the main picture of a picture-in-picture when the canvas gets wider', () => {
+    const portrait = setLayoutMode(plain(), 'pip', canvas, wide).layout!;
+    // Portrait shows a slice of the 16:9 frame; going on to square and landscape only ever shrank it.
+    const squareLayout = growMainPicture(rearrange(portrait, square, wide), square, wide);
+    expect(squareLayout.regions[0]!.src.height).toBeCloseTo(1);
+    expect(squareLayout.regions[0]!.src.width).toBeCloseTo(0.5625);
+    const landscape = { width: 1920, height: 1080 };
+    const wideLayout = growMainPicture(rearrange(squareLayout, landscape, wide), landscape, wide);
+    expect(wideLayout.regions[0]!.src).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+    // Only the main picture grows: a speaker rectangle of a stack is left as drawn.
+    const stack = setLayoutMode(plain(), 'stack', canvas, wide).layout!;
+    expect(growMainPicture(rearrange(stack, landscape, wide), landscape, wide).regions[0]!.src).toEqual(
+      rearrange(stack, landscape, wide).regions[0]!.src,
+    );
+  });
+
+  it('remembers the preset a custom layout came from', () => {
+    const item = makeCustom(setLayoutMode(plain(), 'stack3', canvas, wide));
+    expect(item.layout!.mode).toBe('custom');
+    expect(item.layout!.base).toBe('stack3');
+    expect(removeRegion(setLayoutMode(plain(), 'stack', canvas, wide).layout!, 'r1').base).toBe('stack');
+  });
+
+  it('puts one frame back, and the layout becomes the preset again when all are back', () => {
+    let item = makeCustom(setLayoutMode(plain(), 'stack', canvas, wide));
+    const [a, b] = item.layout!.regions;
+    item = setWindowShape(item, a!.id, 'circle', 0, canvas, wide);
+    item = setWindowShape(item, b!.id, 'square', 0, canvas, wide);
+    expect(item.layout!.mode).toBe('custom');
+    item = resetRegion(item, a!.id, canvas, wide);
+    expect(item.layout!.mode).toBe('custom');
+    expect(item.layout!.regions[0]!.radius).toBe(0);
+    expect(item.layout!.regions[0]!.dst).toEqual(buildLayout('stack', canvas, wide).regions[0]!.dst);
+    item = resetRegion(item, b!.id, canvas, wide);
+    expect(item.layout!.mode).toBe('stack');
+  });
+
+  it('resets a picture-in-picture window to its corner and default look', () => {
+    let item = setLayoutParams(pip(), { pipX: 0.3, pipY: 0.4, pipSize: 0.6, pipRadius: 200 }, canvas, wide);
+    item = resetRegion(item, item.layout!.regions[1]!.id, canvas, wide);
+    expect(item.layout!.params.pipX).toBeNull();
+    expect(item.layout!.params.pipSize).toBeCloseTo(0.38);
+    expect(item.layout!.mode).toBe('pip');
+  });
+
+  it('resets the whole layout but keeps its background', () => {
+    let item = setLayoutParams(setLayoutMode(plain(), 'stack', canvas, wide), { gap: 40, split: 0.3 }, canvas, wide);
+    item = setLayoutBackground(item, { type: 'color', color: '#123456' });
+    item = resetLayout(makeCustom(item), canvas, wide);
+    expect(item.layout!.mode).toBe('stack');
+    expect(item.layout!.params.gap).toBe(0);
+    expect(item.layout!.background).toEqual({ type: 'color', color: '#123456' });
   });
 });

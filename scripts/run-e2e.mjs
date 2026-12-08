@@ -22,7 +22,7 @@
  *   the mask that follows by keyframes (measured in rendered frames), Delete/Escape, copy to a new layer, undo and export.
  *
  * - frames and text (v0.10): --frames-only runs just the window-shape checks (a picture-in-picture window dragged anywhere, stretched
- *   by an edge, rounded with the round handle up to a circle, Shape buttons, background fills), text templates added straight to the
+ *   by an edge, rounded with the round handle up to a circle, Reset frame, background fills), text templates added straight to the
  *   timeline without video and dragged on the preview, and custom text in a bundled font, italic and underlined.
  *
  * - import (progress and cancel): --import-only runs just the import checks: a percentage that only goes up, cancelling a waiting
@@ -392,8 +392,8 @@ function checkFrames() {
     'frames: a picture-in-picture window starts square in its corner',
   );
   check(
-    m.handles?.handles === 8 && m.handles.radius === 1,
-    `frames: the window has 4 corner and 4 edge handles and a round-the-corners handle (${m.handles?.handles} + ${m.handles?.radius})`,
+    m.handles?.handles === 0 && m.handles.radius === 0 && m.doubleClick?.handles === 8 && m.doubleClick.radius === 1,
+    `frames: a window shows no handles until it is opened for editing, then it has 4 corner and 4 edge handles and a round-the-corners handle (${m.handles?.handles} + ${m.handles?.radius}, then ${m.doubleClick?.handles} + ${m.doubleClick?.radius})`,
   );
   check(
     m.moved?.pipX !== null && m.moved?.pipY !== null && m.moved.mode === 'pip',
@@ -418,19 +418,18 @@ function checkFrames() {
     r && Math.abs(r.all - r.max) <= 0.6 && Math.abs(r.pip - r.max) <= 0.6,
     `frames: dragged all the way the corners stop at half the shorter side (${r?.all?.toFixed(0)} px)`,
   );
-  const sh = m.shapes;
-  check(
-    sh?.circle.shape === 'circle' &&
-      sh.circle.aspect === 1 &&
-      Math.abs(sh.circle.radius - sh.circle.max) <= 0.6 &&
-      sh.circle.mode === 'pip',
-    'frames: the Circle button makes the window a circle and keeps the picture-in-picture layout',
-  );
-  check(sh?.rectangle.shape === 'rectangle' && sh.rectangle.radius === 0, 'frames: the Rectangle button squares the corners');
-  check(sh?.rounded.shape === 'rounded' && sh.rounded.radius === 48, 'frames: the Rounded button rounds them');
   check(
     m.snap?.shown === true && m.snap.pipX === null && m.snap.pipY === null,
     'frames: "Snap to corner" appears after a free move and puts the window back',
+  );
+  check(
+    m.reset?.shown === true &&
+      m.reset.movedBefore === true &&
+      m.reset.pipX === null &&
+      Math.abs(m.reset.pipSize - 0.38) < 1e-6 &&
+      m.reset.radius === 28 &&
+      m.reset.mode === 'pip',
+    'frames: "Reset" puts a moved and rounded picture-in-picture window back in its corner with its default look',
   );
   check(
     JSON.stringify(m.backgrounds) === JSON.stringify(['color:color', 'gradient:gradient', 'blur:blur']),
@@ -439,6 +438,29 @@ function checkFrames() {
   check(
     m.presetShaped?.before === 'stack' && m.presetShaped.after === 'custom' && m.presetShaped.radius > 0,
     'frames: shaping a window of a preset layout turns it into a custom layout',
+  );
+  const pn = m.pan;
+  check(
+    pn?.moved === true && pn.windowStayed === true && pn.handlesWhileNotEditing === 0,
+    `frames: dragging a window that is not being edited moves the picture inside it, not the frame (${JSON.stringify(pn)})`,
+  );
+  const dc = m.doubleClick;
+  check(
+    dc?.editing === true && dc.handles > 0 && dc.bar === true,
+    `frames: double-clicking a window opens it for editing, with handles and a Done bar (${JSON.stringify(dc)})`,
+  );
+  const ss = m.sourceShapes;
+  check(
+    ss &&
+      ss.buttons === 3 &&
+      Math.abs(ss.wider.w / ss.wider.h - ss.before.w / ss.before.h) > 0.02 &&
+      ss.circle === 'circle' &&
+      ss.square === 'square',
+    `frames: on the draw-speakers screen a corner resizes the frame freely and the Circle and Square buttons shape it (${JSON.stringify(ss)})`,
+  );
+  check(
+    m.presetReset?.mode === 'stack' && m.presetReset.radius === 0,
+    'frames: resetting the shaped window makes it the 2 stacked layout again',
   );
   const q = m.quote;
   check(
@@ -544,7 +566,7 @@ function checkUi() {
   );
   check(
     fr?.off.framed === false && fr.off.card === null && fr.off.tracks === fr.before.tracks && fr.off.hasWindow === false,
-    `ui: the switch takes the template off and puts the short back (${JSON.stringify(fr?.off)})`,
+    `ui: None takes the canvas off and puts the short back (${JSON.stringify(fr?.off)})`,
   );
   const se = u.search?.Effects;
   const st = u.search?.Transitions;
@@ -565,11 +587,107 @@ function checkUi() {
     !!an &&
       /[0-9]/.test(an.label.start) &&
       /[0-9]/.test(an.label.end) &&
-      an.length1 < an.length0 &&
-      an.length2 < an.length1 &&
+      an.length1 === an.length0 &&
+      an.length2 === an.length0 &&
       an.first === 0 &&
-      an.length3 === an.length1,
-    `ui: the start and end anchors show their time and drag to cut the short, undoable (${JSON.stringify(an && { label: an.label, length: [an.length0, an.length1, an.length2, an.length3], first: an.first })})`,
+      an.range1.start === 0 &&
+      an.range1.end < an.length0 &&
+      an.range2.start > 0 &&
+      an.range2.end === an.range1.end &&
+      an.range3.start === 0 &&
+      an.range3.end === an.range1.end &&
+      an.cropped === an.range2.end - an.range2.start,
+    `ui: the start and end anchors show their time and set the part that plays; nothing is deleted and undo works (${JSON.stringify(an && { label: an.label, length: [an.length0, an.length1, an.length2, an.length3], range: [an.range1, an.range2, an.range3], cropped: an.cropped })})`,
+  );
+  check(
+    !!an && an.greyEnd > 20 && an.greyStart > 5 && an.bar === true,
+    `ui: the parts outside the anchors are greyed out (${an?.greyStart}px at the start, ${an?.greyEnd}px at the end) and the timeline has a scroll bar (${an?.bar})`,
+  );
+  const fm = u.formats;
+  check(
+    !!fm &&
+      fm.landscape?.ok &&
+      fm.landscape.inside &&
+      fm.landscape.framed &&
+      fm.square?.ok &&
+      fm.square.inside &&
+      fm.portrait?.ok &&
+      fm.portrait.inside &&
+      fm.landscape.cardScale < fm.portrait.cardScale &&
+      fm.square.cardScale <= fm.portrait.cardScale + 1e-9,
+    `ui: the canvas fits portrait, landscape and square frames (card scale ${fm?.landscape?.cardScale?.toFixed?.(2)} / ${fm?.square?.cardScale?.toFixed?.(2)} / ${fm?.portrait?.cardScale?.toFixed?.(2)})`,
+  );
+  check(
+    !!fm?.none && /None/.test(fm.none.title ?? '') && fm.none.fit === 'blur-fill',
+    `ui: "None" has a fill choice that sets the clips (${JSON.stringify(fm?.none)})`,
+  );
+  const ly = u.layouts;
+  check(
+    !!ly &&
+      ly.presetOn?.framed === true &&
+      ly.presetOn.tiles === 6 &&
+      ly.presetOn.custom === true &&
+      ly.presetOn.pressed.length === 0 &&
+      ly.presetOn.zones === true,
+    `ui: the Layouts half has Normal, 2 stacked, 2 side by side, 3 stacked, Picture in picture and Custom, none is on while a preset is, and a portrait canvas shows the safe zones (${ly?.presetOn?.tiles} tiles)`,
+  );
+  check(
+    !!ly &&
+      ly.stack?.framed === false &&
+      ly.stack.mode === 'stack' &&
+      ly.stack.count === 2 &&
+      ly.stack.pressed.join() === 'stack' &&
+      ly.stack3?.mode === 'stack3' &&
+      ly.stack3.count === 3 &&
+      ly.pip?.mode === 'pip',
+    `ui: choosing a layout takes the preset off and puts the layout on the video (${ly?.stack?.mode}, ${ly?.stack3?.mode}, ${ly?.pip?.mode})`,
+  );
+  check(
+    !!ly &&
+      ['square', 'landscape', 'portrait'].every(
+        (n) => ly[`pip-${n}`]?.inside && ly[`stack3-${n}`]?.inside && ly[`stack3-${n}`].count === 3,
+      ) &&
+      ly['pip-square'].pipSquare === true &&
+      ly['pip-square'].w === 1080 &&
+      ly['pip-square'].h === 1080 &&
+      ly['pip-landscape'].w === 1920,
+    'ui: switching to 1:1, landscape and portrait draws the windows again: all stay inside the frame and a square window stays square',
+  );
+  check(
+    !!ly &&
+      Math.abs(ly['pip-landscape']?.mainSrc?.w - 1) < 1e-6 &&
+      Math.abs(ly['pip-landscape'].mainSrc.h - 1) < 1e-6 &&
+      Math.abs(ly['pip-square']?.mainSrc?.h - 1) < 1e-6 &&
+      Math.abs(ly['pip-portrait']?.mainSrc?.h - 1) < 1e-6 &&
+      ly['pip-portrait'].mainSrc.w < 0.6,
+    'ui: the main picture of a picture-in-picture shows the whole video in landscape and a full-height slice in portrait, whatever order the formats are chosen in',
+  );
+  check(
+    !!ly &&
+      ly['pip-square']?.zones === false &&
+      ly['pip-landscape']?.zones === false &&
+      ly['pip-portrait']?.zones === true &&
+      ly.stack?.editingSource === true,
+    'ui: no social-app safe zones on a square or landscape canvas, and a layout opens the screen to draw the speakers',
+  );
+  check(
+    !!ly &&
+      ly.emptyPreset?.framed === true &&
+      ly.emptyPreset.dialog === false &&
+      ly.emptyPreset.videos === 0 &&
+      ly.emptyThenVideo?.dialog === false &&
+      ly.emptyThenVideo.videos === 1 &&
+      ly.emptyThenVideo.framed === true &&
+      ly.emptyThenVideo.windows === 1,
+    `ui: a preset on a short with no video opens no dialog and leaves the space blank, and the video added later is framed (${JSON.stringify(ly?.emptyPreset)} then ${JSON.stringify(ly?.emptyThenVideo)})`,
+  );
+  check(
+    !!ly &&
+      ly.presetAgain?.framed === true &&
+      ly.presetAgain.pressed.length === 0 &&
+      ly.normal?.framed === false &&
+      ly.normal.mode === null,
+    'ui: choosing a preset takes the layout off, and Normal takes both off (only one is on at a time)',
   );
   check(
     u.cardThumbs >= 10 && u.cardsAfterStyles === true,
@@ -750,8 +868,8 @@ function checkTemplates() {
     `templates: ${gallery?.cards} templates in the gallery, every thumbnail drawn${gallery?.blank?.length ? `; blank: ${gallery.blank.join(', ')}` : ''}`,
   );
   check(
-    t.searchGameplay >= 1 && t.searchGameplay < gallery?.cards,
-    `templates: search "terminal" shows ${t.searchGameplay} of ${gallery?.cards}`,
+    t.gallerySearch === 0 && t.galleryButtons === 0 && t.noneFirst === true,
+    `templates: the canvas gallery has no search box and no buttons on the tiles, and "None" comes first (${t.gallerySearch} search boxes, ${t.galleryButtons} buttons)`,
   );
   check(t.favourites?.includes('dev-terminal'), `templates: a starred template is remembered (${t.favourites?.join(', ')})`);
   check(t.fillTitleDefault === 'Made with The Clipper', `profile: the fill form starts with the profile's text ("${t.fillTitleDefault}")`);

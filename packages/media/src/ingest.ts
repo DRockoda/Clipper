@@ -1,15 +1,18 @@
-import { mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { classifyMedia, type IngestPlan } from './classify';
 import {
   audioPcmArgs,
-  filmstripArgs,
   filmstripLayout,
+  INGEST_HARDWARE_ENCODERS,
   optimizeArgs,
   packetTimingArgs,
   probeArgs,
   remuxArgs,
+  thumbFramesArgs,
+  tileArgs,
   type FilmstripLayout,
+  type VideoEncoder,
 } from './ffmpeg-args';
 import { fingerprintFile } from './fingerprint';
 import { bytesToFloat32, computePeaks } from './peaks';
@@ -45,32 +48,46 @@ export interface IngestProgress {
   overall: number;
 }
 
-/** What share of the whole import each stage takes (the three before the plan is known, then the rest of what is left). */
+/**
+ * What share of the whole import each stage takes. The first three run one after the other; a conversion, the waveform and the
+ * thumbnails then run together, so how far the import has got is the sum of what each of them has done.
+ */
 const STAGE_WEIGHTS: Record<IngestStage, { copy: number; plain: number }> = {
-  fingerprint: { copy: 0.02, plain: 0.02 },
-  probe: { copy: 0.05, plain: 0.05 },
-  timing: { copy: 0.1, plain: 0.1 },
-  process: { copy: 0.55, plain: 0 },
-  peaks: { copy: 0.15, plain: 0.45 },
-  thumbnails: { copy: 0.13, plain: 0.38 },
+  fingerprint: { copy: 0.01, plain: 0.01 },
+  probe: { copy: 0.02, plain: 0.02 },
+  timing: { copy: 0.02, plain: 0.02 },
+  process: { copy: 0.6, plain: 0 },
+  peaks: { copy: 0.1, plain: 0.3 },
+  thumbnails: { copy: 0.25, plain: 0.65 },
   done: { copy: 0, plain: 0 },
 };
 const STAGE_ORDER: IngestStage[] = ['fingerprint', 'probe', 'timing', 'process', 'peaks', 'thumbnails'];
+/** The stages that run at the same time. */
+const PARALLEL_STAGES: IngestStage[] = ['process', 'peaks', 'thumbnails'];
 
 /**
- * How far an import has got, 0..1: the stages are weighted by how long they usually take. `converts` is whether the
- * file is being remuxed or re-encoded (a long stage that reports its own progress); until that is known it is false.
+ * How far an import has got, 0..1, from how far each stage has got (0..1 each, missing = not started). `converts` is whether
+ * the file is being remuxed or re-encoded; until that is known it is false.
  */
+export function ingestProgress(fractions: Partial<Record<IngestStage, number>>, converts: boolean): number {
+  const key = converts ? 'copy' : 'plain';
+  let total = 0;
+  for (const s of STAGE_ORDER) total += STAGE_WEIGHTS[s][key] * Math.min(1, Math.max(0, fractions[s] ?? 0));
+  return Math.min(1, total);
+}
+
+/** The same for an import that is at `stage`, with the stages before it finished (as if they ran one after the other). */
 export function ingestOverall(stage: IngestStage, fraction: number, converts: boolean): number {
   if (stage === 'done') return 1;
-  const key = converts ? 'copy' : 'plain';
-  let done = 0;
+  const fractions: Partial<Record<IngestStage, number>> = {};
   for (const s of STAGE_ORDER) {
-    if (s === stage) break;
-    done += STAGE_WEIGHTS[s][key];
+    if (s === stage) {
+      fractions[s] = fraction;
+      break;
+    }
+    fractions[s] = 1;
   }
-  const within = stage === 'process' ? Math.min(1, Math.max(0, fraction)) : 0;
-  return Math.min(1, done + STAGE_WEIGHTS[stage][key] * within);
+  return ingestProgress(fractions, converts);
 }
 
 /** Thrown when an import is stopped by its AbortSignal. */
@@ -118,6 +135,9 @@ export interface IngestOptions {
   force?: boolean;
 }
 
+/** Hardware encoders that failed on this machine (no such card, no driver): not tried again. */
+const brokenEncoders = new Set<VideoEncoder>();
+
 const PEAKS_SAMPLE_RATE = 8000;
 const PEAKS_PER_SECOND = 100;
 
@@ -150,14 +170,31 @@ async function ingestSteps(
 ): Promise<IngestResult> {
   const timingsMs: IngestResult['timingsMs'] = {};
   let converts = false;
-  const report = (stage: IngestStage, fraction = 0): void =>
-    options.onProgress?.({ stage, fraction, overall: ingestOverall(stage, fraction, converts) });
+  const fractions: Partial<Record<IngestStage, number>> = {};
+  let overallSoFar = 0;
+  const report = (stage: IngestStage, fraction = 0): void => {
+    fractions[stage] = fraction;
+    if (stage === 'done') {
+      options.onProgress?.({ stage, fraction: 1, overall: 1 });
+      return;
+    }
+    // Never backwards, even when the plan turns out to change what the stages weigh.
+    overallSoFar = Math.max(overallSoFar, ingestProgress(fractions, converts));
+    // The stage named is the one with the most still to do (they run together), so the label does not flicker.
+    const key = converts ? 'copy' : 'plain';
+    const running = PARALLEL_STAGES.filter((s) => s in fractions && (fractions[s] ?? 0) < 1);
+    const shown = running.length ? running.reduce((best, s) => (rest(s, key) > rest(best, key) ? s : best)) : stage;
+    options.onProgress?.({ stage: shown, fraction: fractions[shown] ?? fraction, overall: overallSoFar });
+  };
+  const rest = (s: IngestStage, key: 'copy' | 'plain'): number => STAGE_WEIGHTS[s][key] * (1 - (fractions[s] ?? 0));
   const timed = async <T>(stage: IngestStage, fn: () => Promise<T>): Promise<T> => {
     if (options.signal?.aborted) throw new IngestCancelledError();
     report(stage);
     const t0 = performance.now();
     try {
-      return await fn();
+      const value = await fn();
+      report(stage, 1);
+      return value;
     } finally {
       timingsMs[stage] = Math.round(performance.now() - t0);
     }
@@ -208,48 +245,117 @@ async function ingestSteps(
 
   let playablePath = source;
   converts = plan.action !== 'use-original';
-  if (plan.action !== 'use-original') {
-    const ext = plan.kind === 'audio' ? '.flac' : '.mp4';
-    const output = join(dir, `${plan.action}${ext}`);
-    const args = plan.action === 'remux' ? remuxArgs(source, output, plan, probe) : optimizeArgs(source, output, plan, probe);
-    await timed('process', () =>
-      runProcess(tools.ffmpeg, args, {
-        durationSec: probe.durationSec,
-        signal: options.signal,
-        onProgress: (fraction) => report('process', fraction),
-      }),
-    );
-    playablePath = output;
-  }
+  if (converts) playablePath = join(dir, `${plan.action}${plan.kind === 'audio' ? '.flac' : '.mp4'}`);
 
-  let peaksPath: string | null = null;
-  if (probe.audio) {
-    peaksPath = await timed('peaks', async () => {
+  // The conversion, the waveform and the thumbnails do not depend on each other (the thumbnails are taken from the source), so
+  // they run together: the import takes as long as the slowest of them, not all of them added up. If one fails the others stop.
+  const stop = new AbortController();
+  const onAbort = (): void => stop.abort();
+  options.signal?.addEventListener('abort', onAbort, { once: true });
+  const signal = stop.signal;
+  const guard = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (err) {
+      stop.abort();
+      throw err;
+    }
+  };
+
+  const doProcess = async (): Promise<void> => {
+    if (!converts) return;
+    const run = (encoder: VideoEncoder): Promise<unknown> =>
+      runProcess(
+        tools.ffmpeg,
+        plan.action === 'remux' ? remuxArgs(source, playablePath, plan, probe) : optimizeArgs(source, playablePath, plan, probe, encoder),
+        { durationSec: probe.durationSec, signal, onProgress: (fraction) => report('process', fraction) },
+      );
+    await timed('process', async () => {
+      if (plan.action === 'optimize' && plan.kind === 'video') {
+        // A graphics card encodes several times faster than the processor; where there is none, or it cannot, the next one is tried.
+        for (const encoder of INGEST_HARDWARE_ENCODERS) {
+          if (brokenEncoders.has(encoder)) continue;
+          try {
+            await run(encoder);
+            return;
+          } catch (err) {
+            if (signal.aborted) throw err;
+            brokenEncoders.add(encoder);
+          }
+        }
+      }
+      await run('libx264');
+    });
+  };
+
+  const doPeaks = async (): Promise<string | null> => {
+    if (!probe.audio) return null;
+    return timed('peaks', async () => {
+      const expected = Math.max(1, (probe.durationSec ?? 0) * PEAKS_SAMPLE_RATE * 4);
+      let lastShown = 0;
       const { stdout } = await runProcess(tools.ffmpeg, audioPcmArgs(source, PEAKS_SAMPLE_RATE), {
         captureStdout: true,
-        signal: options.signal,
+        signal,
+        onBytes: (bytes) => {
+          const fraction = Math.min(0.99, bytes / expected);
+          if (fraction - lastShown >= 0.01) {
+            lastShown = fraction;
+            report('peaks', fraction);
+          }
+        },
       });
       const peaks = computePeaks(bytesToFloat32(stdout), PEAKS_SAMPLE_RATE / PEAKS_PER_SECOND);
       const out = join(dir, 'peaks.f32');
       await writeFile(out, Buffer.from(peaks.buffer));
       return out;
     });
-  }
+  };
 
-  let filmstrip: FilmstripInfo | null = null;
-  if (plan.kind === 'video' && probe.durationSec) {
+  const doThumbnails = async (): Promise<FilmstripInfo | null> => {
+    if (plan.kind !== 'video' || !probe.durationSec) return null;
     const durationSec = probe.durationSec;
-    filmstrip = await timed('thumbnails', async () => {
+    const kf = keyframes as KeyframeStats | null;
+    return timed('thumbnails', async () => {
       const layout = filmstripLayout(durationSec);
       const out = join(dir, 'filmstrip.jpg');
+      const framesDir = join(dir, 'thumbs');
+      // Only keyframes are decoded when there is one at least as often as a thumbnail is wanted (or the file is long).
+      const keyframesOnly = durationSec > 120 || (!!kf && !kf.lowerBound && kf.maxSec <= layout.intervalSec);
+      const makeFrames = async (hwaccel: boolean): Promise<void> => {
+        await rm(framesDir, { recursive: true, force: true });
+        await mkdir(framesDir, { recursive: true });
+        await runProcess(tools.ffmpeg, thumbFramesArgs(source, join(framesDir, 't_%04d.jpg'), layout, { keyframesOnly, hwaccel }), {
+          durationSec,
+          signal,
+          onProgress: (fraction) => report('thumbnails', Math.min(0.95, fraction * 0.95)),
+        });
+        if (!(await readdir(framesDir)).length) throw new Error('no thumbnails');
+      };
       try {
-        await runProcess(tools.ffmpeg, filmstripArgs(playablePath, out, layout, durationSec), { signal: options.signal });
+        // (Letting the graphics card decode was tried: for thumbnails it is several times slower than the processor.)
+        await makeFrames(false);
+        await runProcess(tools.ffmpeg, tileArgs(join(framesDir, 't_%04d.jpg'), out, layout), { signal });
         await stat(out);
         return { ...layout, path: out };
       } catch {
         return null; // thumbnails are nice to have; never fail an import over them
+      } finally {
+        await rm(framesDir, { recursive: true, force: true }).catch(() => undefined);
       }
     });
+  };
+
+  let peaksPath: string | null = null;
+  let filmstrip: FilmstripInfo | null = null;
+  try {
+    // Wait for all three, also when one fails: the others are stopped by then, and nothing is left running or writing to the cache.
+    const done = await Promise.allSettled([guard(doProcess), guard(doPeaks), guard(doThumbnails)]);
+    const failed = done.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failed) throw failed.reason;
+    if (done[1]?.status === 'fulfilled') peaksPath = done[1].value;
+    if (done[2]?.status === 'fulfilled') filmstrip = done[2].value;
+  } finally {
+    options.signal?.removeEventListener('abort', onAbort);
   }
 
   // Thumbnails never fail an import, so a cancel during them is only noticed here.

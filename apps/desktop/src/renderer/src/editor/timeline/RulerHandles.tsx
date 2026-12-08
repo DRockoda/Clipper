@@ -19,6 +19,8 @@ export const RULER_TOP_H = 18;
 
 interface AnchorsProps {
   duration: number;
+  /** Where the anchors are now (the whole short unless they were moved). */
+  range: { start: number; end: number };
   pxPerSec: number;
   frame: number;
   drag: AnchorDrag | null;
@@ -31,7 +33,7 @@ interface AnchorsProps {
 }
 
 /** The two anchors of the short. Dragging one shows where the cut would land; letting go makes the cut. */
-export function ShortAnchors({ duration, pxPerSec, frame, drag, contentX, snap, onDrag, onCommit }: AnchorsProps) {
+export function ShortAnchors({ duration, range, pxPerSec, frame, drag, contentX, snap, onDrag, onCommit }: AnchorsProps) {
   const grab = useRef<{ edge: AnchorEdge; offset: number; start: number; cancelled: boolean } | null>(null);
 
   useEffect(() => {
@@ -50,14 +52,14 @@ export function ShortAnchors({ duration, pxPerSec, frame, drag, contentX, snap, 
   const timeFor = (edge: AnchorEdge, g: { offset: number }, e: ReactPointerEvent): number => {
     const raw = Math.round(((contentX(e) - g.offset) / pxPerSec) * 1e6);
     const t = snap(Math.max(0, raw), e.shiftKey);
-    return edge === 'start' ? Math.min(Math.max(0, t), duration - frame) : Math.min(Math.max(frame, t), duration);
+    return edge === 'start' ? Math.min(Math.max(0, t), range.end - frame) : Math.min(Math.max(range.start + frame, t), duration);
   };
 
   const down = (edge: AnchorEdge) => (e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    const at = edge === 'start' ? 0 : duration;
+    const at = edge === 'start' ? range.start : range.end;
     grab.current = { edge, offset: contentX(e) - (at / 1e6) * pxPerSec, start: at, cancelled: false };
     onDrag({ edge, time: at });
   };
@@ -82,8 +84,8 @@ export function ShortAnchors({ duration, pxPerSec, frame, drag, contentX, snap, 
   };
 
   const items: Array<{ edge: AnchorEdge; time: number }> = [
-    { edge: 'start', time: drag?.edge === 'start' ? drag.time : 0 },
-    { edge: 'end', time: drag?.edge === 'end' ? drag.time : duration },
+    { edge: 'start', time: drag?.edge === 'start' ? drag.time : range.start },
+    { edge: 'end', time: drag?.edge === 'end' ? drag.time : range.end },
   ];
 
   return (
@@ -99,7 +101,11 @@ export function ShortAnchors({ duration, pxPerSec, frame, drag, contentX, snap, 
             role="slider"
             aria-label={edge === 'start' ? 'Short start' : 'Short end'}
             aria-valuetext={label}
-            title={edge === 'start' ? 'Drag to cut the start of the short' : 'Drag to cut the end of the short'}
+            title={
+              edge === 'start'
+                ? 'Drag to set where the short starts (the rest is kept, greyed out)'
+                : 'Drag to set where the short ends (the rest is kept, greyed out)'
+            }
             className={cn('absolute top-0 z-30 flex cursor-ew-resize touch-none items-start', edge === 'end' && '-translate-x-full')}
             style={{ left: x, height: RULER_TOP_H + 2, width: 18 }}
             onPointerDown={down(edge)}

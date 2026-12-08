@@ -6,6 +6,7 @@ import {
   expandLinked,
   findItem,
   findTransition,
+  isFramed,
   formatClock,
   frameDurationMicros,
   insertFreezeFrame,
@@ -39,11 +40,12 @@ import { activeShort, commitShort, mediaAsset, select, updateShort, useEditor } 
 import { seek, shortTime } from '../state/playback';
 import { applyProfile, useActiveProfile } from '../state/profiles';
 import { openReplaceMedia } from '../state/replace';
-import { openTemplateDialog, useAllTemplates } from '../state/templates';
+import { openTemplateDialog, setShortFormat, useAllTemplates } from '../state/templates';
 import { NumberField, SectionTitle, Segmented } from './common';
 import { SITE_NAME } from './LinkImportDialog';
 import { EffectsSection } from './inspector/EffectsSection';
 import { EaseControl, KeyedNumber, KeyedSlider, ParamField, useItemEdit, useLocalTime, useShortEdit } from './inspector/fields';
+import { CanvasSection } from './inspector/CanvasSection';
 import { CardSection } from './inspector/CardSection';
 import { LayoutSection } from './inspector/LayoutSection';
 import { MaskSection } from './inspector/MaskSection';
@@ -58,6 +60,8 @@ export function Inspector({ title = 'Inspector' }: { title?: ReactNode }) {
   const audio = refs.find((r) => r.item.type === 'audio')?.item as AudioItem | undefined;
   const text = refs.find((r) => r.item.type === 'text')?.item as TextItem | undefined;
   const visual: VisualItem | undefined = text ?? video;
+  // A clip a preset has framed: its window is the preset's (change it in the preset's options), so it gets no layout and no mask.
+  const presetClip = !!video && (!!video.slotId || (isFramed(short) && !!video.layout));
   const transitionId = short && refs.length === 0 ? selection.find((id) => findTransition(short, id)) : undefined;
 
   if (mode === 'source') return <SourceInfo title={title} />;
@@ -72,14 +76,15 @@ export function Inspector({ title = 'Inspector' }: { title?: ReactNode }) {
           />
         )}
         {text && (text.card ? <CardSection key={`x-${text.id}`} item={text} /> : <TextSection key={`x-${text.id}`} item={text} />)}
-        {video && !text && <LayoutSection key={`l-${video.id}`} item={video} />}
+        {video && !text && !presetClip && <LayoutSection key={`l-${video.id}`} item={video} />}
         {visual && <TransformSection key={`t-${visual.id}`} item={visual} />}
         {video && !text && !video.layout && <CropSection key={`c-${video.id}`} item={video} />}
-        {video && !text && <MaskSection key={`m-${video.id}`} item={video} />}
+        {video && !text && !presetClip && <MaskSection key={`m-${video.id}`} item={video} />}
         {visual && <EffectsSection key={`e-${visual.id}`} item={visual} />}
         {(video ?? audio) && !text && <TimeSection key={`s-${(video ?? audio)!.id}`} item={(video ?? audio)!} />}
         {audio && !text && <AudioSection key={`a-${audio.id}`} item={audio} />}
         {transitionId && short && <TransitionSection key={transitionId} short={short} id={transitionId} />}
+        {refs.length === 0 && !transitionId && short && <CanvasSection key={`c-${short.id}`} short={short} />}
         {refs.length === 0 && !transitionId && short && <ShortSection short={short} />}
         {!short && (
           <EmptyState icon={<SlidersHorizontal size={26} />} title="Nothing selected">
@@ -609,9 +614,7 @@ function ShortSection({ short }: { short: Short }) {
               size="sm"
               variant={preset === p.id ? 'secondary' : 'ghost'}
               className="justify-start"
-              onClick={() =>
-                updateShort(short.id, 'Change frame size', (s) => ({ ...s, canvas: { ...s.canvas, width: p.width, height: p.height } }))
-              }
+              onClick={() => setShortFormat(p.width, p.height)}
             >
               {p.label}
             </Button>
@@ -628,21 +631,6 @@ function ShortSection({ short }: { short: Short }) {
           }
           options={['24', '25', '30', '50', '60'].map((v) => ({ value: v, label: v }))}
         />
-      </div>
-      <div>
-        <SectionTitle>Background</SectionTitle>
-        <div className="flex items-center gap-2">
-          <input
-            type="color"
-            value={short.canvas.background}
-            aria-label="Background colour"
-            className="h-7 w-10 cursor-pointer rounded border border-border bg-transparent"
-            onChange={(e) =>
-              updateShort(short.id, 'Background colour', (s) => ({ ...s, canvas: { ...s.canvas, background: e.target.value } }))
-            }
-          />
-          <span className="font-mono text-xs text-muted">{short.canvas.background}</span>
-        </div>
       </div>
     </section>
   );

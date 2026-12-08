@@ -4,7 +4,6 @@ import {
   applySlotValues,
   canFrame,
   createId,
-  extraMediaSlots,
   frameWithTemplate,
   insertText,
   instantiateTemplate,
@@ -12,6 +11,7 @@ import {
   isFramed,
   isMediaValue,
   mediaInfo,
+  needsFraming,
   shortDuration,
   shortToTemplate,
   templateOverlay,
@@ -35,8 +35,10 @@ import {
   notify,
   replaceShort,
   setMode,
+  setShortFinisher,
   useEditor,
 } from './editor';
+import { relayoutForCanvas } from './layout-edit';
 import { shortTime } from './playback';
 import { useContent } from './content';
 import { activeProfile, applyProfile, ensureProfileMedia, profileSlotValues } from './profiles';
@@ -223,15 +225,73 @@ export function canFrameShort(short: Short | null | undefined): boolean {
  */
 export function applyTemplateToShort(template: Template, values: SlotValues = startingValues(template)): boolean {
   const short = activeShort();
-  if (!short || !canFrame(template) || !canFrameShort(short)) return false;
+  if (!short) return false;
+  if (!canFrame(template)) {
+    notify('This preset has no space for a video.');
+    return false;
+  }
   setMode('timeline');
-  commitShort(`Put “${template.name}” on the short`, (s) => frameWithTemplate(s, template, values, { media: projectMedia }));
+  // A preset frames the whole video and a layout splits it into windows: only one of them is on at a time.
+  commitShort(`Put “${template.name}” on the short`, (s) =>
+    frameWithTemplate(withoutLayouts(s), template, values, { media: projectMedia }),
+  );
+  showCanvasOptions();
   return true;
+}
+
+/** The short with the layouts taken off its clips. */
+function withoutLayouts(short: Short): Short {
+  if (!short.tracks.some((t) => t.items.some((i) => i.type === 'video' && i.layout))) return short;
+  return {
+    ...short,
+    tracks: short.tracks.map((t) => ({
+      ...t,
+      items: t.items.map((it) => (it.type === 'video' && it.layout ? { ...it, layout: null } : it)),
+    })),
+  };
 }
 
 /** Takes the template off the short being edited. */
 export function removeTemplateFrame(): void {
-  commitShort('Take the template off', (s) => unframeTemplate(s));
+  commitShort('Take the canvas off', (s) => unframeTemplate(s));
+  showCanvasOptions();
+}
+
+/** Nothing selected: the Inspector shows the canvas (its options, or the fill of "None"). */
+function showCanvasOptions(): void {
+  useEditor.setState({ selection: [], selectedMarkerId: null });
+}
+
+/** What fills the frame round a video that does not cover it, with no canvas on the short. */
+export type CanvasFill = 'blur' | 'color' | 'crop';
+
+const FILL_FIT = { blur: 'blur-fill', color: 'fit', crop: 'fill' } as const;
+
+/** The fill the short's clips have (null when they differ or there are none). */
+export function canvasFillOf(short: Short | null | undefined): CanvasFill | null {
+  const fits = new Set(
+    (short?.tracks ?? []).flatMap((t) => t.items.flatMap((it) => (it.type === 'video' && !it.layout && !it.slotId ? [it.fit] : []))),
+  );
+  if (fits.size !== 1) return null;
+  const fit = [...fits][0];
+  return fit === 'blur-fill' ? 'blur' : fit === 'fit' ? 'color' : fit === 'fill' ? 'crop' : null;
+}
+
+/** "None" canvas: the video clips are shown with a blurred copy behind them, on a plain colour, or cropped to fill the frame. */
+export function setCanvasFill(fill: CanvasFill, color?: string): void {
+  commitShort('Change what fills the canvas', (s) => ({
+    ...s,
+    canvas: color ? { ...s.canvas, background: color } : s.canvas,
+    tracks: s.tracks.map((t) => ({
+      ...t,
+      items: t.items.map((it) => (it.type === 'video' && !it.layout && !it.slotId ? { ...it, fit: FILL_FIT[fill] } : it)),
+    })),
+  }));
+}
+
+/** Changes the space round the picture of the canvas on the short. */
+export function setCanvasMargin(template: Template, margin: number): void {
+  commitShort('Change the canvas margin', (s) => frameWithTemplate(s, template, shortValues(s, template), { media: projectMedia, margin }));
 }
 
 /** Changes the values of the template that is on the short being edited (the words, the colours, the theme). */
@@ -239,18 +299,47 @@ export function editTemplateFrame(template: Template, values: SlotValues): void 
   commitShort(`Edit “${template.name}”`, (s) => frameWithTemplate(s, template, values, { media: projectMedia }));
 }
 
+/**
+ * Changes the frame of the short being edited (portrait, landscape, square). Everything is kept relative to the frame, and a
+ * canvas that is on the short is fitted to the new shape again, so it works in every format.
+ */
+export function setShortFormat(width: number, height: number): void {
+  const short = activeShort();
+  if (!short || (short.canvas.width === width && short.canvas.height === height)) return;
+  const template = framedTemplateOf(short);
+  commitShort('Change the frame', (s) => {
+    const applied = s.templateRef?.applied;
+    const resized: Short = {
+      ...s,
+      canvas: { ...s.canvas, width, height },
+      templateRef:
+        s.templateRef && applied
+          ? { ...s.templateRef, applied: { ...applied, canvas: { ...applied.canvas, width, height } } }
+          : s.templateRef,
+    };
+    // The windows of a layout are drawn again for the new frame, so none of them ends up squashed or off the canvas.
+    const relaid = relayoutForCanvas(resized, s.canvas);
+    return template && s.templateRef ? frameWithTemplate(relaid, template, shortValues(relaid, template), { media: projectMedia }) : relaid;
+  });
+}
+
 /** What a click on a template does on the short being edited: put it on, ask for what it still needs, or make a new short. */
 export function chooseTemplate(template: Template): void {
-  const short = activeShort();
-  if (!short || !canFrame(template) || !canFrameShort(short)) {
+  // Never a dialog: a preset is the look of the whole short. Without a video the space for it stays blank, and so does the
+  // space of a second clip; the video is framed when it is added.
+  if (!activeShort()) {
     openTemplateDialog({ mode: 'new', templateId: template.id });
     return;
   }
-  const values = startingValues(template);
-  if (extraMediaSlots(template).some((s) => !isMediaValue(values[s.id])))
-    openTemplateDialog({ mode: 'frame', templateId: template.id, shortId: short.id });
-  else applyTemplateToShort(template, values);
+  applyTemplateToShort(template, startingValues(template));
 }
+
+// A video added to a short that has a preset on it goes into the preset's window.
+setShortFinisher((short) => {
+  if (!needsFraming(short)) return short;
+  const template = framedTemplateOf(short);
+  return template ? frameWithTemplate(short, template, shortValues(short, template), { media: projectMedia }) : short;
+});
 
 /** The template that is on a short (put on it, not just made from), if it is still around. */
 export function framedTemplateOf(short: Short | null | undefined): Template | undefined {

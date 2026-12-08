@@ -13,7 +13,9 @@ import {
   platformPreset,
   presetFitsCanvas,
   QUALITY_LABELS,
+  hasRange,
   shortDuration,
+  shortRange,
   targetBitrates,
   type CoverChoice,
   type ExportFormat,
@@ -74,6 +76,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const [options, setOptionsRaw] = useState<ExportOptions>(() => normalizeExportOptions(savedExportOptions()));
   const [targetText, setTargetText] = useState(() => String(options.targetSizeMb ?? 50));
   const [pattern, setPattern] = useState(settings.exportPattern);
+  const [region, setRegion] = useState<'whole' | 'selection'>('selection');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,7 +97,8 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       chosen.map((short) => {
         const size = exportSize(short.canvas, options);
         const fps = exportFps(short.canvas.fps, options.fps);
-        const seconds = shortDuration(short) / 1e6;
+        const seconds =
+          (region === 'selection' && hasRange(short) ? shortRange(short).end - shortRange(short).start : shortDuration(short)) / 1e6;
         const missing = shortMediaIds(short).filter((id) => media[id]?.status !== 'ready');
         const cleaning = pendingDenoise(short, media);
         const target = options.targetSizeMb && info.kind === 'video' ? targetBitrates(options.targetSizeMb, seconds, options.format) : null;
@@ -109,7 +113,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           fitsPreset: presetFitsCanvas(preset, short.canvas),
         };
       }),
-    [chosen, options, media, info.kind, preset],
+    [chosen, options, media, info.kind, preset, region],
   );
 
   const empty = rows.filter((r) => r.seconds <= 0);
@@ -144,6 +148,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       const jobs = await exportShorts(
         chosen.map((s) => s.id),
         { ...options, hardware: settings.hardwareEncoding },
+        region,
       );
       notify(
         jobs.length === 1
@@ -225,6 +230,35 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
 
         {/* ------------------------------------------------ settings */}
         <div className="min-w-0 space-y-4">
+          {chosen.some(hasRange) && (
+            <section>
+              <SectionTitle>What to export</SectionTitle>
+              <div className="flex gap-1" role="radiogroup" aria-label="What to export">
+                {(
+                  [
+                    ['selection', 'Selected region', 'Only the part between the start and end anchors'],
+                    ['whole', 'Whole timeline', 'Everything on the timeline, including the greyed-out parts'],
+                  ] as const
+                ).map(([id, label, hint]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={region === id}
+                    title={hint}
+                    onClick={() => setRegion(id)}
+                    className={cn(
+                      'h-6 rounded-md border px-2 text-[11px] font-medium',
+                      region === id ? 'border-accent bg-accent-soft text-accent-text' : 'border-border text-muted hover:text-text',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           <section>
             <SectionTitle>Made for</SectionTitle>
             <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Platform preset">

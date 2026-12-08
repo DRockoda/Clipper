@@ -1,4 +1,4 @@
-import { DEFAULT_EXPORT_OPTIONS, shortDuration, type ExportOptions, type Short } from '@clipper/core';
+import { cropToRange, DEFAULT_EXPORT_OPTIONS, shortDuration, type ExportOptions, type Short } from '@clipper/core';
 import { create } from 'zustand';
 import type { ExportJob, ExportMediaRef, ExportRequest } from '../../../shared/ipc';
 import { resolveMedia } from '../engine/source-short';
@@ -69,14 +69,20 @@ function coverTime(short: Short, choice: ExportOptions['cover']): number | null 
 }
 
 /** Queues the given shorts with these options. */
-export async function exportShorts(shortIds: string[], options: ExportOptions): Promise<ExportJob[]> {
+export async function exportShorts(
+  shortIds: string[],
+  options: ExportOptions,
+  region: 'whole' | 'selection' = 'whole',
+): Promise<ExportJob[]> {
   const s = useEditor.getState();
   const project = s.doc?.project;
   if (!project) return [];
   const requests: ExportRequest[] = [];
   shortIds.forEach((id) => {
-    const short = project.shorts.find((x) => x.id === id);
-    if (!short) return;
+    const whole = project.shorts.find((x) => x.id === id);
+    if (!whole) return;
+    // Only the part between the anchors, when asked for; the short itself is not changed.
+    const short = region === 'selection' ? cropToRange(whole) : whole;
     const media: Record<string, ExportMediaRef> = {};
     for (const mediaId of shortMediaIds(short)) {
       const r = resolveMedia(s.media[mediaId], false);

@@ -600,3 +600,36 @@ export function trimShortStart(short: Short, start: Micros): Short {
   });
   return { ...short, tracks, markers: short.markers.filter((m) => m.time >= cut).map((m) => ({ ...m, time: m.time - cut })) };
 }
+
+/** The part of the short between its anchors: all of it unless a range was set (kept inside the short). */
+export function shortRange(short: Short): { start: Micros; end: Micros } {
+  const total = shortDuration(short);
+  const r = short.range;
+  if (!r) return { start: 0, end: total };
+  const end = Math.min(total, Math.max(1, r.end));
+  return { start: Math.min(Math.max(0, r.start), Math.max(0, end - 1)), end };
+}
+
+/** True when the anchors cut something off (the range is smaller than the short). */
+export function hasRange(short: Short): boolean {
+  const r = shortRange(short);
+  return r.start > 0 || r.end < shortDuration(short);
+}
+
+/** Sets the range; a range that is the whole short is removed. Nothing on the timeline is touched. */
+export function withRange(short: Short, start: Micros, end: Micros): Short {
+  const total = shortDuration(short);
+  const s = Math.max(0, Math.min(Math.round(start), total - 1));
+  const e = Math.max(s + 1, Math.min(Math.round(end), total));
+  const { range: _old, ...rest } = short;
+  void _old;
+  return s <= 0 && e >= total ? rest : { ...rest, range: { start: s, end: e } };
+}
+
+/** The short as it is exported when only the part between the anchors is wanted: everything outside is cut off. */
+export function cropToRange(short: Short): Short {
+  const { start, end } = shortRange(short);
+  const { range: _gone, ...rest } = short;
+  void _gone;
+  return trimShortStart(trimShortEnd(rest, end), start);
+}

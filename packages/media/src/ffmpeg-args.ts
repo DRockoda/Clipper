@@ -42,7 +42,31 @@ export function remuxArgs(input: string, output: string, plan: IngestPlan, probe
  * Visually lossless H.264 "optimized media" for codecs the editor can't decode. Short GOP (1 s)
  * keeps scrubbing fast. Variable-frame-rate sources are conformed to a constant rate.
  */
-export function optimizeArgs(input: string, output: string, plan: IngestPlan, probe: MediaProbe): string[] {
+/** Video encoders the "optimized media" copy can be made with: the processor's, or a graphics card's (much faster where there is one). */
+export type VideoEncoder = 'libx264' | 'h264_nvenc' | 'h264_qsv' | 'h264_amf';
+export const INGEST_HARDWARE_ENCODERS: readonly VideoEncoder[] = ['h264_nvenc', 'h264_qsv', 'h264_amf'];
+
+function videoEncoderArgs(encoder: VideoEncoder, gop: number): string[] {
+  const common = ['-pix_fmt', 'yuv420p', '-g', String(gop), '-keyint_min', String(gop)];
+  switch (encoder) {
+    case 'h264_nvenc':
+      return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '17', '-b:v', '0', ...common];
+    case 'h264_qsv':
+      return ['-c:v', 'h264_qsv', '-preset', 'veryfast', '-global_quality', '17', ...common];
+    case 'h264_amf':
+      return ['-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '17', '-qp_p', '19', ...common];
+    default:
+      return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', ...common, '-sc_threshold', '0'];
+  }
+}
+
+export function optimizeArgs(
+  input: string,
+  output: string,
+  plan: IngestPlan,
+  probe: MediaProbe,
+  encoder: VideoEncoder = 'libx264',
+): string[] {
   if (plan.kind === 'audio') {
     return ['-hide_banner', '-y', '-i', input, '-map', '0:a:0', '-vn', '-c:a', 'flac', ...PROGRESS, output];
   }
@@ -52,22 +76,7 @@ export function optimizeArgs(input: string, output: string, plan: IngestPlan, pr
   if (plan.conformFps) {
     args.push('-fps_mode', 'cfr', '-r', `${plan.conformFps.num}/${plan.conformFps.den}`);
   }
-  args.push(
-    '-c:v',
-    'libx264',
-    '-preset',
-    'veryfast',
-    '-crf',
-    '17',
-    '-pix_fmt',
-    'yuv420p',
-    '-g',
-    String(gop),
-    '-keyint_min',
-    String(gop),
-    '-sc_threshold',
-    '0',
-  );
+  args.push(...videoEncoderArgs(encoder, gop));
   args.push(...audioArgs({ ...plan, audio: plan.audio === 'none' ? 'none' : 'transcode' }));
   args.push('-movflags', '+faststart', ...PROGRESS, output);
   return args;
@@ -167,6 +176,64 @@ export function filmstripArgs(input: string, output: string, layout: FilmstripLa
     '1',
     '-q:v',
     '5',
+    output,
+  ];
+}
+
+/**
+ * The thumbnails of a filmstrip, one JPEG per step into `pattern` (like "dir/t_%04d.jpg"), with ffmpeg's progress on stdout so
+ * the import can show how far it has got. `keyframesOnly` decodes only the keyframes (many times faster) and is right when
+ * there is a keyframe at least as often as a thumbnail is wanted; `hwaccel` lets the graphics card decode.
+ */
+export function thumbFramesArgs(
+  input: string,
+  pattern: string,
+  layout: FilmstripLayout,
+  options: { keyframesOnly: boolean; hwaccel: boolean },
+): string[] {
+  const { thumbWidth: w, thumbHeight: h } = layout;
+  const vf = [
+    `fps=1/${layout.intervalSec.toFixed(4)}`,
+    `scale=${w}:${h}:force_original_aspect_ratio=decrease`,
+    `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2`,
+  ].join(',');
+  return [
+    '-hide_banner',
+    '-v',
+    'error',
+    '-y',
+    ...(options.hwaccel ? ['-hwaccel', 'auto'] : []),
+    ...(options.keyframesOnly ? ['-skip_frame', 'nokey'] : []),
+    '-i',
+    input,
+    '-an',
+    '-sn',
+    '-vf',
+    vf,
+    '-q:v',
+    '3',
+    ...PROGRESS,
+    pattern,
+  ];
+}
+
+/** Tiles the thumbnails written by thumbFramesArgs into the one sprite the timeline uses. */
+export function tileArgs(pattern: string, output: string, layout: FilmstripLayout): string[] {
+  return [
+    '-hide_banner',
+    '-v',
+    'error',
+    '-y',
+    '-i',
+    pattern,
+    '-vf',
+    `tile=${layout.cols}x${layout.rows}`,
+    '-frames:v',
+    '1',
+    '-update',
+    '1',
+    '-q:v',
+    '4',
     output,
   ];
 }

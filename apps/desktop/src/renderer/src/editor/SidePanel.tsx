@@ -12,7 +12,7 @@ export type SideTab = 'media' | 'shorts' | 'templates' | 'text' | 'effects' | 't
 const TABS: Array<{ id: SideTab; label: string; icon: LucideIcon }> = [
   { id: 'media', label: 'Media', icon: FolderOpen },
   { id: 'shorts', label: 'Shorts', icon: Clapperboard },
-  { id: 'templates', label: 'Templates', icon: LayoutTemplate },
+  { id: 'templates', label: 'Layouts', icon: LayoutTemplate },
   { id: 'text', label: 'Text', icon: Type },
   { id: 'effects', label: 'Effects', icon: Sparkles },
   { id: 'transitions', label: 'Transitions', icon: ArrowLeftRight },

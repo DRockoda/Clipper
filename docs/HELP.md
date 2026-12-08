@@ -125,7 +125,9 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **The playhead.** The playhead is the line (and the arrow-shaped flag on the ruler) that shows where you are. **Click and hold the flag and drag** to scrub through the short; the grab area is wide, the flag stays under your pointer as you move, a small label shows the time, and the timeline scrolls along when you hold it near the edge. Clicking or dragging anywhere on the ruler does the same, and clips, markers and the ends of the short are snapped to (hold `Shift` to turn snapping off for the drag).
 
-**The short's start and end anchors.** The ruler has an amber **anchor** at the start and one at the end of the short, each with its time on top. Drag the end anchor left to cut the end off; drag the start anchor right to cut the beginning off (everything after it moves back to 0:00). While you drag, the part that will go is dimmed and the time follows your pointer. `Esc` cancels the drag. The cut is one Undo step, and the clips that cross the cut are shortened, not lost: undo brings everything back.
+**The short's start and end anchors.** The ruler has an amber **anchor** at the start and one at the end of the short, each with its time on top. Drag them to choose the part of the short that plays: everything outside them is **greyed out** on the timeline (the clips stay exactly where they are) and only the part between them stays in colour, which makes it easy to move around. Drag an anchor back out and the greyed part is in colour again: nothing is ever deleted. Playback runs from the start anchor to the end anchor. When you export, you are asked whether to export the **selected region** or the **whole timeline**. `Esc` cancels a drag, and the move is one Undo step.
+
+**The scroll bar.** Under the timeline is a scroll bar with a small picture of the whole short (the clips, the part between the anchors and the playhead). Drag the lit window to scroll, click the picture to jump there, and drag the window's ends to zoom in and out.
 
 **Speed and freeze.** A clip's **Time** section in the Inspector sets its speed. Speed changes the pitch of its sound. A **freeze frame** holds one picture for as long as you choose.
 
@@ -149,7 +151,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **The Inspector** shows the controls of whatever is selected. For a video clip you will see, top to bottom:
 
-- **Layout** (see [Layouts](#11-layouts-one-or-two-speakers)).
+- **Layout** (pick it in the Layouts tab; see [Layouts](#11-layouts-one-or-two-speakers)): redraw and reset the frames.
 - **Transform:** X, Y, Scale, Rotate, Opacity, Flip H/V, and **Fit**.
   - **Fill** covers the whole frame and crops the sides.
   - **Fit** shows the whole picture with bars.
@@ -186,7 +188,7 @@ Text style values such as size and colour are not keyframed. Text moves through 
 
 ## 7. Text
 
-Open the **Text** tab. The first tile, **Custom text**, adds your own words at the playhead (then type them and pick the font, size and look in the Inspector). Or pick one of the **presets** (hook titles, captions, quotes and more) to add that look instead. Each preset is shown on a small phone screen **playing its animation**, in the place on the screen where it will land (the animations it uses are named under it), so you can see how it looks before you add it. Presets can also be dragged onto the timeline. **Right-click** a preset to add it, or to delete one of your own styles. Text goes on its own track above the picture, and you can drag it anywhere on the preview.
+Open the **Text** tab. It has two parts: **Presets** (the styles that come with the app, with the cards and stories under them) and **Saved** (your own). The first tile of **Saved**, **Custom text**, adds your own words at the playhead (then type them and pick the font, size and look in the Inspector). **Save the selected text's style** keeps the font, size, colours, outline and animation of the text you have selected as a tile in **Saved**, where **right-click, Delete** (or the bin on the tile) removes it again. In **Presets**, pick one of the **presets** (hook titles, captions, quotes and more) to add that look instead.
 
 With a text clip selected, the Inspector offers:
 
@@ -198,7 +200,7 @@ With a text clip selected, the Inspector offers:
 
 **Cards and stories.** Under the text presets, the Text tab has **Cards and stories** (Text story, Did-you-know facts, Quote / fact card, Top-N countdown, Tier list, Would you rather, Quiz with timer, Lyric captions, POV hook, Meme caption and others) and **Post cards** (Tweet / X post, Reddit post and story, Comment reply, Text-message story, Two-character dialogue). They are tiles that move when you point at them. Click one (or right-click, Add at the playhead) to put it on the timeline at the playhead, cut to the length of the clip it goes over. They are ordinary text clips: drag them around the preview and change their words in the Inspector. Selecting a card shows a form with its fields instead of the normal text controls.
 
-Templates that frame your whole video (a post with your video inside, a split screen and so on) are in the **Templates** tab; see section 13.
+Templates that frame your whole video (a post with your video inside, a split screen and so on) are in the **Layouts** tab (Presets); see section 13.
 
 ---
 
@@ -270,25 +272,34 @@ Most trending songs are for listening only: the artist has not allowed anyone to
 
 ## 11. Layouts: one or two speakers
 
-For a podcast or reaction video, select the video clip and choose a **Layout** at the top of the Inspector.
+For a podcast or reaction video, open the **Layouts** tab in the library on the left. It has two halves, **Presets** and **Layouts**, and only one of them is on at a time: choosing a layout takes a preset off, and choosing a preset takes the layout off.
+
+In the **Layouts** half, click a tile to put it on your video (on the clips you have selected, or on all of them):
 
 | Layout | Use it for |
 | --- | --- |
 | Normal | The picture as it is |
-| 1 speaker | Cropping to one person |
 | 2 stacked | Two people, one above the other |
 | 2 side by side | Two people next to each other |
-| Picture in picture | A small window in a corner |
-| 3 grid / 4 grid | Three or four windows |
-| Custom | Anything you arrange by hand |
+| 3 stacked | Three people, one above the other |
+| Picture in picture | A small window over the main picture |
+| Custom | Windows you add, move and shape yourself |
 
-**Choosing who is where.** After picking a mode the preview shows the whole **source frame** with a rectangle for each window. Drag the rectangle over each speaker, then press **Done**. The picture inside a window is never stretched. The rectangle just reshapes to match.
+A layout needs a video to go on. A **preset** does not: choose it on a short with no video yet and the canvas switches to it (nothing opens), the space for the video stays blank, and the video you add later is framed by it.
 
-**Arranging the windows.** Back on the canvas, drag the **divider** between two windows to change the split. In picture in picture, drag the small window anywhere: it stays where you drop it, unless you drop it close to its corner, which it goes back to (**Snap to corner** in the Inspector does that too). Dragging a window of the other layouts turns the layout into **Custom**.
+**Choosing who is where.** After picking a layout the preview shows the whole **source frame** with a frame for each window. Drag each frame over its speaker and **pull a corner to reshape it into any rectangle**. **Rectangle**, **Square** and **Circle** at the top make the frame that shape (the look of the window stays the same). Changes show in the preview at once and **there is nothing to confirm**. Press **Done** to see the result on the canvas. The picture inside a window is never stretched. The frame just reshapes to match. **Draw speakers** in the Inspector opens this view again, and **Redraw frames** draws all the windows again for the current picture and frame.
 
-**Any shape of window.** The selected window has a handle on each corner and in the middle of each side. Drag a corner to resize it (hold `Shift` to keep its proportions) and a side to change only its width or height, so a window is never stuck being a square. The round dot just inside the top left corner rounds the corners: drag it and the corners get rounder up to a circle (or a pill, if the window is a rectangle). The **Shape** buttons in the Inspector do the common ones in one click: **Rectangle**, **Rounded** and **Circle**. Holding `Alt` while dragging turns the snapping to the canvas edges and centre off.
+**Moving the picture, or editing the frames.** On the canvas a drag inside a window **moves the video inside that window** and never changes the frames. To change the frames themselves, **double-click** a window (or press **Edit frames** in the Inspector): its handles, round dot and the dividers appear, and the bar at the top says *Editing the frames*. Press **Done** (or `Esc`) when they are right.
 
-**Looks.** The Layout section sets gaps, corner radius, border, shadow, and the **background**: whatever the windows don't cover is filled with a blurred copy of the video, a colour or a gradient.
+**Arranging the windows.** While editing the frames, drag the **divider** between two windows to change the split. In picture in picture, drag the small window anywhere: it stays where you drop it, unless you drop it close to its corner, which it goes back to (**Snap to corner** in the Inspector does that too). Dragging a window of the other layouts makes the layout hand-made (shown as "2 stacked (edited)").
+
+**Any shape of window.** The Inspector lists the windows (**Main window**, then the speakers or sections); click one to work on it. On the preview each corner and side of the selected window has a handle: drag a corner to resize it (hold `Shift` to keep its proportions, which makes a square) and a side to change only its width or height. The round dot just inside the top left corner rounds the corners: drag it and the corners get rounder up to a circle (or a pill, if the window is a rectangle). Holding `Alt` while dragging turns the snapping to the canvas edges and centre off.
+
+**Reset.** **Reset main window** (or the name of the window you picked) in the Inspector puts that frame back where its layout has it, with the picture it shows. The circular arrow next to the title **Layout** resets every frame.
+
+**Portrait, landscape and square.** The three format buttons above the preview draw the windows again for the new frame, so a layout never ends up squashed or off the canvas, and a window you made square stays square. The main picture of a picture in picture shows the whole video in landscape. The phone-app **safe zones** (TikTok and the others) are drawn only on a portrait canvas; in landscape and square there is nothing on top of the preview.
+
+**Looks.** The Layout section in the Inspector sets gaps, corner radius, border, shadow, and the **background**: whatever the windows don't cover is filled with a blurred copy of the video, a colour or a gradient.
 
 **Switching speaker at a chosen moment.** Put the playhead where it should change, press **Split here** in the Layout section (or `Ctrl+K`), then pick a different layout for the second part. The sound stays continuous.
 
@@ -373,11 +384,15 @@ The area appears on a new track above the clip, zooming in over about 0.3 second
 
 ## 13. Templates
 
-A template is a finished short with slots you fill in: pick your video, type your text, done.
+A **canvas** (what used to be called a template) is a finished look for your video: a post card, a news bar, a phone with your video inside, with fields you fill in.
 
-**Using one on your video.** Open the **Templates** tab, open the short you want, and click a template (**Use template**). Like a theme, it **re-frames the short you are editing**: your clip moves into the template's window (the video area of a post, the top half of a split and so on) and the template's card, background and extras are added around it. Nothing is made as a new short and nothing of your clips is lost. At the top of the tab, **Whole-video template** shows which one is on, with its fields (name, handle, text, colours, theme…) you can type into, and a **switch** that takes the template off and puts the short back as it was. Clicking another template swaps it. Browse by category, search by name, star favourites, and hover a card to see it move.
+**Using one on your video.** Open the **Layouts** tab (its **Presets** half), open the short you want, and click a preset. There is nothing else to press: it **re-frames the short you are editing** and shows in the preview at once, and it takes any layout off. Your clip moves into the preset's window (the video area of a post, the top half of a split and so on) and the card, background and extras are added around it. Nothing is made as a new short and nothing of your clips is lost. The first tile, **None**, is the plain canvas (your video as it is); clicking it takes any preset or layout off and puts the short back as it was. Clicking another preset swaps it.
 
-**As a new short.** **New short** on a card makes a separate short from it with the fill-in form and a live preview, as before; a template that needs a second clip (for example Gameplay split) opens that form too. **Change slots…** in the Inspector reopens it later.
+**The preset in the Inspector.** When nothing is selected (click an empty part of the preview or the timeline), the Inspector shows the canvas. With a canvas on, you can change its words, **font**, **text size**, the **margin** round the picture, the **space for the text (lines)**, the **profile picture**, the theme and colours. With **None** you choose what fills the frame round your video: **Gaussian blur** (a blurred copy of the video), **Solid colour** (pick the colour) or **Crop** (the video is enlarged to cover the frame).
+
+**Portrait, landscape and square.** Above the preview, three buttons set the frame of the short: **Portrait** (9:16), **Landscape** (16:9) and **Square** (1:1). The short is exported in that shape, and a canvas is fitted to it: its card and video window are made smaller (never larger) so everything fits with a margin all round and is centred, with the background filling the rest. Switch back anytime.
+
+**As a new short.** **Save current short as template** (under the tiles) keeps a short as a canvas of your own in **My templates**. When the open short has no video yet, clicking a canvas opens a form that makes a new short from it; a canvas that needs a second clip (for example Gameplay split) asks for it too.
 
 **Cards and text.** Everything that is not one of the thirteen looks below (the tweet, Reddit, chat, Instagram and other post cards, quotes, quizzes, rankings, lyrics, hooks and so on) is in the **Text** tab as a tile, under the text styles. A tile shows the card on the same dark backdrop as the styles, and one click puts it on the timeline (see section 7). The gameplay, talking-head and other layout-only templates are no longer shown in the gallery.
 
@@ -398,7 +413,7 @@ A template is a finished short with slots you fill in: pick your video, type you
 
 (Templates that would use a voiceover or automatic captions work with typed text for now.)
 
-**Making your own.** In the short's settings (nothing selected, Inspector), choose **Save as template…**. New template packs can arrive through content updates.
+**Making your own.** In the Layouts tab (Presets), **Save current short as template**. New packs can arrive through content updates.
 
 **Replace media.** Right-click a clip and choose **Replace media…** to swap its footage while keeping its effects, layout, masks and keyframes. This is how you reuse a finished look on new footage.
 
@@ -420,7 +435,8 @@ Press **Export** (`Ctrl+E`) in the top bar.
 
 - **Which shorts:** tick one, several or **All**. Several shorts go through a **batch queue** that you can watch and cancel.
 - **Format:** MP4 (H.264 or H.265), MOV, WebM (VP9 or AV1), GIF, or **audio only**.
-- **Presets** for TikTok, Reels, Shorts, X, Square post and Landscape set a sensible frame shape, size and quality. **Custom** lets you choose.
+- **What to export** (shown when you moved the anchors): the **selected region** (between the anchors) or the **whole timeline**.
+- **Presets** for TikTok, Reels, Shorts, X
 - **Resolution**, **frame rate** and a **quality** slider with an estimated file size. Or set a **target file size** and the app picks the quality to fit.
 - **Cover image:** save a still from your short, for example from the playhead.
 - **Loudness normalization** and the **filename pattern** for batches.

@@ -1,27 +1,34 @@
 import {
   addRegion,
-  clearLayout,
   frameDurationMicros,
-  LAYOUT_MODES,
+  layoutModeInfo,
+  makeCustom,
   regionPath,
   removeRegion,
   setLayoutBackground,
-  setLayoutMode,
   setLayoutParams,
-  setWindowShape,
   updateRegion,
-  windowShape,
   type LayoutBackground,
-  type LayoutMode,
   type LayoutParams,
   type PipCorner,
   type VideoItem,
-  type WindowShape,
 } from '@clipper/core';
 import { Button, cn, IconButton, Toggle } from '@clipper/ui';
-import { Crop, Plus, RotateCcw, Scissors, Trash2 } from 'lucide-react';
+import { Crop, LayoutPanelTop, Plus, RefreshCw, RotateCcw, Scissors, Trash2 } from 'lucide-react';
 import { activeShort, mediaAsset, splitAtTime, useEditor } from '../../state/editor';
-import { doneEditingSource, editSourceRects, selectRegion, useLayoutEdit } from '../../state/layout-edit';
+import {
+  doneEditingSource,
+  editSourceRects,
+  endFrameEdit,
+  redrawLayoutFrames,
+  resetAllFrames,
+  resetFrame,
+  selectRegion,
+  showLibraryHalf,
+  startFrameEdit,
+  useLayoutEdit,
+} from '../../state/layout-edit';
+import { openSideTab } from '../SidePanel';
 import { NumberField, SectionTitle, Segmented } from '../common';
 import { EaseControl, KeyedNumber, SliderGesture, useItemEdit, useLocalTime } from './fields';
 
@@ -35,19 +42,9 @@ const CORNERS: Array<{ value: PipCorner; label: string }> = [
   { value: 'bottom-right', label: '↘' },
 ];
 
-const MODE_ICON: Record<LayoutMode, string> = {
-  single: '▮',
-  stack: '☰',
-  side: '◫',
-  pip: '◩',
-  grid3: '▦',
-  grid4: '▦',
-  custom: '✎',
-};
-
 /**
- * Speaker layout of a video clip (SPEC §6.5, §6.6): pick a mode, draw a rectangle round each
- * speaker on the source frame, then adjust the windows and the background. Splitting a clip and
+ * Speaker layout of a video clip (SPEC §6.5, §6.6): the layout itself is picked in the library (Layouts tab); here the frames are
+ * drawn again, reset and adjusted, and the background chosen. Splitting a clip and
  * giving each part its own mode switches the layout at that moment.
  */
 export function LayoutSection({ item }: { item: VideoItem }) {
@@ -56,6 +53,7 @@ export function LayoutSection({ item }: { item: VideoItem }) {
   const edit = useItemEdit<VideoItem>(item.id);
   const { local, inside } = useLocalTime(item);
   const editing = useLayoutEdit((s) => s.sourceItemId === item.id);
+  const framing = useLayoutEdit((s) => s.frameEditItemId === item.id);
   const activeRegion = useLayoutEdit((s) => s.regionId);
   if (!short) return null;
 
@@ -67,20 +65,6 @@ export function LayoutSection({ item }: { item: VideoItem }) {
   const frame = frameDurationMicros(canvas.fps);
   const canSplit = inside && local > frame && item.duration - local > frame;
 
-  const pickMode = (mode: LayoutMode | 'none'): void => {
-    if (mode === 'none') {
-      edit.change('Remove layout', clearLayout, true);
-      doneEditingSource();
-      return;
-    }
-    const next = setLayoutMode(item, mode, canvas, source);
-    edit.change('Layout', (it) => setLayoutMode(it, mode, canvas, source), true);
-    selectRegion(next.layout!.regions[0]!.id);
-    // The preview switches to the source frame so a rectangle can be drawn round each speaker.
-    if (mode === 'custom') doneEditingSource();
-    else editSourceRects(item.id, next.layout!.regions[0]!.id);
-  };
-
   const params = (patch: Partial<LayoutParams>, label: string, final: boolean): void =>
     edit.change(label, (it) => setLayoutParams(it, patch, canvas, source), final);
 
@@ -89,38 +73,46 @@ export function LayoutSection({ item }: { item: VideoItem }) {
       <SectionTitle
         action={
           layout && (
-            <IconButton label="Remove layout" size="sm" onClick={() => pickMode('none')}>
+            <IconButton label="Reset layout" size="sm" onClick={() => resetAllFrames(item.id)}>
               <RotateCcw size={13} />
             </IconButton>
           )
         }
       >
-        Layout
+        {layout ? `Layout: ${layoutName(layout)}` : 'Layout'}
       </SectionTitle>
 
-      <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label="Layout mode">
-        <ModeButton active={!layout} label="Normal" hint="One picture, no layout" icon="□" onClick={() => pickMode('none')} />
-        {LAYOUT_MODES.map((m) => (
-          <ModeButton
-            key={m.mode}
-            active={layout?.mode === m.mode}
-            label={m.label}
-            hint={m.hint}
-            icon={MODE_ICON[m.mode]}
-            onClick={() => pickMode(m.mode)}
-          />
-        ))}
-      </div>
-
       {!layout && (
-        <p className="text-[11px] leading-snug text-subtle">
-          Show one video as several windows, like two people from a podcast stacked in a vertical short.
-        </p>
+        <>
+          <p className="text-[11px] leading-snug text-subtle">
+            Show one video as several windows, like two people from a podcast stacked in a vertical short. Pick a layout in the library.
+          </p>
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<LayoutPanelTop size={13} />}
+            onClick={() => {
+              showLibraryHalf('layouts');
+              openSideTab('templates');
+            }}
+          >
+            Choose a layout
+          </Button>
+        </>
       )}
 
       {layout && region && (
         <>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<RefreshCw size={13} />}
+              onClick={() => redrawLayoutFrames(item.id)}
+              title="Draw the windows again for the current picture and frame"
+            >
+              Redraw frames
+            </Button>
             <Button
               size="sm"
               variant={editing ? 'primary' : 'secondary'}
@@ -130,6 +122,15 @@ export function LayoutSection({ item }: { item: VideoItem }) {
               title="Show the whole source frame and draw a rectangle round each speaker"
             >
               {editing ? 'Done drawing' : 'Draw speakers'}
+            </Button>
+            <Button
+              size="sm"
+              variant={framing ? 'primary' : 'secondary'}
+              data-edit-frames
+              onClick={() => (framing ? endFrameEdit() : startFrameEdit(item.id, region.id))}
+              title="Move, resize and shape the windows on the preview (the same as double-clicking a window)"
+            >
+              {framing ? 'Done with frames' : 'Edit frames'}
             </Button>
             <Button
               size="sm"
@@ -145,7 +146,7 @@ export function LayoutSection({ item }: { item: VideoItem }) {
           <p className="text-[11px] leading-snug text-subtle">
             {editing
               ? 'Drag each coloured rectangle over its speaker. Scrub the timeline to check other moments.'
-              : 'To change layout part way through, put the playhead there, press Split here, then pick a layout for the new part.'}
+              : 'Drag a window on the preview to move the picture inside it, or double-click it to edit the frame. To change layout part way through, put the playhead there, press Split here, then pick a layout for the new part.'}
           </p>
 
           <div className="flex flex-wrap gap-1">
@@ -162,52 +163,55 @@ export function LayoutSection({ item }: { item: VideoItem }) {
                 )}
               >
                 <span className="size-2 rounded-sm" style={{ background: REGION_COLORS[i % REGION_COLORS.length] }} />
-                {r.name || `Window ${i + 1}`}
+                {windowLabel(r.name, i)}
               </button>
             ))}
-            {layout.mode === 'custom' && (
-              <>
-                <IconButton
-                  label="Add a window"
-                  size="sm"
-                  disabled={layout.regions.length >= 8}
-                  onClick={() => {
-                    const next = addRegion(layout, canvas, source);
-                    edit.change('Add window', (it) => (it.layout ? { ...it, layout: addRegion(it.layout, canvas, source) } : it), true);
-                    selectRegion(next.regions[next.regions.length - 1]!.id);
-                  }}
-                >
-                  <Plus size={13} />
-                </IconButton>
-                <IconButton
-                  label="Remove this window"
-                  size="sm"
-                  disabled={layout.regions.length <= 1}
-                  onClick={() =>
-                    edit.change('Remove window', (it) => (it.layout ? { ...it, layout: removeRegion(it.layout, region.id) } : it), true)
-                  }
-                >
-                  <Trash2 size={13} />
-                </IconButton>
-              </>
-            )}
+            <IconButton
+              label="Add a window"
+              size="sm"
+              disabled={layout.regions.length >= 8}
+              onClick={() => {
+                const next = addRegion(layout, canvas, source);
+                edit.change(
+                  'Add window',
+                  (it) => {
+                    const custom = makeCustom(it);
+                    return custom.layout ? { ...custom, layout: addRegion(custom.layout, canvas, source) } : it;
+                  },
+                  true,
+                );
+                selectRegion(next.regions[next.regions.length - 1]!.id);
+              }}
+            >
+              <Plus size={13} />
+            </IconButton>
+            <IconButton
+              label="Remove this window"
+              size="sm"
+              disabled={layout.regions.length <= 1}
+              onClick={() =>
+                edit.change('Remove window', (it) => (it.layout ? { ...it, layout: removeRegion(it.layout, region.id) } : it), true)
+              }
+            >
+              <Trash2 size={13} />
+            </IconButton>
           </div>
+
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<RotateCcw size={13} />}
+            data-reset-frame
+            onClick={() => resetFrame(item.id, region.id)}
+            title="Put this frame back where its layout has it, with the picture it shows"
+          >
+            Reset {windowLabel(region.name, regionIndex).toLowerCase()}
+          </Button>
 
           <ArrangeControls item={item} edit={edit} params={params} />
 
-          {layout.mode !== 'single' && (
-            <ShapeControls
-              item={item}
-              regionId={(layout.mode === 'pip' ? layout.regions[1] : region)!.id}
-              edit={edit}
-              local={local}
-              canvas={canvas}
-              source={source}
-            />
-          )}
-
           <div className="space-y-1.5">
-            <div className="text-[11px] text-subtle">{region.name || `Window ${regionIndex + 1}`}: part of the video shown</div>
+            <div className="text-[11px] text-subtle">{windowLabel(region.name, regionIndex)}: part of the video shown</div>
             <div className="grid grid-cols-2 gap-1.5">
               <KeyedNumber
                 item={item}
@@ -273,82 +277,7 @@ export function LayoutSection({ item }: { item: VideoItem }) {
   );
 }
 
-function ModeButton({
-  active,
-  label,
-  hint,
-  icon,
-  onClick,
-}: {
-  active: boolean;
-  label: string;
-  hint: string;
-  icon: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={active}
-      title={hint}
-      data-layout-mode={label}
-      onClick={onClick}
-      className={cn(
-        'flex h-8 items-center gap-1.5 rounded-md border px-2 text-left text-[11px] font-medium transition-colors',
-        active ? 'border-accent bg-accent-soft text-text' : 'border-border bg-surface-2 text-muted hover:text-text',
-      )}
-    >
-      <span aria-hidden className="w-3.5 text-center text-sm leading-none">
-        {icon}
-      </span>
-      <span className="truncate">{label}</span>
-    </button>
-  );
-}
-
 type Edit = ReturnType<typeof useItemEdit<VideoItem>>;
-
-const SHAPES: Array<{ value: WindowShape; label: string; title: string }> = [
-  { value: 'rectangle', label: 'Rectangle', title: 'Square corners' },
-  { value: 'rounded', label: 'Rounded', title: 'Rounded corners (drag the round dot on the preview for any amount)' },
-  { value: 'circle', label: 'Circle', title: 'A circle, as wide as the window is short' },
-];
-
-/** The shape of a window: rectangle, rounded corners or circle (any other shape by dragging on the preview). */
-function ShapeControls({
-  item,
-  regionId,
-  edit,
-  local,
-  canvas,
-  source,
-}: {
-  item: VideoItem;
-  regionId: string;
-  edit: Edit;
-  local: number;
-  canvas: { width: number; height: number };
-  source: { width: number; height: number };
-}) {
-  const region = item.layout!.regions.find((r) => r.id === regionId);
-  if (!region) return null;
-  const custom = item.layout!.mode !== 'pip' && item.layout!.mode !== 'custom';
-  return (
-    <div className="space-y-1" data-window-shape>
-      <div className="flex items-center gap-2">
-        <span className="w-14 shrink-0 text-xs text-subtle">Shape</span>
-        <Segmented<WindowShape>
-          className="flex-1"
-          value={windowShape(region, canvas)}
-          onChange={(shape) => edit.change('Window shape', (it) => setWindowShape(it, regionId, shape, local, canvas, source), true)}
-          options={SHAPES}
-        />
-      </div>
-      {custom && <p className="text-[11px] leading-snug text-subtle">Shaping a window turns this layout into a custom one.</p>}
-    </div>
-  );
-}
 
 /** Split, gap, divider and picture-in-picture settings of the preset layouts. */
 function ArrangeControls({
@@ -684,4 +613,17 @@ function ColorRow({ label, value, onChange }: { label: string; value: string; on
       />
     </label>
   );
+}
+
+/** What a window is called in the list: the first is the main window, the others speakers or sections. */
+export function windowLabel(name: string, index: number): string {
+  if (index === 0) return 'Main window';
+  if (!name || name === 'Window') return index === 1 ? 'Small window' : `Section ${index + 1}`;
+  return name;
+}
+
+/** The name of a layout for the title: a preset, or the preset a hand-edited layout came from. */
+function layoutName(layout: NonNullable<VideoItem['layout']>): string {
+  if (layout.mode === 'custom' && layout.base) return `${layoutModeInfo(layout.base).label} (edited)`;
+  return layoutModeInfo(layout.mode).label;
 }

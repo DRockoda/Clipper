@@ -9,21 +9,24 @@ import {
   resolveLayout,
   setLayoutParams,
   setPropertyValue,
+  setWindowShape,
   updateItem,
   makeCustom,
   maxWindowRadius,
   updateRegion,
+  windowShape,
   type Micros,
   type ResolvedRegion,
   type Short,
   type UvRect,
   type VideoItem,
+  type WindowShape,
 } from '@clipper/core';
 import { Button } from '@clipper/ui';
 import { Check } from 'lucide-react';
-import { useRef } from 'react';
-import { beginGesture, endGesture, previewShortGesture, useEditor } from '../state/editor';
-import { doneEditingSource, selectRegion, useLayoutEdit } from '../state/layout-edit';
+import { useEffect, useRef } from 'react';
+import { beginGesture, commitShort, endGesture, previewShortGesture, useEditor } from '../state/editor';
+import { doneEditingSource, endFrameEdit, selectRegion, startFrameEdit, useLayoutEdit } from '../state/layout-edit';
 import { usePlayback } from '../state/playback';
 import { REGION_COLORS } from './inspector/LayoutSection';
 
@@ -79,12 +82,23 @@ function writeRect(item: VideoItem, regionId: string, kind: 'src' | 'dst', local
 
 type SourceDrag =
   | { kind: 'move'; region: string; x0: number; y0: number; rect: UvRect; item: VideoItem; local: Micros }
-  | { kind: 'resize'; region: string; corner: Corner; anchor: { x: number; y: number }; ratio: number; item: VideoItem; local: Micros };
+  | {
+      kind: 'resize';
+      region: string;
+      corner: Corner;
+      anchor: { x: number; y: number };
+      ratio: number;
+      /** A window that does not cover the canvas takes the shape of the rectangle drawn (its box is where it was). */
+      free: boolean;
+      box: UvRect;
+      item: VideoItem;
+      local: Micros;
+    };
 
 /**
  * While speakers are being picked out, the preview shows the clip's whole source frame and this
- * draws a rectangle for each window: drag one over a speaker, drag a corner to resize it (the shape
- * of its window is kept). Where a rectangle is animated the change is a keyframe at the playhead.
+ * draws a rectangle for each window: drag one over a speaker, drag a corner to resize it: the window takes the shape
+ * of the rectangle (any rectangle; `Shift` keeps the shape it has). The buttons make the frame a rectangle, a square or a circle. Where a rectangle is animated the change is a keyframe at the playhead.
  */
 export function SourceRects({ short, item, width, height }: { short: Short; item: VideoItem; width: number; height: number }) {
   const source = useSource(item);
@@ -115,6 +129,44 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
     previewShortGesture((s) => updateItem<VideoItem>(s, item.id, () => writeRect(d.item, d.region, 'src', d.local, r)));
   };
 
+  /** A rectangle of any shape: the window follows its proportions (inside the box it had), and the layout becomes hand-made. */
+  const applyFree = (d: Extract<SourceDrag, { kind: 'resize' }>, r: UvRect): void => {
+    const aspect = (r.width * source.width) / (r.height * source.height);
+    const canvas = short.canvas;
+    const pip = d.item.layout?.mode === 'pip' && d.item.layout.regions[1]?.id === d.region;
+    previewShortGesture((s) =>
+      updateItem<VideoItem>(s, item.id, () => {
+        if (pip)
+          return writeRect(
+            setLayoutParams(d.item, { pipAspect: Math.min(5, Math.max(0.2, 1 / aspect)) }, canvas, source),
+            d.region,
+            'src',
+            d.local,
+            r,
+          );
+        const box = dstPixels(d.box, canvas);
+        const w = aspect > box.width / box.height ? box.width : box.height * aspect;
+        const h = aspect > box.width / box.height ? box.width / aspect : box.height;
+        const cx = d.box.x + d.box.width / 2;
+        const cy = d.box.y + d.box.height / 2;
+        const dst: UvRect = {
+          x: cx - w / canvas.width / 2,
+          y: cy - h / canvas.height / 2,
+          width: w / canvas.width,
+          height: h / canvas.height,
+        };
+        return writeRect(writeRect(makeCustom(d.item), d.region, 'dst', d.local, dst), d.region, 'src', d.local, r);
+      }),
+    );
+  };
+
+  const setShape = (shape: WindowShape): void => {
+    commitShort('Window shape', (s) =>
+      updateItem<VideoItem>(s, item.id, (it) => setWindowShape(it, active.id, shape, local, s.canvas, source)),
+    );
+  };
+  const activeShape = windowShape(active, short.canvas);
+
   const startMove = (e: React.PointerEvent, r: ResolvedRegion): void => {
     if (e.button !== 0) return;
     selectRegion(r.id);
@@ -136,7 +188,8 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
       y: corner.startsWith('n') ? r.src.y + r.src.height : r.src.y,
     };
     beginGesture();
-    drag.current = { kind: 'resize', region: r.id, corner, anchor, ratio, item, local };
+    const covers = r.dst.width >= 0.995 && r.dst.height >= 0.995;
+    drag.current = { kind: 'resize', region: r.id, corner, anchor, ratio, free: !covers && !e.shiftKey, box: r.dst, item, local };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     e.stopPropagation();
     e.preventDefault();
@@ -156,6 +209,12 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
     const sy = d.corner.startsWith('s') ? 1 : -1;
     const maxW = sx > 0 ? 1 - d.anchor.x : d.anchor.x;
     const maxH = sy > 0 ? 1 - d.anchor.y : d.anchor.y;
+    if (d.free) {
+      const fw = Math.min(maxW, Math.max(MIN_RECT, sx * (p.x - d.anchor.x)));
+      const fh = Math.min(maxH, Math.max(MIN_RECT, sy * (p.y - d.anchor.y)));
+      applyFree(d, { x: sx > 0 ? d.anchor.x : d.anchor.x - fw, y: sy > 0 ? d.anchor.y : d.anchor.y - fh, width: fw, height: fh });
+      return;
+    }
     let w = Math.min(maxW, Math.max(MIN_RECT, sx * (p.x - d.anchor.x)));
     let h = w / d.ratio;
     if (h > maxH) {
@@ -232,7 +291,18 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
       })}
       <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center">
         <div className="pointer-events-auto flex items-center gap-2 rounded-md bg-black/70 py-1 pr-1 pl-2.5 text-[11px] text-white">
-          Drag a rectangle over each speaker
+          Drag a frame over each speaker, pull a corner to reshape it
+          {(['rectangle', 'square', 'circle'] as const).map((shape) => (
+            <Button
+              key={shape}
+              size="sm"
+              variant={activeShape === shape || (shape === 'rectangle' && activeShape === 'rounded') ? 'primary' : 'secondary'}
+              data-frame-shape={shape}
+              onClick={() => setShape(shape)}
+            >
+              {shape === 'rectangle' ? 'Rectangle' : shape === 'square' ? 'Square' : 'Circle'}
+            </Button>
+          ))}
           <Button size="sm" variant="primary" icon={<Check size={13} />} onClick={doneEditingSource}>
             Done
           </Button>
@@ -250,13 +320,15 @@ type WindowDrag =
   | { kind: 'move'; region: string; x0: number; y0: number; rect: UvRect; item: VideoItem; local: Micros }
   | { kind: 'resize'; region: string; handle: Handle; rect: UvRect; item: VideoItem; local: Micros }
   | { kind: 'radius'; region: string; rect: UvRect; item: VideoItem }
+  | { kind: 'pan'; region: string; x0: number; y0: number; src: UvRect; dst: UvRect; item: VideoItem; local: Micros }
   | { kind: 'divider'; item: VideoItem };
 
 /** Screen pixels within which a window snaps to the frame's centre and edges. */
 const SNAP = 6;
 
 /**
- * The windows of the selected layout clip on the canvas: drag a window to move it, a corner or an edge to
+ * The windows of the selected layout clip on the canvas. A drag on a window moves the picture inside it (the frames stay as
+ * they are). Double-click a window to edit the frames: then drag a window to move it, a corner or an edge to
  * resize it (hold Shift on a corner to keep its proportions), the round handle just inside the top left corner
  * to round the corners (all the way gives a circle), the line between two stacked or side-by-side windows to
  * change the split. Moving or resizing by hand turns a preset into a custom layout; a picture-in-picture window
@@ -266,8 +338,18 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
   const source = useSource(item);
   const local = useLocal(item);
   const activeId = useLayoutEdit((s) => s.regionId);
+  const editing = useLayoutEdit((s) => s.frameEditItemId === item.id);
   const drag = useRef<WindowDrag | null>(null);
   const live = useRef<UvRect | null>(null);
+  // Escape finishes editing the frames.
+  useEffect(() => {
+    if (!editing) return;
+    const key = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') endFrameEdit();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [editing]);
   const rootRef = useRef<HTMLDivElement>(null);
   const resolved = resolveLayout(item, local, short.canvas, source);
   const layout = item.layout;
@@ -319,6 +401,13 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
     const d = drag.current;
     if (!d) return;
     const p = pointer(e);
+    if (d.kind === 'pan') {
+      // The picture follows the pointer inside the window: its part of the source moves the other way.
+      const x = Math.min(1 - d.src.width, Math.max(0, d.src.x - ((p.x - d.x0) / Math.max(d.dst.width, 1e-6)) * d.src.width));
+      const y = Math.min(1 - d.src.height, Math.max(0, d.src.y - ((p.y - d.y0) / Math.max(d.dst.height, 1e-6)) * d.src.height));
+      previewShortGesture((s) => updateItem<VideoItem>(s, item.id, () => writeRect(d.item, d.region, 'src', d.local, { ...d.src, x, y })));
+      return;
+    }
     if (d.kind === 'move') {
       let x = d.rect.x + p.x - d.x0;
       let y = d.rect.y + p.y - d.y0;
@@ -401,14 +490,22 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
     }
     live.current = null;
     endGesture(
-      d.kind === 'divider' ? 'Split' : d.kind === 'move' ? 'Move window' : d.kind === 'radius' ? 'Round corners' : 'Resize window',
+      d.kind === 'divider'
+        ? 'Split'
+        : d.kind === 'pan'
+          ? 'Move picture'
+          : d.kind === 'move'
+            ? 'Move window'
+            : d.kind === 'radius'
+              ? 'Round corners'
+              : 'Resize window',
     );
   };
 
   // The line between the first two windows.
   const [a, b] = resolved.regions;
   const divider =
-    (layout.mode === 'stack' || layout.mode === 'side') && a && b
+    editing && (layout.mode === 'stack' || layout.mode === 'side') && a && b
       ? layout.mode === 'stack'
         ? { x: 0, y: ((a.dst.y + a.dst.height + b.dst.y) / 2) * height, w: width, h: 0 }
         : { x: ((a.dst.x + a.dst.width + b.dst.x) / 2) * width, y: 0, w: 0, h: height }
@@ -431,6 +528,7 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
           <div key={r.id}>
             <div
               data-window={r.id}
+              title={editing ? undefined : 'Drag to move the picture in this window. Double-click to edit the frame'}
               className="pointer-events-auto absolute cursor-move"
               style={{
                 left: s.x,
@@ -444,8 +542,10 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
               onPointerDown={(e) => {
                 selectRegion(r.id);
                 const p = pointer(e);
-                start(e, { kind: 'move', region: r.id, x0: p.x, y0: p.y, rect: r.dst, item, local });
+                if (editing) start(e, { kind: 'move', region: r.id, x0: p.x, y0: p.y, rect: r.dst, item, local });
+                else start(e, { kind: 'pan', region: r.id, x0: p.x, y0: p.y, src: r.src, dst: r.dst, item, local });
               }}
+              onDoubleClick={() => startFrameEdit(item.id, r.id)}
             >
               <span
                 className="pointer-events-none absolute top-0 left-0 rounded-br px-1 text-[10px] leading-4 font-medium text-white"
@@ -454,7 +554,8 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
                 {layout.regions[i]?.name || `Window ${i + 1}`}
               </span>
             </div>
-            {isActive &&
+            {editing &&
+              isActive &&
               HANDLES.map((h) => {
                 const corner = h.length === 2;
                 return (
@@ -474,7 +575,7 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
                   />
                 );
               })}
-            {isActive && (
+            {editing && isActive && (
               <div
                 data-window-radius
                 title="Drag to round the corners; all the way makes a circle"
@@ -491,6 +592,16 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
           </div>
         );
       })}
+      {editing && (
+        <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center" data-frame-edit-bar>
+          <div className="pointer-events-auto flex items-center gap-2 rounded-md bg-black/70 py-1 pr-1 pl-2.5 text-[11px] text-white">
+            Editing the frames
+            <Button size="sm" variant="primary" icon={<Check size={13} />} onClick={endFrameEdit}>
+              Done
+            </Button>
+          </div>
+        </div>
+      )}
       {divider && (
         <div
           data-layout-divider

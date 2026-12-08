@@ -1,6 +1,6 @@
 import { frameShape, shortDuration, sourceViewShort, type Short } from '@clipper/core';
-import { IconButton, Panel, Tooltip } from '@clipper/ui';
-import { Grid2x2 } from 'lucide-react';
+import { cn, IconButton, Panel, Tooltip } from '@clipper/ui';
+import { Grid2x2, RectangleHorizontal, RectangleVertical, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { sourceShort, stableResolver } from '../engine/source-short';
 import { TimelinePlayer } from '../engine/timeline-player';
@@ -24,6 +24,7 @@ import {
 import { Segmented, useElementSize } from './common';
 import { LayoutWindows, SourceRects, useLayoutItem } from './LayoutOverlay';
 import { MaskOverlay } from './MaskOverlay';
+import { setShortFormat } from '../state/templates';
 import { openContextMenu, type ContextMenuItem } from './ContextMenu';
 import { PlaybackBar } from './PlaybackBar';
 import { SafeZones } from './SafeZones';
@@ -58,6 +59,8 @@ export function PreviewPanel() {
   const sourceItemId = useLayoutEdit((s) => s.sourceItemId);
   const editingItem = layoutItem && layoutItem.id === sourceItemId ? layoutItem : null;
   const editingId = editingItem?.id ?? null;
+  // The phone apps' buttons and captions only mean something on a tall frame: not on a square or wide one.
+  const portrait = !!short && short.canvas.height > short.canvas.width;
 
   // Mask editing: the preview shows the selected clip's mask handles instead of its transform box.
   const maskEditing = useMaskUi(isMaskEditing);
@@ -144,6 +147,7 @@ export function PreviewPanel() {
       }
       actions={
         <div className="flex items-center gap-1">
+          {short && <FormatButtons short={short} />}
           {short && <span className="tabular mr-1 text-[11px] text-subtle">{`${short.canvas.width}×${short.canvas.height}`}</span>}
           <Tooltip content="Playback resolution (lower is smoother on slow PCs; export is always full quality)">
             <select
@@ -157,7 +161,7 @@ export function PreviewPanel() {
               <option value={0.25}>1/4</option>
             </select>
           </Tooltip>
-          {safeZones && shapeZones.length > 1 && zone && (
+          {portrait && safeZones && shapeZones.length > 1 && zone && (
             <select
               className="h-7 max-w-36 rounded-md border border-border bg-surface-2 px-1.5 text-[11px] text-muted outline-none"
               value={zone.id}
@@ -171,9 +175,11 @@ export function PreviewPanel() {
               ))}
             </select>
           )}
-          <IconButton label="Safe zones (app buttons and captions)" size="sm" active={safeZones} onClick={() => setSafeZones(!safeZones)}>
-            <Grid2x2 size={15} />
-          </IconButton>
+          {portrait && (
+            <IconButton label="Safe zones (app buttons and captions)" size="sm" active={safeZones} onClick={() => setSafeZones(!safeZones)}>
+              <Grid2x2 size={15} />
+            </IconButton>
+          )}
         </div>
       }
     >
@@ -197,7 +203,9 @@ export function PreviewPanel() {
               Empty short. Open a clip in Source, mark In and Out, then add it here.
             </div>
           )}
-          {short && mode === 'timeline' && safeZones && zone && <SafeZones zone={zone} width={display.width} height={display.height} />}
+          {short && mode === 'timeline' && safeZones && zone && portrait && !editingItem && (
+            <SafeZones zone={zone} width={display.width} height={display.height} />
+          )}
           {short && mode === 'timeline' && !editingItem && !maskOverlay && (
             <TransformOverlay short={short} width={display.width} height={display.height} />
           )}
@@ -211,6 +219,46 @@ export function PreviewPanel() {
       {mode === 'source' && short && <SourceScrubber short={short} />}
       <PlaybackBar short={short} />
     </Panel>
+  );
+}
+
+const FORMATS = [
+  { id: 'portrait', label: 'Portrait 9:16', width: 1080, height: 1920, icon: RectangleVertical },
+  { id: 'landscape', label: 'Landscape 16:9', width: 1920, height: 1080, icon: RectangleHorizontal },
+  { id: 'square', label: 'Square 1:1', width: 1080, height: 1080, icon: Square },
+] as const;
+
+/** Above the preview: the shape of the frame. The short is exported in it, and a canvas on it is fitted to it. */
+function FormatButtons({ short }: { short: Short }) {
+  return (
+    <div
+      className="mr-1 flex items-center gap-0.5 rounded-md border border-border p-0.5"
+      role="radiogroup"
+      aria-label="Frame shape"
+      data-format-buttons
+    >
+      {FORMATS.map((f) => {
+        const on = short.canvas.width === f.width && short.canvas.height === f.height;
+        return (
+          <Tooltip key={f.id} content={f.label}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={f.label}
+              data-format={f.id}
+              onClick={() => setShortFormat(f.width, f.height)}
+              className={cn(
+                'grid size-6 place-items-center rounded',
+                on ? 'bg-accent text-white' : 'text-muted hover:bg-surface-2 hover:text-text',
+              )}
+            >
+              <f.icon size={14} />
+            </button>
+          </Tooltip>
+        );
+      })}
+    </div>
   );
 }
 

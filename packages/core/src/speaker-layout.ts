@@ -26,6 +26,7 @@ export interface LayoutModeInfo {
 export const LAYOUT_MODES: readonly LayoutModeInfo[] = [
   { mode: 'single', label: '1 speaker', regions: 1, hint: 'One person fills the frame' },
   { mode: 'stack', label: '2 stacked', regions: 2, hint: 'Two people, one above the other' },
+  { mode: 'stack3', label: '3 stacked', regions: 3, hint: 'Three people, one above the other' },
   { mode: 'side', label: '2 side by side', regions: 2, hint: 'Two people next to each other' },
   { mode: 'pip', label: 'Picture in picture', regions: 2, hint: 'A small window over the main picture' },
   { mode: 'grid3', label: '3 grid', regions: 3, hint: 'Three people' },
@@ -34,6 +35,9 @@ export const LAYOUT_MODES: readonly LayoutModeInfo[] = [
 ];
 
 export const MAX_REGIONS = 8;
+
+/** The layouts offered in the library: no layout is "Normal". The other modes still work in projects that have them. */
+export const LAYOUT_CHOICES: readonly LayoutMode[] = ['stack', 'side', 'stack3', 'pip', 'custom'];
 
 export function layoutModeInfo(mode: LayoutMode): LayoutModeInfo {
   return LAYOUT_MODES.find((m) => m.mode === mode) ?? LAYOUT_MODES[0]!;
@@ -99,6 +103,10 @@ export function arrangeSlots(mode: LayoutMode, params: LayoutParams, canvas: Siz
     case 'stack': {
       const h0 = (H - gap) * params.split;
       return [plain(r(0, 0, W, h0)), plain(r(0, h0 + gap, W, H - h0 - gap))];
+    }
+    case 'stack3': {
+      const h0 = (H - gap * 2) / 3;
+      return [plain(r(0, 0, W, h0)), plain(r(0, h0 + gap, W, h0)), plain(r(0, (h0 + gap) * 2, W, H - (h0 + gap) * 2))];
     }
     case 'side': {
       const w0 = (W - gap) * params.split;
@@ -209,6 +217,11 @@ export function buildLayout(mode: LayoutMode, canvas: Size, source: Size, previo
   return { mode, regions, background, params };
 }
 
+/** The preset a layout is, or came from before it became custom. */
+function baseOf(layout: Layout): LayoutMode | undefined {
+  return layout.mode === 'custom' ? layout.base : layout.mode;
+}
+
 function freeRegionId(taken: ReadonlySet<string>): string {
   for (let i = 1; i < 100; i++) if (!taken.has(`r${i}`)) return `r${i}`;
   return createId('r');
@@ -227,13 +240,13 @@ export function addRegion(layout: Layout, canvas: Size, source: Size): Layout {
     border: null,
     shadow: false,
   };
-  return { ...layout, mode: 'custom', regions: [...layout.regions, region] };
+  return { ...layout, mode: 'custom', base: baseOf(layout), regions: [...layout.regions, region] };
 }
 
 /** Removes a window (and its keyframes are left behind harmlessly); a preset becomes a custom layout. */
 export function removeRegion(layout: Layout, id: string): Layout {
   if (layout.regions.length <= 1) return layout;
-  return { ...layout, mode: 'custom', regions: layout.regions.filter((r) => r.id !== id) };
+  return { ...layout, mode: 'custom', base: baseOf(layout), regions: layout.regions.filter((r) => r.id !== id) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -282,6 +295,10 @@ export function layoutDividers(layout: Layout, regions: ReadonlyArray<{ dst: UvR
   switch (layout.mode) {
     case 'stack':
       return [line(W / 2, ((a.y + a.height + b.y) / 2) * H, W, t)];
+    case 'stack3': {
+      const c = regions[2]?.dst ?? b;
+      return [line(W / 2, ((a.y + a.height + b.y) / 2) * H, W, t), line(W / 2, ((b.y + b.height + c.y) / 2) * H, W, t)];
+    }
     case 'side':
       return [line(((a.x + a.width + b.x) / 2) * W, H / 2, t, H)];
     case 'grid3': {
@@ -374,14 +391,14 @@ export function maxWindowRadius(dst: UvRect, canvas: Size): number {
   return Math.max(0, Math.min(px.width, px.height) / 2 / (canvas.width / 1080));
 }
 
-export type WindowShape = 'rectangle' | 'rounded' | 'circle';
+export type WindowShape = 'rectangle' | 'square' | 'rounded' | 'circle';
 
 /** Radius of a "rounded" window: a clear curve that still reads as a rectangle. */
 export const ROUNDED_RADIUS = 48;
 
 /**
- * Gives a window a shape: a plain rectangle, rounded corners, or a circle (a square window with the largest
- * radius). A circle keeps the window's centre and the shorter of its sides. A picture-in-picture window stays one
+ * Gives a window a shape: a rectangle, a square (equal sides), rounded corners, or a circle (a square window with the largest
+ * radius). A square and a circle keep the window's centre and the shorter of its sides; a rectangle that was square becomes 4:3. A picture-in-picture window stays one
  * (its size and corners are parameters); any other window makes the layout custom. `local` is the moment a
  * keyframed rectangle is written at.
  */
@@ -402,11 +419,33 @@ export function setWindowShape(
   const k = canvas.width / 1080;
   const pipWindow = layout.mode === 'pip' && layout.regions[1]?.id === regionId;
   if (pipWindow) {
-    if (shape !== 'circle') return setLayoutParams(item, { pipRadius: shape === 'rounded' ? ROUNDED_RADIUS : 0 }, canvas, source);
+    if (shape === 'square') return setLayoutParams(item, { pipAspect: 1, pipRadius: 0 }, canvas, source);
+    if (shape === 'rectangle') {
+      const aspect = layout.params.pipAspect;
+      return setLayoutParams(item, { pipAspect: Math.abs(aspect - 1) < 0.02 ? 0.75 : aspect, pipRadius: 0 }, canvas, source);
+    }
+    if (shape === 'rounded') return setLayoutParams(item, { pipRadius: ROUNDED_RADIUS }, canvas, source);
     const pipSize = clamp(side / canvas.width, 0.1, 0.9);
     return setLayoutParams(item, { pipAspect: 1, pipSize, pipRadius: (pipSize * canvas.width) / 2 / k }, canvas, source);
   }
   let next = makeCustom(item);
+  if (shape === 'square' || shape === 'rectangle') {
+    const square = Math.abs(px.width - px.height) <= 1.5;
+    // A square window keeps its width when it becomes a rectangle; any other keeps its shape.
+    const w = shape === 'square' ? side : px.width;
+    const h = shape === 'square' ? side : square ? px.width * 0.75 : px.height;
+    const cx = dst.x + dst.width / 2;
+    const cy = dst.y + dst.height / 2;
+    const rect: UvRect = {
+      x: cx - w / canvas.width / 2,
+      y: cy - h / canvas.height / 2,
+      width: w / canvas.width,
+      height: h / canvas.height,
+    };
+    for (const key of ['x', 'y', 'width', 'height'] as const)
+      next = setPropertyValue(next, regionPath(regionId, 'dst', key), local, rect[key]);
+    return updateRegion(next, regionId, { radius: 0 });
+  }
   if (shape === 'circle') {
     const cx = dst.x + dst.width / 2;
     const cy = dst.y + dst.height / 2;
@@ -422,15 +461,131 @@ export function setWindowShape(
 
 /** What shape a window is, for showing it: a circle when it is square with the largest radius (within a pixel). */
 export function windowShape(region: { dst: UvRect; radius: number }, canvas: Size): WindowShape {
-  if (region.radius <= 0.5) return 'rectangle';
   const px = dstPixels(region.dst, canvas);
   const square = Math.abs(px.width - px.height) <= 1.5;
+  if (region.radius <= 0.5) return square ? 'square' : 'rectangle';
   return square && region.radius >= maxWindowRadius(region.dst, canvas) - 0.5 ? 'circle' : 'rounded';
 }
 
 /** A hand-placed window: the layout becomes custom, so presets stop re-arranging it. */
 export function makeCustom(item: VideoItem): VideoItem {
-  return item.layout && item.layout.mode !== 'custom' ? { ...item, layout: { ...item.layout, mode: 'custom' } } : item;
+  return item.layout && item.layout.mode !== 'custom'
+    ? { ...item, layout: { ...item.layout, mode: 'custom', base: item.layout.mode } }
+    : item;
+}
+
+/** Drops every keyframe of one window's rectangles. */
+function withoutKeyframesOf<T extends VideoItem>(item: T, regionId: string): T {
+  const keyframes = Object.fromEntries(Object.entries(item.keyframes).filter(([path]) => parseRegionPath(path)?.regionId !== regionId));
+  return Object.keys(keyframes).length === Object.keys(item.keyframes).length ? item : { ...item, keyframes };
+}
+
+const near = (a: UvRect, b: UvRect): boolean =>
+  Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4 && Math.abs(a.width - b.width) < 1e-4 && Math.abs(a.height - b.height) < 1e-4;
+
+/**
+ * Puts one window back the way its preset makes it (where it sits, its size, corners and the part of the video it shows), and
+ * forgets its keyframes. When every window is back, a layout that had become custom is the preset again.
+ */
+export function resetRegion(item: VideoItem, regionId: string, canvas: Size, source: Size): VideoItem {
+  const layout = item.layout;
+  const index = layout ? layout.regions.findIndex((r) => r.id === regionId) : -1;
+  if (!layout || index < 0) return item;
+  const preset = baseOf(layout);
+  if (!preset || preset === 'custom') {
+    const regions = layout.regions.map((r) =>
+      r.id === regionId ? { ...r, src: fitSrcToDst({ x: 0, y: 0, width: 1, height: 1 }, dstPixels(r.dst, canvas), source), radius: 0 } : r,
+    );
+    return { ...withoutKeyframesOf(item, regionId), layout: { ...layout, regions } };
+  }
+  const defaults = LayoutParamsSchema.parse({});
+  const params: LayoutParams =
+    preset === 'pip' && index === 1
+      ? {
+          ...layout.params,
+          pipCorner: defaults.pipCorner,
+          pipSize: defaults.pipSize,
+          pipAspect: defaults.pipAspect,
+          pipX: null,
+          pipY: null,
+          pipMargin: defaults.pipMargin,
+          pipRadius: defaults.pipRadius,
+          pipBorder: defaults.pipBorder,
+          pipShadow: defaults.pipShadow,
+        }
+      : layout.params;
+  const fresh = buildLayout(preset, canvas, source, { ...layout, mode: preset, params, regions: [] });
+  const target = fresh.regions[index];
+  if (!target) return item;
+  const regions = layout.regions.map((r) => (r.id === regionId ? { ...target, id: r.id, name: r.name } : r));
+  const next: VideoItem = { ...withoutKeyframesOf(item, regionId), layout: { ...layout, params, regions } };
+  if (layout.mode !== 'custom') return { ...next, layout: rearrange(next.layout!, canvas, source) };
+  const same =
+    fresh.regions.length === regions.length &&
+    regions.every((r, k) => near(r.dst, fresh.regions[k]!.dst) && Math.abs(r.radius - fresh.regions[k]!.radius) < 0.5);
+  return same ? { ...next, layout: { ...next.layout!, mode: preset, base: undefined } } : next;
+}
+
+/** Every window back to the preset (the clip's background stays). A layout that never had a preset is left alone. */
+export function resetLayout(item: VideoItem, canvas: Size, source: Size): VideoItem {
+  const layout = item.layout;
+  const preset = layout ? baseOf(layout) : undefined;
+  if (!layout || !preset || preset === 'custom') return item;
+  const fresh = buildLayout(preset, canvas, source, { ...layout, mode: preset, params: LayoutParamsSchema.parse({}), regions: [] });
+  return { ...withoutRegionKeyframes(item), layout: { ...fresh, base: undefined } };
+}
+
+/**
+ * A custom layout for a canvas of another shape (the format changed): each window keeps its shape and its centre and is
+ * scaled down to fit where it was, so a square stays a square and a circle a circle. A window that fills the canvas across
+ * (a main picture) keeps filling it. Preset layouts are arranged again instead (rearrange).
+ */
+export function reflowLayout(layout: Layout, from: Size, to: Size): Layout {
+  if (layout.mode !== 'custom' || from.width <= 0 || from.height <= 0 || !to.width || !to.height) return layout;
+  const fx = to.width / from.width;
+  const fy = to.height / from.height;
+  const s = Math.min(fx, fy);
+  const regions = layout.regions.map((r): Region => {
+    const full = r.dst.width >= 0.995 || r.dst.height >= 0.995;
+    if (full) return r;
+    const cx = r.dst.x + r.dst.width / 2;
+    const cy = r.dst.y + r.dst.height / 2;
+    // Pixel size after the change, in the new canvas's fractions.
+    const w = (r.dst.width * from.width * s) / to.width;
+    const h = (r.dst.height * from.height * s) / to.height;
+    return {
+      ...r,
+      dst: { x: clamp(cx - w / 2, 0, 1 - w), y: clamp(cy - h / 2, 0, 1 - h), width: w, height: h },
+      // The radius is in pixels of a 1080-wide canvas: it scales with the window, whatever the new width is.
+      radius: r.radius * s * (from.width / to.width),
+    };
+  });
+  return { ...layout, regions };
+}
+
+/**
+ * The main picture of a picture-in-picture layout for a canvas of another shape: it shows as much of the video as fits, around
+ * the point it was centred on. (Reshaping a window only ever shrinks the part shown, so going from portrait to square to
+ * landscape would leave a small strip of the video in a window that should show all of it.)
+ */
+export function growMainPicture(layout: Layout, canvas: Size, source: Size): Layout {
+  if ((layout.mode === 'custom' ? layout.base : layout.mode) !== 'pip') return layout;
+  const main = layout.regions[0];
+  if (!main || main.dst.width < 0.995 || main.dst.height < 0.995 || source.width <= 0 || source.height <= 0) return layout;
+  const px = dstPixels(main.dst, canvas);
+  if (px.width <= 0 || px.height <= 0) return layout;
+  const want = px.width / px.height;
+  let wPx = source.width;
+  let hPx = wPx / want;
+  if (hPx > source.height) {
+    hPx = source.height;
+    wPx = hPx * want;
+  }
+  const w = wPx / source.width;
+  const h = hPx / source.height;
+  const cx = clamp(main.src.x + main.src.width / 2, w / 2, 1 - w / 2);
+  const cy = clamp(main.src.y + main.src.height / 2, h / 2, 1 - h / 2);
+  return { ...layout, regions: [{ ...main, src: { x: cx - w / 2, y: cy - h / 2, width: w, height: h } }, ...layout.regions.slice(1)] };
 }
 
 /**

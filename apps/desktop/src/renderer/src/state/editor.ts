@@ -254,9 +254,16 @@ export function commitShort(label: string, fn: (s: Short) => Short | { short: Sh
   commitProject(label, (p) => replaceShort(p, next), select ? { selection: select } : undefined);
 }
 
+let shortFinisher: ((short: Short) => Short) | null = null;
+
+/** A step every changed short goes through (the templates use it to frame a video that was added to a short with a template on it). */
+export function setShortFinisher(fn: (short: Short) => Short): void {
+  shortFinisher = fn;
+}
+
 /** Puts a changed short into the project. Transitions are re-checked here, so every edit keeps them on valid cuts. */
 export function replaceShort(project: Project, short: Short): Project {
-  const next = normalizeTransitions(short);
+  const next = normalizeTransitions(shortFinisher ? shortFinisher(short) : short);
   return { ...project, shorts: project.shorts.map((s) => (s.id === next.id ? next : s)) };
 }
 
