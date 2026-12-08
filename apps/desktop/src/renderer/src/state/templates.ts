@@ -2,15 +2,20 @@ import {
   applyProfileToShort,
   canvasForProfile,
   applySlotValues,
+  canFrame,
   createId,
+  extraMediaSlots,
+  frameWithTemplate,
   insertText,
   instantiateTemplate,
   isCardItem,
+  isFramed,
   isMediaValue,
   mediaInfo,
   shortDuration,
   shortToTemplate,
   templateOverlay,
+  unframeTemplate,
   type Canvas,
   type MediaLookup,
   type Profile,
@@ -48,6 +53,8 @@ export type TemplateDialog =
   | { mode: 'new'; templateId: string }
   /** Change the slots of a short made from a template. */
   | { mode: 'edit'; templateId: string; shortId: string }
+  /** Fill the slots a template still needs (a second clip, say) to put it on the short being edited. */
+  | { mode: 'frame'; templateId: string; shortId: string }
   /** Name the current short and keep it as a template. */
   | { mode: 'save'; shortId: string };
 
@@ -205,10 +212,59 @@ export function shortValues(short: Short, template: Template): SlotValues {
   return { ...startingValues(template), ...(short.templateRef?.values ?? {}) };
 }
 
+/** True when the short has a clip a template can be put around. */
+export function canFrameShort(short: Short | null | undefined): boolean {
+  return !!short && shortDuration(short) > 0 && short.tracks.some((t) => t.kind === 'video' && t.items.some((it) => it.type === 'video'));
+}
+
+/**
+ * Puts a template on the short being edited: its clips are framed the way the template frames its video and the rest of the
+ * template (card, background, music) goes around them. Taking it off (removeTemplateFrame) puts the short back.
+ */
+export function applyTemplateToShort(template: Template, values: SlotValues = startingValues(template)): boolean {
+  const short = activeShort();
+  if (!short || !canFrame(template) || !canFrameShort(short)) return false;
+  setMode('timeline');
+  commitShort(`Put “${template.name}” on the short`, (s) => frameWithTemplate(s, template, values, { media: projectMedia }));
+  return true;
+}
+
+/** Takes the template off the short being edited. */
+export function removeTemplateFrame(): void {
+  commitShort('Take the template off', (s) => unframeTemplate(s));
+}
+
+/** Changes the values of the template that is on the short being edited (the words, the colours, the theme). */
+export function editTemplateFrame(template: Template, values: SlotValues): void {
+  commitShort(`Edit “${template.name}”`, (s) => frameWithTemplate(s, template, values, { media: projectMedia }));
+}
+
+/** What a click on a template does on the short being edited: put it on, ask for what it still needs, or make a new short. */
+export function chooseTemplate(template: Template): void {
+  const short = activeShort();
+  if (!short || !canFrame(template) || !canFrameShort(short)) {
+    openTemplateDialog({ mode: 'new', templateId: template.id });
+    return;
+  }
+  const values = startingValues(template);
+  if (extraMediaSlots(template).some((s) => !isMediaValue(values[s.id])))
+    openTemplateDialog({ mode: 'frame', templateId: template.id, shortId: short.id });
+  else applyTemplateToShort(template, values);
+}
+
+/** The template that is on a short (put on it, not just made from), if it is still around. */
+export function framedTemplateOf(short: Short | null | undefined): Template | undefined {
+  return short && isFramed(short) ? templateOfShort(short) : undefined;
+}
+
 /** Writes new slot values into a short that came from a template. */
 export async function editShortSlots(shortId: string, template: Template, values: SlotValues): Promise<void> {
   const short = useEditor.getState().doc?.project.shorts.find((s) => s.id === shortId);
   if (!short) return;
+  if (isFramed(short)) {
+    editTemplateFrame(template, values);
+    return;
+  }
   let next = applySlotValues(short, template, values, { media: projectMedia });
   next = await fillWaveforms(next);
   next = { ...next, templateRef: { id: template.id, version: template.version, values } };

@@ -32,12 +32,15 @@ const Id = z
 
 export const TEMPLATE_CATEGORIES = [
   { id: 'social', name: 'Social posts' },
+  { id: 'hooks', name: 'Viral hooks' },
+  { id: 'talking', name: 'Podcasts' },
+  { id: 'broadcast', name: 'Broadcast' },
+  { id: 'aesthetic', name: 'Aesthetic & tech' },
   { id: 'gameplay', name: 'Gameplay & streamer' },
-  { id: 'talking', name: 'Talking & podcast' },
   { id: 'text', name: 'Text-driven' },
   { id: 'custom', name: 'My templates' },
 ] as const;
-export const TemplateCategorySchema = z.enum(['social', 'gameplay', 'talking', 'text', 'custom']);
+export const TemplateCategorySchema = z.enum(['social', 'hooks', 'broadcast', 'aesthetic', 'gameplay', 'talking', 'text', 'custom']);
 
 /** One property a slot fills: `item` is a handle (an item's slotId), `path` a property of the item. */
 export const SlotTargetSchema = z.object({

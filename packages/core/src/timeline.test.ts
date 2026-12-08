@@ -22,6 +22,8 @@ import {
   splitAt,
   tracksOfKind,
   trimItem,
+  trimShortEnd,
+  trimShortStart,
   unlinkItems,
 } from './timeline';
 
@@ -269,5 +271,77 @@ describe('evaluation', () => {
     const hidden = { ...short, tracks: short.tracks.map((t) => ({ ...t, hidden: t.kind === 'video', muted: t.kind === 'audio' })) };
     expect(activeVisuals(hidden, 1 * S)).toHaveLength(0);
     expect(audioSegments(hidden, 0, 20 * S)).toHaveLength(0);
+  });
+});
+
+describe('the short’s start and end anchors', () => {
+  it('trimShortEnd cuts the short off, shortening the clip that crosses it and dropping later ones', () => {
+    const { short } = twoClips();
+    const cut = trimShortEnd(short, 14 * S);
+    expect(shortDuration(cut)).toBe(14 * S);
+    expect(v1(cut).items.map((i) => [i.start, i.duration])).toEqual([
+      [0, 10 * S],
+      [10 * S, 4 * S],
+    ]);
+    expect(a1(cut).items.map((i) => itemEnd(i))).toEqual([10 * S, 14 * S]);
+    const early = trimShortEnd(short, 6 * S);
+    expect(v1(early).items).toHaveLength(1);
+    expect(shortDuration(early)).toBe(6 * S);
+    expect(trimShortEnd(short, 30 * S)).toBe(short);
+  });
+
+  it('trimShortEnd drops a transition whose clip went', () => {
+    let { short } = twoClips();
+    short = {
+      ...short,
+      tracks: short.tracks.map((t) =>
+        t === v1(short)
+          ? {
+              ...t,
+              transitions: [
+                {
+                  id: 't',
+                  type: 'cross-dissolve',
+                  fromId: t.items[0]!.id,
+                  toId: t.items[1]!.id,
+                  duration: S,
+                  alignment: 'center' as const,
+                  params: {},
+                },
+              ],
+            }
+          : t,
+      ),
+    };
+    expect(v1(trimShortEnd(short, 14 * S)).transitions).toHaveLength(1);
+    expect(v1(trimShortEnd(short, 6 * S)).transitions).toHaveLength(0);
+  });
+
+  it('trimShortStart drops the beginning and moves the rest back to 0, keeping the same pictures', () => {
+    const { short } = twoClips();
+    const cut = trimShortStart(short, 4 * S);
+    expect(shortDuration(cut)).toBe(16 * S);
+    const [first, second] = v1(cut).items as Array<{ start: number; duration: number; sourceIn: number }>;
+    expect(first).toMatchObject({ start: 0, duration: 6 * S, sourceIn: 104 * S });
+    expect(second).toMatchObject({ start: 6 * S, duration: 10 * S, sourceIn: 0 });
+    // Picture and sound stay together.
+    expect(a1(cut).items.map((i) => [i.start, i.duration])).toEqual(v1(cut).items.map((i) => [i.start, i.duration]));
+    const past = trimShortStart(short, 12 * S);
+    expect(v1(past).items).toHaveLength(1);
+    expect(shortDuration(past)).toBe(8 * S);
+    expect(trimShortStart(short, 0)).toBe(short);
+  });
+
+  it('moves markers with the start and drops the ones that were cut off', () => {
+    const { short } = twoClips();
+    const marked = {
+      ...short,
+      markers: [
+        { id: 'a', time: 2 * S, name: '', color: '#fff' },
+        { id: 'b', time: 8 * S, name: '', color: '#fff' },
+      ],
+    };
+    expect(trimShortStart(marked, 4 * S).markers).toEqual([{ id: 'b', time: 4 * S, name: '', color: '#fff' }]);
+    expect(trimShortEnd(marked, 5 * S).markers.map((m) => m.id)).toEqual(['a']);
   });
 });

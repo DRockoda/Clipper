@@ -123,6 +123,10 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Zoom.** `=` and `-` zoom in and out. `\` fits the whole short.
 
+**The playhead.** The playhead is the line (and the arrow-shaped flag on the ruler) that shows where you are. **Click and hold the flag and drag** to scrub through the short; the grab area is wide, the flag stays under your pointer as you move, a small label shows the time, and the timeline scrolls along when you hold it near the edge. Clicking or dragging anywhere on the ruler does the same, and clips, markers and the ends of the short are snapped to (hold `Shift` to turn snapping off for the drag).
+
+**The short's start and end anchors.** The ruler has an amber **anchor** at the start and one at the end of the short, each with its time on top. Drag the end anchor left to cut the end off; drag the start anchor right to cut the beginning off (everything after it moves back to 0:00). While you drag, the part that will go is dimmed and the time follows your pointer. `Esc` cancels the drag. The cut is one Undo step, and the clips that cross the cut are shortened, not lost: undo brings everything back.
+
 **Speed and freeze.** A clip's **Time** section in the Inspector sets its speed. Speed changes the pitch of its sound. A **freeze frame** holds one picture for as long as you choose.
 
 **Copy, cut, paste.** `Ctrl+C`, `Ctrl+X`, `Ctrl+V` work on clips. Pasted clips go to the playhead.
@@ -192,23 +196,24 @@ With a text clip selected, the Inspector offers:
 - **Animation** in and out: Fade, Pop, Bounce, Slide up, Scale up, Typewriter, Word by word, Wave.
 - **Save as preset** to reuse your style later.
 
-Some templates use **cards** (a fake tweet, Reddit post, chat, quiz and so on). Selecting one shows a form with its fields instead of the normal text controls.
+**Cards and stories.** Under the text presets, the Text tab has **Cards and stories** (Text story, Did-you-know facts, Quote / fact card, Top-N countdown, Tier list, Would you rather, Quiz with timer, Lyric captions, POV hook, Meme caption and others) and **Post cards** (Tweet / X post, Reddit post and story, Comment reply, Text-message story, Two-character dialogue). They are tiles that move when you point at them. Click one (or right-click, Add at the playhead) to put it on the timeline at the playhead, cut to the length of the clip it goes over. They are ordinary text clips: drag them around the preview and change their words in the Inspector. Selecting a card shows a form with its fields instead of the normal text controls.
 
-**Text templates on the timeline.** The ready-made text in the **Templates** tab goes straight on the timeline too (see section 13), and you can put your own custom text on top of it.
+Templates that frame your whole video (a post with your video inside, a split screen and so on) are in the **Templates** tab; see section 13.
 
 ---
 
 ## 8. Effects
 
-Open the **Effects** tab for the library, or use the **+** in the Inspector's Effects section. Drag an effect onto a clip, or select a clip and click the effect.
+Open the **Effects** tab for the library, or use the **+** in the Inspector's Effects section. Drag an effect onto a clip, or select a clip and click the effect. The **search box** at the top of the tab finds effects by name, group or what they do (try "glow", "retro" or "blur"); `Esc` clears it.
 
 | Group | Effects |
 | --- | --- |
 | Motion | Zoom punch-in, Ken Burns, Camera shake |
 | Fades | Fade in/out, Dip to colour, Flash |
-| Blur | Gaussian blur, Motion blur, Pixelate |
-| Colour | Colour adjust (exposure, brightness, contrast, saturation, temperature, tint, hue), Filter (LUT) looks, Vignette, Sharpen, Film grain |
-| Stylize | Glitch / RGB split, Outline, Drop shadow |
+| Blur | Gaussian blur, Motion blur, Zoom blur, Tilt-shift, Pixelate |
+| Colour | Colour adjust (exposure, brightness, contrast, saturation, temperature, tint, hue), Filter (LUT) looks, Invert, Sepia, Duotone, Colourize, Posterize, Black & white cut-out, Washed out |
+| Stylize | Vignette, Sharpen, Film grain, Glow, Chromatic aberration, Scanlines, VHS tape, Halftone, Edges / sketch, Emboss, Flicker, Cinema bars, Glitch / RGB split, Outline, Drop shadow |
+| Distort | Wave, Swirl, Bulge / pinch, Mirror, Kaleidoscope |
 | Keying | Chroma key (for green screens) |
 
 **Using the stack.** A clip's effects run top to bottom. Each one has an on/off switch, up/down arrows to reorder, and a remove button. Click its name to open the settings. Effect settings can be keyframed.
@@ -229,7 +234,7 @@ Open the **Transitions** tab, or put the playhead on a cut and press:
 - `Ctrl+Shift+D` for an audio **cross-fade**.
 - `Shift+D` for both.
 
-Available: Cross dissolve, Dip to colour, Slide / push, Wipe, Zoom, Whip pan, Spin, Blur dissolve, Glitch, Flash. Drop one on a cut, or click the transition on the timeline to change its length and settings in the Inspector.
+Available: Cross dissolve, Dip to colour, Slide / push, Slide and fade, Wipe, Diagonal wipe, Clock wipe, Iris, Barn door, Blinds, Checkerboard, Pixelate, Zoom, Cross zoom, Whip pan, Spin, Swirl, Ripple, Light fade, Blur dissolve, Glitch, Flash. The **search box** at the top of the tab narrows the list. Drop one on a cut, or click the transition on the timeline to change its length and settings in the Inspector.
 
 ---
 
@@ -370,17 +375,26 @@ The area appears on a new track above the clip, zooming in over about 0.3 second
 
 A template is a finished short with slots you fill in: pick your video, type your text, done.
 
-**Using one.** Open the **Templates** tab. Browse by category, search by name, and star favourites. Hover a card to see it move. Click one to open the fill-in form with a live preview, choose your media and type your text, then create the short. It is an ordinary short afterwards, so you can keep editing it. **Change slots…** in the Inspector reopens the form later.
+**Using one on your video.** Open the **Templates** tab, open the short you want, and click a template (**Use template**). Like a theme, it **re-frames the short you are editing**: your clip moves into the template's window (the video area of a post, the top half of a split and so on) and the template's card, background and extras are added around it. Nothing is made as a new short and nothing of your clips is lost. At the top of the tab, **Whole-video template** shows which one is on, with its fields (name, handle, text, colours, theme…) you can type into, and a **switch** that takes the template off and puts the short back as it was. Clicking another template swaps it. Browse by category, search by name, star favourites, and hover a card to see it move.
 
-**Text without video.** Templates made of text (Text story, Quote / fact card, Top-N countdown, Tier list and the others in the text category) don't need any video: **Add to timeline** puts the text or card straight on the open short at the playhead, with no form, as ordinary text clips you can drag around the preview and change in the Inspector. It is cut to the length of the clip it goes over. **With video…** still opens the form, for a whole new short with a video behind the text. Templates in other categories have a **Text only** button that adds just their text (the tweet, the headline, the captions) over the clip that is there.
+**As a new short.** **New short** on a card makes a separate short from it with the fill-in form and a live preview, as before; a template that needs a second clip (for example Gameplay split) opens that form too. **Change slots…** in the Inspector reopens it later.
 
-**What is in the gallery (34 templates).**
+**Cards and text.** Everything that is not one of the thirteen looks below (the tweet, Reddit, chat, Instagram and other post cards, quotes, quizzes, rankings, lyrics, hooks and so on) is in the **Text** tab as a tile, under the text styles. A tile shows the card on the same dark backdrop as the styles, and one click puts it on the timeline (see section 7). The gameplay, talking-head and other layout-only templates are no longer shown in the gallery.
 
-- *Post cards:* Tweet over video, Tweet above video, Reddit story, Comment reply, Text-message story.
-- *Posts with your video inside:* **X**, **Instagram**, **Threads** and **LinkedIn** posts, each in a **light** and a **dark** version. Your video plays inside the post, like an embedded post (name, handle, text, time and likes are all fields you can type). **Room for the text (lines)** makes space for longer text, and the video moves down with it. The Theme field switches light and dark (X also has Dim), and you can put a picture or video behind the post.
-- *Gameplay and streamer:* Gameplay split, Reaction split, Streamer facecam + gameplay, Before / after, Green-screen reaction.
-- *Talking and podcast:* Podcast two-speaker stack, Talking head with punch-ins, Blurred-background fill, Headline hook bar, Audiogram, Two-character dialogue.
-- *Text-driven:* Text story, Did-you-know / rapid facts, Quote / fact card, Top-N countdown, Tier list, Would you rather, Quiz with timer, Lyric / karaoke captions, POV text hook, Meme caption.
+**What is in the gallery (13 looks).** They are flat: the text sits straight on the background, with your video under it, 40 px from each side and with rounded corners. Every look has the same settings under its words and colours:
+
+- **Font**: eighteen fonts (Inter, Montserrat, Poppins, Bebas Neue, Playfair Display, Consolas and more); each look starts in its own.
+- **Text size**: its main text from 70 % to 130 %.
+- **Video corner radius**: from square to round.
+- **Profile picture** (the X, LinkedIn, Threads, YouTube Shorts and Comment looks): pick or drop a picture and it covers the avatar in a circle. Without one, the initial on a colour is used.
+- **Room for the text (lines)**: moves the video down for longer text.
+- **Theme**, **colours** and a **background** picture or colour, where the look has them.
+
+- *Social posts:* **Twitter / X (Light)**, **Twitter / X (Dark)**, **LinkedIn Post (Pro)**, **Threads Minimalist** and **YouTube Shorts Banner**. The Theme field switches light and dark.
+- *Viral hooks:* **Viral TikTok / Reel Hook** (badge, handle and a punchy question) and **Viral Comment Spotlight** (a pinned comment above your video).
+- *Podcasts:* **Podcast / Studio Show** (show, episode and hosts).
+- *Broadcast:* **Breaking News Broadcast** (a news bar and a ticker under the video).
+- *Aesthetic & tech:* **Minimalist Cinema Quote**, **Smartphone Mockup Frame**, **Creator Studio Glow** and **Dev / Hacker Terminal**.
 
 (Templates that would use a voiceover or automatic captions work with typed text for now.)
 

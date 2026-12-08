@@ -21,6 +21,8 @@ import {
   transitionDef,
   transitionSpans,
   trimItem,
+  trimShortEnd,
+  trimShortStart,
   updateMarker,
   updateTransition,
   type Short,
@@ -82,10 +84,11 @@ import { clipMenu, laneMenu, trackMenu } from './menus';
 import { popOutMaskArea, useMaskUi } from '../../state/masks';
 import { canReplaceClip, openReplaceMedia, replaceClipMedia } from '../../state/replace';
 import { rulerLabel, rulerTicks } from './ruler';
+import { PlayheadFlag, ShortAnchors, type AnchorDrag, type AnchorEdge } from './RulerHandles';
 import { TimelineItemView } from './TimelineItem';
 
 const HEADER_W = 112;
-const RULER_H = 26;
+const RULER_H = 46;
 const VIDEO_LANE_H = 56;
 const AUDIO_LANE_H = 44;
 /** Distance from a clip edge (px) that grabs the edge for trimming. */
@@ -128,7 +131,7 @@ type Drag =
   | { kind: 'transition'; id: string; cut: number; alignment: Transition['alignment']; side: 'start' | 'end' }
   | { kind: 'marker'; id: string; x0: number; time0: number; moved: boolean }
   | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; additive: boolean; base: string[] }
-  | { kind: 'scrub' };
+  | { kind: 'scrub'; offset: number };
 
 /** Viewport width of the last mounted timeline, for "zoom to fit" from the keyboard. */
 let lastViewportWidth = 800;
@@ -202,6 +205,8 @@ function TimelineBody({ short }: { short: Short }) {
   const [dropCut, setDropCut] = useState<{ trackIndex: number; time: number } | null>(null);
   const [editingMarker, setEditingMarker] = useState<string | null>(null);
   const [dropClip, setDropClip] = useState<string | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [anchorDrag, setAnchorDrag] = useState<AnchorDrag | null>(null);
   const selectedMarkerId = useEditor((s) => s.selectedMarkerId);
 
   const fps = short.canvas.fps;
@@ -546,12 +551,40 @@ function TimelineBody({ short }: { short: Short }) {
   // Ruler: click/drag to move the playhead (snaps to clip edges when snapping is on).
   const scrubTo = (e: React.PointerEvent, shift: boolean): void => {
     const p = toContent(e);
-    let t = snapFrame(timeAt(p.x));
+    const grab = drag.current?.kind === 'scrub' ? drag.current.offset : 0;
+    let t = snapFrame(timeAt(p.x - grab));
     if (snapping !== shift) {
       const hitSnap = snapDelta([t], snapTargets(short), snapThreshold);
       if (hitSnap) t = hitSnap.target.time;
     }
     setPosition(key, Math.min(t, Math.max(0, duration)));
+    // Held near the edge of the timeline, the view follows.
+    const el = scrollerRef.current;
+    if (el && e.type === 'pointermove') {
+      const r = el.getBoundingClientRect();
+      if (e.clientX > r.right - 28) el.scrollLeft += 24;
+      else if (e.clientX < r.left + HEADER_W + 28) el.scrollLeft -= 24;
+    }
+  };
+
+  const snapAnchor = (t: number, shift: boolean): number => {
+    let v = snapFrame(t);
+    if (snapping !== shift) {
+      const hitSnap = snapDelta([v], snapTargets(short, { playhead: time }), snapThreshold);
+      if (hitSnap) v = hitSnap.target.time;
+    }
+    return v;
+  };
+
+  /** Lets go of an anchor: cuts the short there and keeps the playhead on the same picture (or inside the short). */
+  const commitAnchor = (edge: AnchorEdge, t: number): void => {
+    if (edge === 'end') {
+      updateShort(short.id, 'Cut the end of the short', (s) => trimShortEnd(s, t));
+      setPosition(key, Math.min(time, t));
+    } else {
+      updateShort(short.id, 'Cut the start of the short', (s) => trimShortStart(s, t));
+      setPosition(key, Math.max(0, time - t));
+    }
   };
 
   // ---------------------------------------------------------------- drop from Media
@@ -732,6 +765,10 @@ function TimelineBody({ short }: { short: Short }) {
     );
   }
   const playheadX = (time / 1e6) * pxPerSec;
+  const releaseScrub = (): void => {
+    if (drag.current?.kind === 'scrub') drag.current = null;
+    setScrubbing(false);
+  };
   const viewLeft = view.left;
   const viewRight = view.left + view.width - HEADER_W;
 
@@ -762,12 +799,14 @@ function TimelineBody({ short }: { short: Short }) {
               className="relative flex-1 cursor-pointer border-b border-border bg-surface-2"
               onPointerDown={(e) => {
                 (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-                drag.current = { kind: 'scrub' };
+                drag.current = { kind: 'scrub', offset: 0 };
+                setScrubbing(true);
                 setMode('timeline');
                 scrubTo(e, e.shiftKey);
               }}
               onPointerMove={(e) => drag.current?.kind === 'scrub' && scrubTo(e, e.shiftKey)}
-              onPointerUp={() => (drag.current = null)}
+              onPointerUp={releaseScrub}
+              onPointerCancel={releaseScrub}
             >
               {tickEls}
               {short.markers.map((m) => (
@@ -823,6 +862,30 @@ function TimelineBody({ short }: { short: Short }) {
                   )}
                 </div>
               ))}
+              <ShortAnchors
+                duration={duration}
+                pxPerSec={pxPerSec}
+                frame={frame}
+                drag={anchorDrag}
+                contentX={(e) => toContent(e).x}
+                snap={snapAnchor}
+                onDrag={setAnchorDrag}
+                onCommit={commitAnchor}
+              />
+              <PlayheadFlag
+                x={playheadX}
+                scrubbing={scrubbing}
+                label={formatTimecode(time, fps)}
+                rulerHeight={RULER_H}
+                onGrab={(e, offset) => {
+                  drag.current = { kind: 'scrub', offset };
+                  setScrubbing(true);
+                  setMode('timeline');
+                  scrubTo(e, e.shiftKey);
+                }}
+                onMove={(e) => drag.current?.kind === 'scrub' && scrubTo(e, e.shiftKey)}
+                onRelease={releaseScrub}
+              />
               {editingMarker && short.markers.some((m) => m.id === editingMarker) && (
                 <MarkerEditor
                   marker={short.markers.find((m) => m.id === editingMarker)!}
@@ -911,9 +974,26 @@ function TimelineBody({ short }: { short: Short }) {
                 }}
               />
             )}
-            <div className="absolute top-0 bottom-0 w-px bg-accent" style={{ left: playheadX }}>
-              <div className="absolute -top-0 left-1/2 h-3 w-2.5 -translate-x-1/2 rounded-b-sm bg-accent" />
-            </div>
+            {anchorDrag && (
+              <div
+                className="absolute bottom-0 bg-black/45"
+                style={{
+                  top: RULER_H,
+                  left: anchorDrag.edge === 'start' ? 0 : (anchorDrag.time / 1e6) * pxPerSec,
+                  width:
+                    anchorDrag.edge === 'start'
+                      ? (anchorDrag.time / 1e6) * pxPerSec
+                      : Math.max(0, ((duration - anchorDrag.time) / 1e6) * pxPerSec),
+                }}
+              />
+            )}
+            {duration > 0 && (
+              <>
+                <div className="absolute bottom-0 w-px bg-amber-400/70" style={{ left: 0, top: RULER_H }} />
+                <div className="absolute bottom-0 w-px bg-amber-400/70" style={{ left: (duration / 1e6) * pxPerSec, top: RULER_H }} />
+              </>
+            )}
+            <div className="absolute top-0 bottom-0 w-0.5 -translate-x-1/2 bg-accent" style={{ left: playheadX, top: RULER_H }} />
           </div>
         </div>
       </div>

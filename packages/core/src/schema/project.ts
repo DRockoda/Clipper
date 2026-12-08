@@ -477,11 +477,36 @@ export const SlotValueSchema = z.union([
   z.object({ mediaId: z.string().min(1), sourceIn: z.number().int().nonnegative().default(0) }),
 ]);
 
+/**
+ * A template put on the short you are editing (core/template-frame.ts): what it added and what it changed, so the
+ * short can be put back the way it was.
+ */
+export const TemplateFrameSchema = z.object({
+  /** Tracks the template added; its items on them go when it is taken off. */
+  trackIds: z.array(z.string()).default([]),
+  /** The clips it re-framed, as they were before. */
+  clips: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        layout: LayoutSchema.nullable().default(null),
+        fit: FitModeSchema.default('fill'),
+        transform: TransformSchema,
+        effects: z.array(EffectSchema).default([]),
+      }),
+    )
+    .default([]),
+  /** The canvas before (its size and background). */
+  canvas: CanvasSchema,
+});
+
 /** Where a short came from, so its slots can be edited again. */
 export const TemplateRefSchema = z.object({
   id: z.string().min(1),
   version: z.number().int().min(1),
   values: z.record(z.string(), SlotValueSchema).default({}),
+  /** Set when the template was put on an existing short (re-framing it) instead of making a new one. */
+  applied: TemplateFrameSchema.optional(),
 });
 
 export const ShortSchema = z.object({

@@ -16,7 +16,7 @@ import { resolveStatic, type ParamDef } from './params';
  * or outside of the masks (`Effect.scope`).
  */
 
-export type EffectCategory = 'blur' | 'color' | 'motion' | 'stylize' | 'fade' | 'key';
+export type EffectCategory = 'blur' | 'color' | 'motion' | 'stylize' | 'distort' | 'fade' | 'key';
 export type EffectKind = 'pixel' | 'geometry' | 'opacity';
 
 export interface EffectDef {
@@ -52,6 +52,7 @@ export const EFFECT_CATEGORIES: ReadonlyArray<{ id: EffectCategory; label: strin
   { id: 'blur', label: 'Blur' },
   { id: 'color', label: 'Colour' },
   { id: 'stylize', label: 'Stylize' },
+  { id: 'distort', label: 'Distort' },
   { id: 'key', label: 'Keying' },
 ];
 

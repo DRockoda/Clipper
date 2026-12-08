@@ -213,12 +213,12 @@ const stills = new Map<string, Promise<string>>();
 let queue: Promise<unknown> = Promise.resolve();
 
 /** A picture (object URL) of the template at its chosen moment. */
-export function templateStill(template: Template): Promise<string> {
-  const key = `${template.id}@${template.version}:${JSON.stringify(template.short).length}`;
+export function templateStill(template: Template, plain = false): Promise<string> {
+  const key = `${template.id}@${template.version}:${JSON.stringify(template.short).length}${plain ? ':plain' : ''}`;
   const hit = stills.get(key);
   if (hit) return hit;
   const made = queue.then(async () => {
-    const scene = await buildScene(template);
+    const scene = await buildScene(template, undefined, !plain);
     const size = thumbSize(scene.short);
     const c = new OffscreenCanvas(size.width, size.height);
     const ctx = c.getContext('2d')!;

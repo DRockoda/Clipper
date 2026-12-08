@@ -23,6 +23,7 @@ export * from './content';
 export * from './cards';
 export * from './post-cards';
 export * from './template';
+export * from './template-frame';
 export * from './profile';
 export * from './replace-media';
 export * from './music';

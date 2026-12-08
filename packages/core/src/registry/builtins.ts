@@ -1,29 +1,10 @@
 import { registerEffect, type EffectDef } from './effects';
-import type { NumberParam, ParamDef, SelectParam } from './params';
+import { EXTRA_EFFECTS, EXTRA_TRANSITIONS } from './builtins-extra';
+import { color, DIRECTIONS, n, seconds, select } from './helpers';
 import { clamp01, IDENTITY_STATE, registerTextAnimation, stagger, type TextAnimationDef, type UnitState } from './text-animations';
 import { registerTransition, type TransitionDef } from './transitions';
 
 /** The built-in effects, transitions and text animations (SPEC §6.8, §6.9). */
-
-const n = (key: string, label: string, min: number, max: number, def: number, extra: Partial<NumberParam> = {}): NumberParam => ({
-  type: 'number',
-  key,
-  label,
-  min,
-  max,
-  default: def,
-  ...extra,
-});
-const seconds = (key: string, label: string, def: number, max = 5): NumberParam =>
-  n(key, label, 0, max, def, { unit: 's', step: 0.05, keyframeable: false });
-const color = (key: string, label: string, def: string): ParamDef => ({ type: 'color', key, label, default: def });
-const select = (key: string, label: string, options: Array<[string, string]>, def: string): SelectParam => ({
-  type: 'select',
-  key,
-  label,
-  options: options.map(([value, l]) => ({ value, label: l })),
-  default: def,
-});
 
 export const FILTER_PRESETS: Array<[string, string]> = [
   ['cinematic', 'Cinematic'],
@@ -34,13 +15,6 @@ export const FILTER_PRESETS: Array<[string, string]> = [
   ['vintage', 'Vintage'],
   ['vivid', 'Vivid'],
   ['faded', 'Faded'],
-];
-
-const DIRECTIONS: Array<[string, string]> = [
-  ['left', 'Left'],
-  ['right', 'Right'],
-  ['up', 'Up'],
-  ['down', 'Down'],
 ];
 
 export const BUILTIN_EFFECTS: EffectDef[] = [
@@ -511,8 +485,8 @@ let registered = false;
 export function registerBuiltins(): void {
   if (registered) return;
   registered = true;
-  for (const e of BUILTIN_EFFECTS) registerEffect(e);
-  for (const t of BUILTIN_TRANSITIONS) registerTransition(t);
+  for (const e of [...BUILTIN_EFFECTS, ...EXTRA_EFFECTS]) registerEffect(e);
+  for (const t of [...BUILTIN_TRANSITIONS, ...EXTRA_TRANSITIONS]) registerTransition(t);
   for (const a of BUILTIN_TEXT_ANIMATIONS) registerTextAnimation(a);
 }
 

@@ -5,9 +5,10 @@ import { buildScene, drawScene, loopScene, releaseScene, templateStill, type Pre
 
 /**
  * A template's picture in the gallery: a still of its best moment that plays (a few seconds, looped)
- * while the pointer is on it. Both are drawn by the real renderer with stand-in media.
+ * while the pointer is on it. Both are drawn by the real renderer with stand-in media. `plain` leaves optional media
+ * (a picture behind the look) out, so the look is seen the way it first goes on a short.
  */
-export function TemplateThumb({ template, hovering }: { template: Template; hovering: boolean }) {
+export function TemplateThumb({ template, hovering, plain = false }: { template: Template; hovering: boolean; plain?: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -15,14 +16,14 @@ export function TemplateThumb({ template, hovering }: { template: Template; hove
   useEffect(() => {
     let off = false;
     setUrl(null);
-    templateStill(template).then(
+    templateStill(template, plain).then(
       (u) => !off && setUrl(u),
       (err: unknown) => console.warn(`thumbnail of ${template.id} failed`, err),
     );
     return () => {
       off = true;
     };
-  }, [template]);
+  }, [template, plain]);
 
   useEffect(() => {
     if (!hovering) {
@@ -34,7 +35,7 @@ export function TemplateThumb({ template, hovering }: { template: Template; hove
     let scene: PreviewScene | null = null;
     // A short pause, so sweeping the pointer across the gallery doesn't start everything.
     const timer = setTimeout(() => {
-      void buildScene(template).then((built) => {
+      void buildScene(template, undefined, !plain).then((built) => {
         scene = built;
         const ctx = canvas.current?.getContext('2d');
         if (cancelled || !ctx) return releaseScene(built);
@@ -49,7 +50,7 @@ export function TemplateThumb({ template, hovering }: { template: Template; hove
       if (scene) releaseScene(scene);
       setPlaying(false);
     };
-  }, [hovering, template]);
+  }, [hovering, template, plain]);
 
   const { width, height } = template.short.canvas;
   return (

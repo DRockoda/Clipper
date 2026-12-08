@@ -1,8 +1,9 @@
-import { liveSlots, missingMedia, type SlotValue, type SlotValues, type Template } from '@clipper/core';
+import { liveSlots, mainSlotOf, missingMedia, type SlotValue, type SlotValues, type Template } from '@clipper/core';
 import { Button, Slider } from '@clipper/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, notify, useEditor } from '../../state/editor';
 import {
+  applyTemplateToShort,
   createShortFromTemplate,
   editShortSlots,
   findTemplate,
@@ -29,19 +30,35 @@ export function TemplateDialogs() {
     <FillDialog
       key={`${dialog.mode}:${template.id}`}
       template={template}
-      shortId={dialog.mode === 'edit' ? dialog.shortId : null}
+      shortId={dialog.mode === 'new' ? null : dialog.shortId}
+      frame={dialog.mode === 'frame'}
       onClose={close}
     />
   );
 }
 
-function FillDialog({ template, shortId, onClose }: { template: Template; shortId: string | null; onClose: () => void }) {
+function FillDialog({
+  template,
+  shortId,
+  frame,
+  onClose,
+}: {
+  template: Template;
+  shortId: string | null;
+  /** Put the template on the short instead of changing its slots: the clip that is there fills the main slot. */
+  frame: boolean;
+  onClose: () => void;
+}) {
   const short = useEditor((s) => (shortId ? s.doc?.project.shorts.find((x) => x.id === shortId) : undefined));
-  const [values, setValues] = useState<SlotValues>(() => (short ? shortValues(short, template) : startingValues(template)));
+  const [values, setValues] = useState<SlotValues>(() => (short && !frame ? shortValues(short, template) : startingValues(template)));
   const [working, setWorking] = useState(false);
-  const slots = useMemo(() => (short ? liveSlots(short, template) : template.slots), [short, template]);
+  const mainId = frame ? mainSlotOf(template)?.id : undefined;
+  const slots = useMemo(
+    () => (frame ? template.slots.filter((s) => s.id !== mainId) : short ? liveSlots(short, template) : template.slots),
+    [short, template, frame, mainId],
+  );
   const missing = missingMedia(template, values).filter((m) => slots.some((s) => s.id === m.id));
-  const editing = shortId !== null;
+  const editing = shortId !== null && !frame;
 
   const set = (id: string, value: SlotValue | undefined): void =>
     setValues((v) => {
@@ -54,7 +71,8 @@ function FillDialog({ template, shortId, onClose }: { template: Template; shortI
   const submit = async (): Promise<void> => {
     setWorking(true);
     try {
-      if (shortId) await editShortSlots(shortId, template, values);
+      if (frame) applyTemplateToShort(template, values);
+      else if (shortId) await editShortSlots(shortId, template, values);
       else await createShortFromTemplate(template, values);
       onClose();
     } catch (err) {
@@ -65,7 +83,7 @@ function FillDialog({ template, shortId, onClose }: { template: Template; shortI
 
   return (
     <Modal
-      title={editing ? `Change “${template.name}”` : template.name}
+      title={editing ? `Change “${template.name}”` : frame ? `Put “${template.name}” on the short` : template.name}
       size="xl"
       onClose={onClose}
       footer={
@@ -77,7 +95,7 @@ function FillDialog({ template, shortId, onClose }: { template: Template; shortI
             Cancel
           </Button>
           <Button variant="primary" disabled={working || missing.length > 0} onClick={() => void submit()}>
-            {editing ? 'Apply' : 'Create short'}
+            {editing || frame ? 'Apply' : 'Create short'}
           </Button>
         </>
       }

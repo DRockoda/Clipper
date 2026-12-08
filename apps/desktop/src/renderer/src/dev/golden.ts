@@ -132,6 +132,33 @@ export function goldenCases(): GoldenCase[] {
   cases.push(effectCase('fx-sharpen', 'sharpen', { amount: 1.6 }));
   cases.push(effectCase('fx-grain', 'grain', { amount: 0.7, size: 2 }));
   cases.push(effectCase('fx-glitch', 'glitch', { split: 24, blocks: 0.7, speed: 10 }));
+  // The extra effects, each with its default look (time 1.37 s so the moving ones are mid-motion).
+  for (const type of [
+    'zoom-blur',
+    'tilt-shift',
+    'invert',
+    'sepia',
+    'duotone',
+    'posterize',
+    'threshold',
+    'fade-colour',
+    'glow',
+    'chromatic-aberration',
+    'scanlines',
+    'vhs',
+    'halftone',
+    'edges',
+    'flicker',
+    'letterbox',
+    'wave-warp',
+    'swirl',
+    'bulge',
+    'mirror',
+    'kaleidoscope',
+    'colorize',
+    'emboss',
+  ])
+    cases.push(effectCase(`fx-${type}`, type, {}, 1.37 * S));
   // The colour bars picture has a pure green bar: keyed out, the canvas shows through.
   cases.push({
     name: 'fx-chroma-key',

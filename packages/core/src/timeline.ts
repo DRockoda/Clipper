@@ -560,3 +560,43 @@ export function itemsInBox(short: Short, from: Micros, to: Micros, trackIndexes:
     .filter((r) => trackIndexes.has(r.trackIndex) && r.item.start < to && itemEnd(r.item) > from)
     .map((r) => r.item.id);
 }
+
+/** Transitions whose two clips are both still on the track. */
+function keepTransitions(track: Track, items: Item[]): Track['transitions'] {
+  const ids = new Set(items.map((i) => i.id));
+  return track.transitions.filter((t) => ids.has(t.fromId) && ids.has(t.toId));
+}
+
+/**
+ * The short's end anchor: cuts the short off at `end`. Everything after it goes and clips that cross it are shortened.
+ * Applies to every track, locked or not, because the short has one length.
+ */
+export function trimShortEnd(short: Short, end: Micros): Short {
+  const cut = Math.max(1, Math.round(end));
+  if (shortDuration(short) <= cut) return short;
+  const tracks = short.tracks.map((track) => {
+    if (!track.items.some((i) => itemEnd(i) > cut)) return track;
+    const items = track.items.filter((i) => i.start < cut).map((i) => (itemEnd(i) > cut ? { ...i, duration: cut - i.start } : i));
+    return { ...track, items, transitions: keepTransitions(track, items) };
+  });
+  return { ...short, tracks, markers: short.markers.filter((m) => m.time <= cut) };
+}
+
+/**
+ * The short's start anchor: drops everything before `start` and moves what is left back to time 0. Clips that cross
+ * `start` lose their beginning (their source position moves on with it).
+ */
+export function trimShortStart(short: Short, start: Micros): Short {
+  const cut = Math.round(start);
+  if (cut <= 0 || cut >= shortDuration(short)) return short;
+  const tracks = short.tracks.map((track) => {
+    const items = track.items
+      .filter((i) => itemEnd(i) > cut)
+      .map((i) => {
+        const trimmed = i.start < cut ? trimStartTo(i, cut) : i;
+        return { ...trimmed, start: trimmed.start - cut };
+      });
+    return { ...track, items, transitions: keepTransitions(track, items) };
+  });
+  return { ...short, tracks, markers: short.markers.filter((m) => m.time >= cut).map((m) => ({ ...m, time: m.time - cut })) };
+}

@@ -1249,6 +1249,15 @@ const POST_PLAN = {
   'post-instagram': { fixed: 1296, perLine: 46, mediaTop: 120, mediaPerLine: 0, x: 0, width: 940, height: 940, radius: 0 },
   'post-threads': { fixed: 865, perLine: 50, mediaTop: 108, mediaPerLine: 50, x: 136, width: 764, height: 573, radius: 28 },
   'post-linkedin': { fixed: 873, perLine: 52, mediaTop: 182, mediaPerLine: 52, x: 0, width: 940, height: 529, radius: 0 },
+  'post-hook': { fixed: 709, perLine: 76, mediaTop: 160, mediaPerLine: 76, x: 0, width: 940, height: 529, radius: 24 },
+  'post-podcast': { fixed: 703, perLine: 70, mediaTop: 150, mediaPerLine: 70, x: 0, width: 940, height: 529, radius: 22 },
+  'post-news': { fixed: 713, perLine: 68, mediaTop: 100, mediaPerLine: 68, x: 0, width: 940, height: 529, radius: 0 },
+  'post-quote': { fixed: 769, perLine: 72, mediaTop: 220, mediaPerLine: 72, x: 0, width: 940, height: 529, radius: 6 },
+  'post-phone': { fixed: 744, perLine: 60, mediaTop: 150, mediaPerLine: 60, x: 40, width: 860, height: 484, radius: 36 },
+  'post-glow': { fixed: 664, perLine: 64, mediaTop: 140, mediaPerLine: 64, x: 40, width: 860, height: 484, radius: 28 },
+  'post-terminal': { fixed: 684, perLine: 54, mediaTop: 160, mediaPerLine: 54, x: 40, width: 860, height: 484, radius: 10 },
+  'post-youtube': { fixed: 709, perLine: 62, mediaTop: 150, mediaPerLine: 62, x: 0, width: 940, height: 529, radius: 22 },
+  'post-comment': { fixed: 733, perLine: 44, mediaTop: 184, mediaPerLine: 44, x: 0, width: 940, height: 529, radius: 24 },
 };
 
 const POST_APPS = {
@@ -1362,38 +1371,335 @@ const POST_APPS = {
   },
 };
 
-function postTemplate(kind, theme) {
-  const app = POST_APPS[kind];
-  const plan = POST_PLAN[kind];
-  const lines = app.lines;
-  const light = theme === 'light';
-  const bg = light ? '#2b3a67' : '#e6eaf2';
-  const yMul = (plan.mediaPerLine - plan.perLine / 2) / 1920;
-  const yAdd = (960 - plan.fixed / 2 + plan.mediaTop) / 1920;
-  const main = clip('main', {
-    layout: win(
-      { x: (70 + plan.x) / 1080, y: yAdd + yMul * lines, width: plan.width / 1080, height: plan.height / 1920 },
-      { radius: plan.radius },
-    ),
-  });
-  const data = { ...app.data, textLines: lines, theme };
-  add({
-    id: kind + '-' + theme,
-    name: app.label + ' post (' + theme + ')',
+/** One-off looks (no light and dark): a template each, in the style of the popular hook, podcast, news, quote and device layouts. */
+const tx = (h, key, label, def, max, o = {}) => textSlot(key, label, def, field(h, key), { group: 'Text', maxLength: max, ...o });
+const FRAME_APPS = {
+  'post-hook': {
+    id: 'hook-viral',
+    name: 'Viral hook',
     category: 'social',
     description:
-      'Your video plays inside an ' +
-      app.label +
-      ' post card, like an embedded post. ' +
-      (light ? 'Light' : 'Dark') +
-      ' mode; switch the theme in the fields.',
-    tags: [...app.tags, theme + ' mode'],
-    timing: mediaTiming('main', { stretch: ['main', 'post', 'bg', 'music'] }),
+      'A bold badge, your handle and a punchy question above your video, on a dark screen. Add yellow captions for the full look.',
+    tags: ['hook', 'viral', 'tiktok', 'reels', 'question', 'badge', 'dark'],
+    bg: '#0b0b10',
+    lines: 2,
+    accentLabel: 'Badge colour',
+    data: {
+      badge: 'WAIT FOR IT',
+      handle: '@alexrivers',
+      text: 'Would you still start a business if you knew this?',
+      accent: '#ff2d2d',
+    },
+    slots: (h) => [
+      tx(h, 'badge', 'Badge', 'WAIT FOR IT', 24),
+      tx(h, 'handle', 'Handle', '@alexrivers', 30),
+      tx(h, 'text', 'Hook', 'Would you still start a business if you knew these 3 things?', 140, { multiline: true }),
+    ],
+  },
+  'post-podcast': {
+    id: 'podcast-studio',
+    name: 'Podcast studio show',
+    category: 'talking',
+    description: 'A show pill, an episode number, the hosts and the episode title above your video.',
+    tags: ['podcast', 'episode', 'show', 'studio', 'title'],
+    bg: '#232536',
+    lines: 3,
+    accentLabel: 'Episode colour',
+    data: {
+      show: 'THE FOUNDER SHOW',
+      episode: 'EPISODE #42',
+      hosts: 'Hosted by Alex Rivera & Jordan Lee',
+      text: 'How we bootstrapped to $10M ARR without taking any venture capital:',
+      accent: '#38bdf8',
+    },
+    slots: (h) => [
+      tx(h, 'show', 'Show', 'THE FOUNDER SHOW', 30),
+      tx(h, 'episode', 'Episode', 'EPISODE #42', 20),
+      tx(h, 'hosts', 'Hosts', 'Hosted by Alex Rivera & Jordan Lee', 60),
+      tx(h, 'text', 'Title', 'How we bootstrapped to $10M ARR without taking any venture capital:', 160, { multiline: true }),
+    ],
+  },
+  'post-news': {
+    id: 'news-breaking',
+    name: 'Breaking news',
+    category: 'broadcast',
+    description: 'A red breaking-news badge, the headline and a news ticker bar around your video.',
+    tags: ['news', 'breaking', 'broadcast', 'ticker', 'headline', 'tv'],
+    bg: '#0e1626',
+    lines: 2,
+    accentLabel: 'Badge colour',
+    data: {
+      badge: 'BREAKING NEWS',
+      kicker: 'LIVE',
+      text: 'New AI tools reach a million editors in a single week',
+      ticker: 'MARKETS REACT AS NEW TOOLS REACH MILLIONS · MORE AT 9',
+      accent: '#e11d2e',
+    },
+    slots: (h) => [
+      tx(h, 'badge', 'Badge', 'BREAKING NEWS', 20),
+      tx(h, 'kicker', 'Small label', 'LIVE', 12, { optional: true }),
+      tx(h, 'text', 'Headline', 'New AI tools reach a million editors in a single week', 120, { multiline: true }),
+      tx(h, 'ticker', 'Ticker', 'MARKETS REACT AS NEW TOOLS REACH MILLIONS · MORE AT 9', 90),
+    ],
+  },
+  'post-quote': {
+    id: 'quote-cinema',
+    name: 'Cinema quote',
+    category: 'aesthetic',
+    description: 'An editorial serif quote with big quote marks, the author and your video, on a near-black screen.',
+    tags: ['quote', 'cinema', 'serif', 'editorial', 'author', 'minimal'],
+    bg: '#0c0c0e',
+    lines: 3,
+    accentLabel: 'Accent colour',
+    data: { text: 'The best way to predict the future is to build it.', author: 'Alan Kay', role: 'Computer scientist', accent: '#f5c542' },
+    slots: (h) => [
+      tx(h, 'text', 'Quote', 'The best way to predict the future is to build it.', 160, { multiline: true }),
+      tx(h, 'author', 'Author', 'Alan Kay', 40),
+      tx(h, 'role', 'Role', 'Computer scientist', 40, { optional: true }),
+    ],
+  },
+  'post-phone': {
+    id: 'phone-mockup',
+    name: 'Smartphone mockup',
+    category: 'aesthetic',
+    description: 'Your video on a phone screen with a notch, status bar, a caption and the home bar.',
+    tags: ['phone', 'mockup', 'device', 'iphone', 'screen', 'frame'],
+    bg: '#1b1530',
+    lines: 2,
+    accentLabel: 'Screen colour',
+    data: { time: '9:41', text: 'Watch what happens next…', accent: '#6d5bd0' },
+    slots: (h) => [tx(h, 'time', 'Clock', '9:41', 8), tx(h, 'text', 'Caption', 'Watch what happens next…', 100, { multiline: true })],
+  },
+  'post-glow': {
+    id: 'creator-glow',
+    name: 'Creator studio glow',
+    category: 'aesthetic',
+    description: 'A glowing glass card on a purple backdrop with a tag and bold text around your video.',
+    tags: ['glow', 'creator', 'glass', 'neon', 'purple', 'gradient'],
+    bg: '#140d2b',
+    lines: 2,
+    accentLabel: 'Glow colour',
+    data: { tag: 'creator studio', text: 'Three edits that doubled our watch time', accent: '#a855f7', accent2: '#ec4899' },
+    slots: (h) => [
+      tx(h, 'tag', 'Tag', 'creator studio', 24),
+      tx(h, 'text', 'Text', 'Three edits that doubled our watch time', 120, { multiline: true }),
+    ],
+    extra: (h) => [colorSlot('accent2', 'Second glow colour', '#ec4899', field(h, 'accent2'), { group: 'Text' })],
+  },
+  'post-terminal': {
+    id: 'dev-terminal',
+    name: 'Dev terminal',
+    category: 'aesthetic',
+    description: 'A developer terminal window with a command and monospace text around your video.',
+    tags: ['terminal', 'dev', 'hacker', 'code', 'tech', 'programming', 'monospace'],
+    bg: '#0a0f14',
+    lines: 2,
+    accentLabel: 'Text colour',
+    data: {
+      title: 'creator@studio: ~/shorts',
+      command: 'run viral.sh --boost',
+      text: 'Three edits that doubled our watch time',
+      accent: '#22d3ee',
+    },
+    slots: (h) => [
+      tx(h, 'title', 'Window title', 'creator@studio: ~/shorts', 40),
+      tx(h, 'command', 'Command', 'run viral.sh --boost', 40),
+      tx(h, 'text', 'Text', 'Three edits that doubled our watch time', 120, { multiline: true }),
+    ],
+  },
+  'post-youtube': {
+    id: 'youtube-shorts-banner',
+    name: 'YouTube Shorts banner',
+    category: 'social',
+    description: 'A channel header with a red Shorts tag and a bold hook above your video.',
+    tags: ['youtube', 'shorts', 'channel', 'banner', 'hook', 'red'],
+    bg: '#181818',
+    lines: 2,
+    accentLabel: 'Channel colour',
+    data: {
+      channel: 'Rivers Studio',
+      handle: '@riversstudio',
+      badge: 'SHORTS',
+      text: 'This one trick makes every video feel twice as fast',
+      accent: '#ff0000',
+    },
+    slots: (h) => [
+      tx(h, 'channel', 'Channel', 'Rivers Studio', 30),
+      tx(h, 'handle', 'Handle', '@riversstudio', 30),
+      tx(h, 'badge', 'Tag', 'SHORTS', 12, { optional: true }),
+      tx(h, 'text', 'Hook', 'This one trick makes every video feel twice as fast', 120, { multiline: true }),
+    ],
+  },
+  'post-comment': {
+    id: 'comment-spotlight',
+    name: 'Viral comment spotlight',
+    category: 'social',
+    description: 'A comment sticker with the commenter, likes and a verified check above your video: answer a comment on video.',
+    tags: ['comment', 'reply', 'sticker', 'youtube', 'tiktok', 'spotlight'],
+    bg: '#0f172a',
+    lines: 2,
+    accentLabel: 'Avatar colour',
+    data: {
+      label: 'REPLYING TO COMMENT',
+      name: 'Marcus Vance',
+      verified: true,
+      likes: '2.4K',
+      text: 'Can you break down how this strategy actually works in practice?',
+      accent: '#3b82f6',
+    },
+    slots: (h) => [
+      tx(h, 'label', 'Label', 'REPLYING TO COMMENT', 30),
+      tx(h, 'name', 'Name', 'Marcus Vance', 30),
+      toggleSlot('verified', 'Verified badge', true, field(h, 'verified'), { group: 'Text' }),
+      tx(h, 'likes', 'Likes', '2.4K', 10),
+      tx(h, 'text', 'Comment', 'Can you break down how this strategy actually works in practice?', 160, { multiline: true }),
+    ],
+  },
+};
+Object.assign(POST_APPS, FRAME_APPS);
+
+/** The looks that sit flat on the background (no box), like the thirteen of the gallery: kind-theme → background. */
+const FLAT_BG = { 'post-x-light': '#ffffff', 'post-x-dark': '#000000', 'post-linkedin-light': '#ffffff', 'post-threads-dark': '#101010' };
+/** The flat versions of three cards have their own sizes (they match core/post-cards.ts, a test checks it). */
+POST_PLAN['post-x-flat'] = { fixed: 659, perLine: 60, mediaTop: 130, mediaPerLine: 60, x: 0, width: 940, height: 529, radius: 20 };
+POST_PLAN['post-threads-flat'] = { fixed: 659, perLine: 50, mediaTop: 130, mediaPerLine: 50, x: 0, width: 940, height: 529, radius: 20 };
+POST_PLAN['post-linkedin-flat'] = { fixed: 711, perLine: 52, mediaTop: 182, mediaPerLine: 52, x: 0, width: 940, height: 529, radius: 20 };
+
+/** The gallery's looks: drawn 1000 px wide on the 1080 frame (40 px beside the video) instead of their natural 940. */
+const LOOK_IDS = new Set([
+  'post-x-light',
+  'post-x-dark',
+  'post-linkedin-light',
+  'post-threads-dark',
+  'hook-viral',
+  'podcast-studio',
+  'news-breaking',
+  'quote-cinema',
+  'phone-mockup',
+  'creator-glow',
+  'dev-terminal',
+  'youtube-shorts-banner',
+  'comment-spotlight',
+]);
+const LOOK_SCALE = 1000 / 940;
+/** The fonts a look can be set in (the list in core/cards.ts) and the one each look starts with. */
+const LOOK_FONTS = [
+  'Inter',
+  'Montserrat',
+  'Poppins',
+  'Bebas Neue',
+  'Oswald',
+  'Roboto',
+  'Open Sans',
+  'Raleway',
+  'Rubik',
+  'Nunito',
+  'Anton',
+  'Archivo Black',
+  'Playfair Display',
+  'Russo One',
+  'Caveat',
+  'Georgia',
+  'Segoe UI',
+  'Consolas',
+];
+const LOOK_FONT = {
+  'post-x': 'Inter',
+  'post-linkedin': 'Inter',
+  'post-threads': 'Inter',
+  'post-hook': 'Poppins',
+  'post-podcast': 'Montserrat',
+  'post-news': 'Bebas Neue',
+  'post-quote': 'Playfair Display',
+  'post-phone': 'Inter',
+  'post-glow': 'Inter',
+  'post-terminal': 'Consolas',
+  'post-youtube': 'Inter',
+  'post-comment': 'Inter',
+};
+/** Where the avatar of a look is on its card (left, top, size in card pixels): a picture can be laid over it. */
+const AVATAR_AT = {
+  'post-x-flat': [20, 20, 72],
+  'post-threads-flat': [20, 20, 72],
+  'post-linkedin-flat': [16, 28, 88],
+  'post-youtube': [0, 0, 92],
+  'post-comment': [38, 60, 64],
+};
+
+function postTemplate(kind, theme) {
+  const app = POST_APPS[kind];
+  const single = !theme;
+  const id = single ? app.id : kind + '-' + theme;
+  const look = LOOK_IDS.has(id);
+  const s = look ? LOOK_SCALE : 1;
+  const light = theme === 'light';
+  const flat = !single && id in FLAT_BG;
+  const plan = POST_PLAN[flat ? kind + '-flat' : kind];
+  const lines = app.lines;
+  const bg = single ? app.bg : flat ? FLAT_BG[id] : light ? '#2b3a67' : '#e6eaf2';
+  const yMul = (s * (plan.mediaPerLine - plan.perLine / 2)) / 1920;
+  const yAdd = (960 + s * (plan.mediaTop - plan.fixed / 2)) / 1920;
+  const main = clip('main', {
+    layout: win(
+      { x: (540 + s * (plan.x - 470)) / 1080, y: yAdd + yMul * lines, width: (s * plan.width) / 1080, height: (s * plan.height) / 1920 },
+      { radius: plan.radius * s },
+    ),
+  });
+  const avatarAt = look ? AVATAR_AT[flat ? kind + '-flat' : kind] : undefined;
+  const avatarPlace = (extra = {}) => {
+    const [x0, y0, size] = avatarAt;
+    return {
+      mul: (-s * plan.perLine) / 2 / 1920,
+      add: (960 + s * (y0 - plan.fixed / 2)) / 1920,
+      ...extra,
+      size,
+      x: (540 + s * (x0 - 470)) / 1080,
+    };
+  };
+  const avatar = avatarAt
+    ? (() => {
+        const p = avatarPlace();
+        const size = avatarAt[2];
+        return vid('avatar', {
+          layout: win(
+            { x: p.x, y: p.add + p.mul * lines, width: (s * size) / 1080, height: (s * size) / 1920 },
+            { radius: (s * size) / 2 },
+          ),
+        });
+      })()
+    : null;
+  const data = {
+    ...app.data,
+    textLines: lines,
+    ...(single ? {} : { theme }),
+    ...(flat ? { flat: true } : {}),
+    ...(look ? { font: LOOK_FONT[kind], textSize: 100 } : {}),
+  };
+  add({
+    id,
+    name: single ? app.name : app.label + ' post (' + theme + ')',
+    category: single ? app.category : 'social',
+    description: single
+      ? app.description
+      : 'Your video plays inside an ' +
+        app.label +
+        ' post card, like an embedded post. ' +
+        (light ? 'Light' : 'Dark') +
+        ' mode; switch the theme in the fields.',
+    tags: single ? app.tags : [...app.tags, theme + ' mode'],
+    timing: mediaTiming('main', { stretch: ['main', 'post', 'bg', 'music', ...(avatar ? ['avatar'] : [])] }),
     short: shortOf(
       [
         track('video', 'V1', [vid('bg')]),
-        track('video', 'V2', [cardItem('post', kind, data, data.name, { y: 0.5, anim: { in: { type: 'fade', duration: 350_000 } } })]),
+        track('video', 'V2', [
+          cardItem('post', kind, data, data.name ?? data.text ?? app.name, {
+            y: 0.5,
+            scale: s,
+            anim: { in: { type: 'fade', duration: 350_000 } },
+          }),
+        ]),
         track('video', 'V3', [main[0]]),
+        ...(avatar ? [track('video', 'V4', [avatar])] : []),
         track('audio', 'A1', [main[1]]),
         track('audio', 'A2', [musicItem()]),
       ],
@@ -1402,6 +1708,16 @@ function postTemplate(kind, theme) {
     slots: [
       mediaSlot('main', 'Your video', { hint: 'Plays inside the post. Sets the length and the sound.' }),
       ...app.slots('post'),
+      ...(avatar
+        ? [
+            mediaSlot('avatar', 'Profile picture', {
+              accept: 'image',
+              optional: true,
+              group: 'Post',
+              hint: 'A square picture works best. Without one, the initial on a colour is used.',
+            }),
+          ]
+        : []),
       numSlot(
         'lines',
         'Room for the text (lines)',
@@ -1409,25 +1725,82 @@ function postTemplate(kind, theme) {
         1,
         8,
         1,
-        [at('post', 'card.data.textLines'), at('main', 'layout.regions.0.dst.y', { mul: yMul, add: yAdd })],
+        [
+          at('post', 'card.data.textLines'),
+          at('main', 'layout.regions.0.dst.y', { mul: yMul, add: yAdd }),
+          ...(avatar ? [at('avatar', 'layout.regions.0.dst.y', { mul: avatarPlace().mul, add: avatarPlace().add })] : []),
+        ],
         { group: 'Post', hint: 'More lines for a longer text. The video moves down with it.' },
       ),
-      selSlot('theme', 'Theme', theme, app.themes, field('post', 'theme')),
-      colorSlot('accent', 'Avatar colour', app.data.accent, field('post', 'accent'), { brand: 0 }),
+      ...(single ? [] : [selSlot('theme', 'Theme', theme, app.themes, field('post', 'theme'))]),
+      colorSlot('accent', app.accentLabel ?? 'Avatar colour', app.data.accent, field('post', 'accent'), { brand: 0 }),
+      ...(app.extra ? app.extra('post') : []),
+      ...(look
+        ? [
+            selSlot(
+              'font',
+              'Font',
+              LOOK_FONT[kind],
+              LOOK_FONTS.map((n) => ({ value: n, label: n })),
+              field('post', 'font'),
+              { group: 'Look' },
+            ),
+            numSlot('text-size', 'Text size', 100, 70, 130, 5, field('post', 'textSize'), { unit: '%', group: 'Look' }),
+            numSlot('video-radius', 'Video corner radius', plan.radius, 0, 60, 1, [at('main', 'layout.regions.0.radius', { mul: s })], {
+              unit: 'px',
+              group: 'Look',
+            }),
+          ]
+        : []),
       ...bgSlots(bg),
       music(),
     ],
   });
 }
-for (const kind of Object.keys(POST_APPS)) for (const theme of ['light', 'dark']) postTemplate(kind, theme);
+for (const kind of Object.keys(POST_APPS)) {
+  if (POST_APPS[kind].bg) postTemplate(kind, null);
+  else for (const theme of ['light', 'dark']) postTemplate(kind, theme);
+}
+
+/**
+ * The gallery is one fixed set of whole-video looks (the same thirteen, in this order). Every other template is kept in
+ * the pack but filed under "text", so it shows in the Text tab as a card or story instead of in the gallery.
+ */
+const GALLERY = [
+  ['post-x-light', 'Twitter / X (Light)', 'social'],
+  ['post-x-dark', 'Twitter / X (Dark)', 'social'],
+  ['post-linkedin-light', 'LinkedIn Post (Pro)', 'social'],
+  ['post-threads-dark', 'Threads Minimalist', 'social'],
+  ['hook-viral', 'Viral TikTok / Reel Hook', 'hooks'],
+  ['podcast-studio', 'Podcast / Studio Show', 'talking'],
+  ['news-breaking', 'Breaking News Broadcast', 'broadcast'],
+  ['quote-cinema', 'Minimalist Cinema Quote', 'aesthetic'],
+  ['phone-mockup', 'Smartphone Mockup Frame', 'aesthetic'],
+  ['creator-glow', 'Creator Studio Glow', 'aesthetic'],
+  ['dev-terminal', 'Dev / Hacker Terminal', 'aesthetic'],
+  ['youtube-shorts-banner', 'YouTube Shorts Banner', 'social'],
+  ['comment-spotlight', 'Viral Comment Spotlight', 'hooks'],
+];
+for (const t of pack) {
+  const g = GALLERY.find(([id]) => id === t.id);
+  if (g) {
+    t.name = g[1];
+    t.category = g[2];
+  } else t.category = 'text';
+}
+pack.sort((a, b) => {
+  const ia = GALLERY.findIndex(([id]) => id === a.id);
+  const ib = GALLERY.findIndex(([id]) => id === b.id);
+  return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+});
 
 export default {
   format: 1,
   id: 'templates',
   name: 'Templates',
-  version: 2,
-  minAppVersion: '0.6.0',
+  version: 4,
+  minAppVersion: '0.7.0',
   description:
-    'Social post cards (also X, Instagram, Threads and LinkedIn posts with your video inside, light and dark), gameplay and streamer layouts, podcast and talking-head formats, and text-driven shorts.',
+    'Social post cards and posts with your video inside (X, Instagram, Threads, LinkedIn), viral hook, podcast, breaking news, cinema quote, phone, glow, terminal, Shorts and comment looks, gameplay and talking layouts, and text-driven shorts.',
   templates: pack,
 };

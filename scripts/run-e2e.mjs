@@ -450,6 +450,10 @@ function checkFrames() {
     k?.textAdded === 1 && k.dialog === false && k.kind === 'versus',
     'frames: clicking the picture of a text template adds it straight to the timeline too',
   );
+  check(
+    (m.cardTiles ?? []).length >= 14 && m.galleryHasText === false,
+    `frames: the cards and stories are tiles in the Text tab (${(m.cardTiles ?? []).length}) and no longer in the template gallery`,
+  );
   const t = m.tweet;
   check(
     t?.clicked === true && t.kind === 'tweet' && t.dialog === false && t.textAdded === 1 && t.videosAdded === 0,
@@ -520,11 +524,71 @@ function checkUi() {
       (pb.timelineTop == null || pb.barTop < pb.timelineTop),
     `ui: play and pause sit under the preview, centred on it (${JSON.stringify(pb)})`,
   );
+  const fr = u.frame;
+  check(
+    !!fr &&
+      fr.before.framed === false &&
+      fr.framed.framed === true &&
+      fr.framed.id === 'post-x-light' &&
+      fr.framed.hasWindow === true &&
+      fr.framed.card === 'post-x' &&
+      fr.framed.bg === '#ffffff' &&
+      fr.framed.shorts === fr.before.shorts &&
+      fr.framed.cardLength === fr.framed.clipLength,
+    `ui: a template clicked in the gallery frames the short being edited, no new short (${JSON.stringify(fr?.framed)})`,
+  );
+  check(fr?.edited.name === 'Sam Doe', `ui: the template's fields change the card on the short (${fr?.edited.name})`);
+  check(
+    fr?.changed.id === 'post-threads-dark' && fr.changed.card === 'post-threads' && fr.changed.tracks === fr.framed.tracks,
+    `ui: choosing another template replaces the first (${JSON.stringify(fr?.changed)})`,
+  );
+  check(
+    fr?.off.framed === false && fr.off.card === null && fr.off.tracks === fr.before.tracks && fr.off.hasWindow === false,
+    `ui: the switch takes the template off and puts the short back (${JSON.stringify(fr?.off)})`,
+  );
+  const se = u.search?.Effects;
+  const st = u.search?.Transitions;
+  check(
+    !!se && se.all >= 35 && se.found.length >= 2 && se.found.length < se.all && se.none === 0 && se.back === se.all,
+    `ui: the Effects tab has a search box (${se?.all} effects and presets; "blur" finds ${se?.found.length}; nonsense finds ${se?.none})`,
+  );
+  check(
+    !!st && st.all >= 20 && st.found.length >= 3 && st.found.every((n) => /wipe/i.test(n)) && st.none === 0 && st.back === st.all,
+    `ui: the Transitions tab has a search box (${st?.all} transitions; "wipe" finds ${st?.found.join(', ')})`,
+  );
+  const an = u.anchors;
+  check(
+    !!an && an.flag.w >= 24 && an.flag.h >= 20 && an.p1 > an.p0 + 400_000,
+    `ui: the playhead flag is a big grab area and dragging it moves the playhead (${an?.flag.w}x${an?.flag.h}px, ${an?.p0} to ${an?.p1})`,
+  );
+  check(
+    !!an &&
+      /[0-9]/.test(an.label.start) &&
+      /[0-9]/.test(an.label.end) &&
+      an.length1 < an.length0 &&
+      an.length2 < an.length1 &&
+      an.first === 0 &&
+      an.length3 === an.length1,
+    `ui: the start and end anchors show their time and drag to cut the short, undoable (${JSON.stringify(an && { label: an.label, length: [an.length0, an.length1, an.length2, an.length3], first: an.first })})`,
+  );
+  check(
+    u.cardThumbs >= 10 && u.cardsAfterStyles === true,
+    `ui: the Text tab shows its styles first and the cards and stories under them (${u.cardThumbs} cards, ${u.cardButtons} buttons)`,
+  );
+  const lo = u.lookOptions;
+  check(
+    lo?.font === 'Oswald' && lo.size === 120 && Math.abs(lo.radius - 40 * lo.scale) < 0.01,
+    `ui: a look takes its font, text size and the corner radius of the video (${JSON.stringify(lo)})`,
+  );
   const posts = Object.entries(u.posts ?? {});
   check(
-    posts.length === 8 &&
-      posts.every(([id, p]) => p.kind === id.replace(/-(light|dark)$/, '') && p.theme === id.split('-').pop() && p.hasWindow),
-    `ui: the post templates (X, Instagram, Threads, LinkedIn; light and dark) put your video in a window on the card (${posts.length} made)`,
+    posts.length === 17 &&
+      posts.every(([id, p]) =>
+        id.startsWith('post-')
+          ? p.kind === id.replace(/-(light|dark)$/, '') && p.theme === id.split('-').pop() && p.hasWindow
+          : String(p.kind).startsWith('post-') && p.hasWindow,
+      ),
+    `ui: the post templates (X, Instagram, Threads, LinkedIn in light and dark, plus the nine frame looks) put your video in a window on the card (${posts.length} made)`,
   );
 }
 
@@ -682,11 +746,14 @@ function checkTemplates() {
   if (!t) return check(false, 'templates: not run');
   const gallery = t.gallery;
   check(
-    gallery?.cards >= 20 && gallery.blank.length === 0,
+    gallery?.cards === 13 && gallery.blank.length === 0,
     `templates: ${gallery?.cards} templates in the gallery, every thumbnail drawn${gallery?.blank?.length ? `; blank: ${gallery.blank.join(', ')}` : ''}`,
   );
-  check(t.searchTier >= 1 && t.searchTier < gallery?.cards, `templates: search "tier" shows ${t.searchTier} of ${gallery?.cards}`);
-  check(t.favourites?.includes('tier-list'), `templates: a starred template is remembered (${t.favourites?.join(', ')})`);
+  check(
+    t.searchGameplay >= 1 && t.searchGameplay < gallery?.cards,
+    `templates: search "terminal" shows ${t.searchGameplay} of ${gallery?.cards}`,
+  );
+  check(t.favourites?.includes('dev-terminal'), `templates: a starred template is remembered (${t.favourites?.join(', ')})`);
   check(t.fillTitleDefault === 'Made with The Clipper', `profile: the fill form starts with the profile's text ("${t.fillTitleDefault}")`);
   const shorts = t.shorts ?? [];
   check(

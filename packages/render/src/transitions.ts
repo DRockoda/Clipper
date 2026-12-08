@@ -31,7 +31,7 @@ export function gpuTransition(type: string): GpuTransition | undefined {
   return gpuTransitions.get(type);
 }
 
-const T_HEADER = `${HEADER}
+export const T_HEADER = `${HEADER}
 uniform sampler2D u_tex1;
 uniform float u_p;
 vec4 over(vec4 top, vec4 under) { return top + under * (1.0 - top.a); }
@@ -177,7 +177,7 @@ const hexToRgb = (hex: string): [number, number, number] => {
 };
 
 /** Direction the incoming picture travels, in uv units (render targets are bottom-up, so "up" is +y). */
-function direction(v: Record<string, ParamValue>): [number, number] {
+export function direction(v: Record<string, ParamValue>): [number, number] {
   switch (str(v, 'direction')) {
     case 'right':
       return [1, 0];
@@ -190,7 +190,7 @@ function direction(v: Record<string, ParamValue>): [number, number] {
   }
 }
 
-function simple(
+export function simple(
   key: string,
   frag: string,
   setup?: (

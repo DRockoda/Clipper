@@ -641,10 +641,10 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
 
     // 1. Gallery: every template has a picture that isn't blank.
     await tab('Templates');
-    await waitFor('template cards', `document.querySelectorAll('[aria-label^="Use template"]').length >= 20`, 15_000);
+    await waitFor('template cards', `document.querySelectorAll('[aria-label^="Use template"]').length >= 13`, 15_000);
     await waitFor(
       'template thumbnails',
-      `(() => { const cards = document.querySelectorAll('[aria-label^="Use template"]'); const imgs = [...document.querySelectorAll('[aria-label^="Use template"] img')]; return imgs.length >= 20 && imgs.length === cards.length && imgs.every((i) => i.complete && i.naturalWidth > 0); })()`,
+      `(() => { const cards = document.querySelectorAll('[aria-label^="Use template"]'); const imgs = [...document.querySelectorAll('[aria-label^="Use template"] img')]; return imgs.length >= 13 && imgs.length === cards.length && imgs.every((i) => i.complete && i.naturalWidth > 0); })()`,
       120_000,
     );
     await sleep(500);
@@ -681,11 +681,11 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     );
     // Search and favourites.
     await exec(
-      `(() => { const i = document.querySelector('input[aria-label="Search templates"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'tier'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+      `(() => { const i = document.querySelector('input[aria-label="Search templates"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'terminal'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
     );
     await sleep(300);
-    out['searchTier'] = await exec<number>(`document.querySelectorAll('[aria-label^="Use template"]').length`);
-    await exec(`document.querySelector('button[aria-label^="Add Tier list to favourites"]')?.click()`);
+    out['searchGameplay'] = await exec<number>(`document.querySelectorAll('[aria-label^="Use template"]').length`);
+    await exec(`document.querySelector('button[aria-label^="Add Dev / Hacker Terminal to favourites"]')?.click()`);
     await sleep(500);
     out['favourites'] = await exec<string[]>(`window.clipper.settings.get().then((s) => s.favouriteTemplates)`);
     await exec(
@@ -981,6 +981,15 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       'post-threads-dark',
       'post-linkedin-light',
       'post-linkedin-dark',
+      'hook-viral',
+      'podcast-studio',
+      'news-breaking',
+      'quote-cinema',
+      'phone-mockup',
+      'creator-glow',
+      'dev-terminal',
+      'youtube-shorts-banner',
+      'comment-spotlight',
     ]) {
       await exec(
         `(async () => { const t = ${T}.templates.findTemplate(${JSON.stringify(id)}); const values = { ...${T}.templates.startingValues(t), main: { mediaId: ${JSON.stringify(videoId)}, sourceIn: 0 } }; await ${T}.templates.createShortFromTemplate(t, values); })()`,
@@ -996,6 +1005,125 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       await writeFile(join(request.dir, `23-${id}-frame.png`), Buffer.from(still, 'base64'));
     }
     out['posts'] = posts;
+
+    // The options of a look: a font, a text size and a corner radius for the video.
+    await exec(
+      `(async () => { const t = ${T}.templates.findTemplate('hook-viral'); const values = { ...${T}.templates.startingValues(t), main: { mediaId: ${JSON.stringify(videoId)}, sourceIn: 0 }, font: 'Oswald', 'text-size': 120, 'video-radius': 40 }; await ${T}.templates.createShortFromTemplate(t, values); })()`,
+    );
+    await sleep(1000);
+    out['lookOptions'] = await exec(
+      `(() => { const its = ${T}.editor.activeShort().tracks.flatMap((t) => t.items); const card = its.find((i) => i.card); const clip = its.find((i) => i.type === 'video' && i.layout); return { font: card?.card?.data?.font ?? null, size: card?.card?.data?.textSize ?? null, radius: clip?.layout?.regions?.[0]?.radius ?? null, scale: card?.transform?.scale ?? null }; })()`,
+    );
+    const options = await exec<string>(`${T}.stillPng(${T}.editor.activeShort().id, 2e6)`);
+    await writeFile(join(request.dir, '23z-hook-viral-options.png'), Buffer.from(options, 'base64'));
+
+    // The Text tab: the text styles first, the cards and stories under them on the same backdrop.
+    await tab('Text');
+    await sleep(1200);
+    await shot('24y-text-tab-styles-dark');
+    out['cardThumbs'] = await exec<number>(`document.querySelectorAll('[data-card-thumb]').length`);
+    out['cardButtons'] = await exec<number>(`document.querySelectorAll('button[aria-label^="Add card"]').length`);
+    out['cardsAfterStyles'] = await exec<boolean>(
+      `(() => { const t = document.querySelector('[data-text-preview]'); const c = document.querySelector('[data-card-thumb]'); return !!t && !!c && !!(t.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); })()`,
+    );
+    await exec(`document.querySelector('[data-card-thumb]')?.scrollIntoView({ block: 'start' })`);
+    await sleep(900);
+    await shot('24z-text-tab-cards-dark');
+
+    // 6. A template put on the short being edited: the clip is framed, a switch takes it off, the fields change the card.
+    await exec(`${T}.editor.createShortFromSource(${JSON.stringify(videoId)})`);
+    await sleep(1200);
+    await tab('Templates');
+    await waitFor('template cards', `document.querySelectorAll('[aria-label^="Use template"]').length >= 13`, 15_000);
+    const shortOf = (): string =>
+      `(() => { const s = ${T}.editor.activeShort(); const its = s.tracks.flatMap((t) => t.items); const clip = its.find((i) => i.type === 'video' && !i.slotId); const card = its.find((i) => i.card); return { shorts: ${T}.state().doc.project.shorts.length, tracks: s.tracks.length, bg: s.canvas.background, framed: !!s.templateRef?.applied, id: s.templateRef?.id ?? null, hasWindow: !!clip?.layout, card: card?.card?.kind ?? null, name: card?.card?.data?.name ?? null, cardLength: card?.duration ?? 0, clipLength: clip?.duration ?? 0 }; })()`;
+    const before = await exec<Record<string, unknown>>(shortOf());
+    await exec(`document.querySelector('button[aria-label="Use template Twitter / X (Light)"]').click()`);
+    await sleep(900);
+    const framedState = await exec<Record<string, unknown>>(shortOf());
+    await shot('24a-template-on-short-dark');
+    await exec(
+      `(() => { const i = [...document.querySelectorAll('[data-whole-video-template] input')].find((x) => x.value === 'Alex Rivers'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'Sam Doe'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+    );
+    await sleep(1000);
+    const edited = await exec<Record<string, unknown>>(shortOf());
+    await exec(`document.querySelector('button[aria-label="Use template Threads Minimalist"]').click()`);
+    await sleep(900);
+    const changed = await exec<Record<string, unknown>>(shortOf());
+    await shot('24b-template-changed-dark');
+    await exec(`document.querySelector('[data-whole-video-template] button[role=switch]').click()`);
+    await sleep(700);
+    const off = await exec<Record<string, unknown>>(shortOf());
+    await shot('24c-template-off-dark');
+    out['frame'] = { before, framed: framedState, edited, changed, off };
+
+    // 7. Search in the Effects and Transitions tabs.
+    const typeIn = (label: string, text: string): Promise<unknown> =>
+      exec(
+        `(() => { const i = document.querySelector('input[aria-label=${JSON.stringify(label)}]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, ${JSON.stringify(text)}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+      );
+    const rows = (): Promise<string[]> =>
+      exec<string[]>(`[...document.querySelectorAll('[draggable=true]')].map((r) => r.textContent.trim())`);
+    const search: Record<string, unknown> = {};
+    for (const [tabName, label, word] of [
+      ['Effects', 'Search effects', 'blur'],
+      ['Transitions', 'Search transitions', 'wipe'],
+    ] as const) {
+      await tab(tabName);
+      await sleep(300);
+      const all = await rows();
+      await typeIn(label, word);
+      await sleep(250);
+      const found = await rows();
+      await typeIn(label, 'zzzzqq');
+      await sleep(250);
+      const none = await rows();
+      await typeIn(label, '');
+      await sleep(250);
+      const back = await rows();
+      search[tabName] = { all: all.length, found, none: none.length, back: back.length };
+    }
+    out['search'] = search;
+    await tab('Effects');
+    await sleep(300);
+    await shot('25a-effects-library-dark');
+    await tab('Transitions');
+    await sleep(300);
+    await shot('25b-transitions-library-dark');
+
+    // 8. The playhead flag and the start and end anchors on the timeline.
+    await exec(`${T}.editor.createShortFromSource(${JSON.stringify(videoId)})`);
+    await sleep(1200);
+    await exec(`${T}.playback.seek(1e6)`);
+    await sleep(400);
+    const shortId = JSON.stringify(await exec<string>(`${T}.editor.activeShort().id`));
+    const playAt = (): Promise<number> => exec<number>(`${T}.playback.shortTime(${shortId})`);
+    const lengthOf = (): Promise<number> => exec<number>(`${T}.core.shortDuration(${T}.editor.activeShort())`);
+    const flag = await exec<{ w: number; h: number }>(
+      `(() => { const r = document.querySelector('[data-playhead-handle]').getBoundingClientRect(); return { w: r.width, h: r.height }; })()`,
+    );
+    const p0 = await playAt();
+    await dragElement('[data-playhead-handle]', 90, 0);
+    const p1 = await playAt();
+    await shot('26a-playhead-dragged-dark');
+    const length0 = await lengthOf();
+    const label = await exec<{ start: string; end: string }>(
+      `({ start: document.querySelector('[data-anchor=start]').textContent, end: document.querySelector('[data-anchor=end]').textContent })`,
+    );
+    // Cut the end back by dragging its anchor left, then the start forward.
+    await dragElement('[data-anchor=end]', -120, 0);
+    const length1 = await lengthOf();
+    await shot('26b-end-anchor-dark');
+    await dragElement('[data-anchor=start]', 60, 0);
+    const length2 = await lengthOf();
+    const first = await exec<number>(
+      `${T}.editor.activeShort().tracks.flatMap((t) => t.items).reduce((m, i) => Math.min(m, i.start), Infinity)`,
+    );
+    await shot('26c-start-anchor-dark');
+    await exec(`${T}.editor.undo()`);
+    await sleep(300);
+    const length3 = await lengthOf();
+    out['anchors'] = { flag, p0, p1, length0, length1, length2, length3, first, label };
     return out;
   };
 
@@ -1269,15 +1397,19 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     // 8. A text template goes straight on the timeline: no dialog, no video asked for.
     const videosBefore = await items('video');
     const textBefore = await items('text');
+    await tab('Text');
+    await waitFor('card tiles', `document.querySelectorAll('button[aria-label^="Add card"]').length >= 14`, 15_000);
+    out['cardTiles'] = await exec<string[]>(
+      `[...document.querySelectorAll('button[aria-label^="Add card"]')].map((b) => b.getAttribute('aria-label'))`,
+    );
     await tab('Templates');
-    await exec(
-      `document.querySelector('[aria-label="Search templates"]') && (() => { const i = document.querySelector('[aria-label="Search templates"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'quote'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+    out['galleryHasText'] = await exec<boolean>(
+      `!!document.querySelector('button[aria-label="Use template Quote / fact card"], button[aria-label="Use template Would you rather"]')`,
     );
-    await sleep(400);
-    await shot('19f-templates-text-dark');
-    await exec(
-      `(() => { const card = document.querySelector('button[aria-label="Use template Quote / fact card"]')?.parentElement; [...card.querySelectorAll('button')].find((x) => x.textContent.includes('Add to timeline')).click(); })()`,
-    );
+    await tab('Text');
+    await sleep(600);
+    await shot('19f-text-tab-cards-dark');
+    await exec(`document.querySelector('button[aria-label="Add card Quote / fact card"]').click()`);
     await sleep(700);
     const quote = await exec<{ kind: string | null; slot: string | null; selected: number }>(
       `(() => { const s = ${T}.editor.activeShort(); const sel = ${T}.state().selection; const it = s.tracks.flatMap((t) => t.items).find((i) => sel.includes(i.id)); return { kind: it?.card?.kind ?? null, slot: it?.slotId ?? null, selected: sel.length }; })()`,
@@ -1288,14 +1420,11 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       textAdded: (await items('text')) - textBefore,
       videosAdded: (await items('video')) - videosBefore,
     };
-    // Clicking a text template's picture does the same.
-    await tab('Templates');
-    await exec(
-      `(() => { const i = document.querySelector('[aria-label="Search templates"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'would you'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
-    );
+    // Another card from the same tab.
+    await tab('Text');
     await sleep(400);
     const textClick = await items('text');
-    await exec(`document.querySelector('button[aria-label="Use template Would you rather"]').click()`);
+    await exec(`document.querySelector('button[aria-label="Add card Would you rather"]').click()`);
     await sleep(700);
     out['cardClick'] = {
       textAdded: (await items('text')) - textClick,
@@ -1304,15 +1433,12 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
         `(() => { const sel = ${T}.state().selection; return ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => sel.includes(i.id))?.card?.kind ?? null; })()`,
       ),
     };
-    // Another category: just its text, over the clip that is there.
-    await tab('Templates');
-    await exec(
-      `(() => { const i = document.querySelector('[aria-label="Search templates"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'tweet over'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
-    );
+    // A post card: just the card, over the clip that is there.
+    await tab('Text');
     await sleep(400);
     const textMid = await items('text');
     const tweetClicked = await exec<boolean>(
-      `(() => { const card = document.querySelector('button[aria-label="Use template Tweet over video"]')?.parentElement; const b = card && [...card.querySelectorAll('button')].find((x) => x.textContent.includes('Text only')); b?.click(); return !!b; })()`,
+      `(() => { const b = document.querySelector('button[aria-label="Add card Tweet / X post"]'); b?.click(); return !!b; })()`,
     );
     await sleep(700);
     out['tweet'] = {

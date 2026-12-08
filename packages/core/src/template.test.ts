@@ -209,10 +209,21 @@ describe('filling', () => {
   });
 
   it('lays the video window of a post template exactly over the media area of its card', () => {
-    const posts = pack.templates.filter((t) => t.id.startsWith('post-'));
-    expect(posts.map((t) => t.id).sort()).toEqual(
-      ['instagram', 'linkedin', 'threads', 'x'].flatMap((app) => ['dark', 'light'].map((theme) => `post-${app}-${theme}`)).sort(),
-    );
+    const postKindOf = (tpl: (typeof pack.templates)[number]) => {
+      const card = items(instantiateTemplate(tpl, { ...slotDefaults(tpl), ...mediaValues(tpl, ['main']) }, { media: lookup })).find(
+        (i) => i.slotId === 'post',
+      );
+      return card?.type === 'text' ? card.card?.kind : undefined;
+    };
+    const posts = pack.templates.filter((tpl) => {
+      const kind = postKindOf(tpl);
+      return kind !== undefined && isPostKind(kind);
+    });
+    const ids = posts.map((tpl) => tpl.id);
+    for (const app of ['instagram', 'linkedin', 'threads', 'x'])
+      for (const theme of ['dark', 'light']) expect(ids, 'post-' + app + '-' + theme).toContain('post-' + app + '-' + theme);
+    // The nine frame looks (hook, podcast, news, quote, phone, glow, terminal, YouTube, comment) are one template each.
+    expect(posts.length).toBe(17);
     for (const tpl of posts) {
       for (const lines of [1, 3, 8]) {
         const short = instantiateTemplate(tpl, { ...slotDefaults(tpl), ...mediaValues(tpl, ['main']), lines }, { media: lookup });
@@ -222,21 +233,72 @@ describe('filling', () => {
         expect(isPostKind(card.card.kind), card.card.kind).toBe(true);
         if (!isPostKind(card.card.kind)) continue;
         expect(card.card.data['textLines']).toBe(lines);
-        const geo = postGeometry(card.card.kind, lines);
+        const geo = postGeometry(card.card.kind, lines, card.card.data['flat'] === true);
         const { width: W, height: H } = short.canvas;
-        const left = card.transform.x * W - 470;
-        const top = card.transform.y * H - geo.height / 2;
+        const sc = card.transform.scale;
+        const left = card.transform.x * W - 470 * sc;
+        const top = card.transform.y * H - (geo.height * sc) / 2;
         const dst = video.layout.regions[0]!.dst;
         const label = `${tpl.id}, ${lines} lines`;
-        expect(dst.x * W, label).toBeCloseTo(left + geo.media.x, 3);
-        expect(dst.y * H, label).toBeCloseTo(top + geo.media.y, 3);
-        expect(dst.width * W, label).toBeCloseTo(geo.media.width, 3);
-        expect(dst.height * H, label).toBeCloseTo(geo.media.height, 3);
+        expect(dst.x * W, label).toBeCloseTo(left + geo.media.x * sc, 3);
+        expect(dst.y * H, label).toBeCloseTo(top + geo.media.y * sc, 3);
+        expect(dst.width * W, label).toBeCloseTo(geo.media.width * sc, 3);
+        expect(dst.height * H, label).toBeCloseTo(geo.media.height * sc, 3);
         // The whole card is on the frame.
         expect(top).toBeGreaterThanOrEqual(0);
-        expect(top + geo.height).toBeLessThanOrEqual(H);
+        expect(top + geo.height * sc).toBeLessThanOrEqual(H);
       }
     }
+  });
+
+  it('gives each look of the gallery a font, a text size, a video corner radius and, with an avatar, a profile picture', () => {
+    const looks = pack.templates.filter((tpl) => tpl.category !== 'text');
+    expect(looks.length).toBe(13);
+    const withAvatar = [
+      'post-x-light',
+      'post-x-dark',
+      'post-linkedin-light',
+      'post-threads-dark',
+      'youtube-shorts-banner',
+      'comment-spotlight',
+    ];
+    for (const tpl of looks) {
+      const ids = tpl.slots.map((sl) => sl.id);
+      expect(ids, tpl.id).toEqual(expect.arrayContaining(['font', 'text-size', 'video-radius']));
+      expect(ids.includes('avatar'), tpl.id).toBe(withAvatar.includes(tpl.id));
+      // The radius slot moves the clip's window; the font and size are fields of the card.
+      const base = { ...slotDefaults(tpl), ...mediaValues(tpl, ['main']) };
+      const short = instantiateTemplate(tpl, { ...base, 'video-radius': 40, font: 'Oswald', 'text-size': 120 }, { media: lookup });
+      const all = items(short);
+      const video = all.find((it) => it.slotId === 'main' && it.type === 'video');
+      const card = all.find((it) => it.slotId === 'post');
+      if (video?.type !== 'video' || !video.layout || card?.type !== 'text' || !card.card) throw new Error('parts of ' + tpl.id);
+      expect(video.layout.regions[0]!.radius, tpl.id).toBeCloseTo(40 * card.transform.scale, 3);
+      expect(card.card.data['font'], tpl.id).toBe('Oswald');
+      expect(card.card.data['textSize'], tpl.id).toBe(120);
+    }
+  });
+
+  it('lays a profile picture over the avatar of a card, in a circle, and moves it with the lines', () => {
+    const tpl = t('post-x-light');
+    const base = { ...slotDefaults(tpl), ...mediaValues(tpl, ['main']), avatar: { mediaId: 'm-img', sourceIn: 0 } };
+    const at = (lines: number) => {
+      const all = items(instantiateTemplate(tpl, { ...base, lines }, { media: lookup }));
+      const pic = all.find((it) => it.slotId === 'avatar');
+      const card = all.find((it) => it.slotId === 'post');
+      if (pic?.type !== 'video' || !pic.layout || card?.type !== 'text') throw new Error('avatar parts');
+      return { dst: pic.layout.regions[0]!.dst, radius: pic.layout.regions[0]!.radius, card };
+    };
+    const one = at(1);
+    const six = at(6);
+    // The same left edge and size; lower with more lines, because the card grows around the middle of the frame.
+    expect(six.dst.x).toBeCloseTo(one.dst.x, 6);
+    expect(six.dst.y).toBeLessThan(one.dst.y);
+    expect(one.radius).toBeCloseTo((one.dst.width * 1080) / 2, 3);
+    const geo = postGeometry('post-x', 3, true);
+    const mid = at(3);
+    const sc = mid.card.transform.scale;
+    expect(mid.dst.y * 1920).toBeCloseTo(960 - (geo.height * sc) / 2 + 20 * sc, 3);
   });
 
   it('edits slots again on a short that has been changed since', () => {

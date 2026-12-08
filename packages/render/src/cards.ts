@@ -1,4 +1,4 @@
-import { cardData, cardDef, parseChatLine, parseTierLine, postGeometry, type Card } from '@clipper/core';
+import { cardData, cardDef, isPostKind, parseChatLine, parseTierLine, postGeometry, type Card } from '@clipper/core';
 
 /**
  * Card drawing (SPEC §6.10): each card kind (core/cards.ts) is drawn with the 2D canvas into a
@@ -86,6 +86,11 @@ export function rasterizeCard(opts: CardRasterOptions): CardRaster {
   const t = opts.time;
   const dur = opts.duration;
   const g = new Pen(m, k, W);
+  if (isPostKind(card.kind)) {
+    const family = str(d, 'font');
+    if (family && family !== 'default') g.custom = `"${family}", ${SANS}`;
+    g.scale = Math.min(1.3, Math.max(0.7, (num(d, 'textSize') || 100) / 100));
+  }
   const layout = (DRAWERS[card.kind] ?? drawUnknown)(g, d, t, dur);
   const H = Math.max(2, Math.min(8192, Math.ceil(layout.height)));
   const canvas = new OffscreenCanvas(Math.min(8192, W + Math.ceil(layout.bleed * 2)), H + Math.ceil(layout.bleed * 2));
@@ -109,6 +114,9 @@ interface Layout {
 
 /** Measures with the scale applied: sizes are given in 1080-wide units. */
 class Pen {
+  /** A font family the user picked for the whole card (it replaces the look's own), and the size of its main text. */
+  custom = '';
+  scale = 1;
   constructor(
     readonly m: Ctx,
     readonly k: number,
@@ -118,7 +126,11 @@ class Pen {
     return n * this.k;
   }
   font(weight: number, size: number, family = SANS): string {
-    return `${weight} ${(size * this.k).toFixed(2)}px ${family}`;
+    return `${weight} ${(size * this.k).toFixed(2)}px ${this.custom || family}`;
+  }
+  /** The main text of a card: the same as `font`, in the size the user chose. */
+  body(weight: number, size: number, family = SANS): string {
+    return this.font(weight, size * this.scale, family);
   }
   /** Wraps text to `maxW` (units) at the given font; returns the lines. */
   wrap(text: string, font: string, maxW: number, maxLines = 99): string[] {
@@ -1050,26 +1062,31 @@ function postLines(g: Pen, d: Data, font: string, width: number): string[] {
   return g.wrap(str(d, 'text'), font, width, Math.max(1, Math.round(num(d, 'textLines'))));
 }
 
-function drawPostX(g: Pen, d: Data): Layout {
+/** X, and Threads when it is flat: an avatar with the name and a line under it, the text and the picture. */
+function drawXLike(g: Pen, d: Data, kind: 'post-x' | 'post-threads'): Layout {
   const k = g.k;
-  const pal = postPalette('post-x', str(d, 'theme'));
-  const geo = postGeometry('post-x', num(d, 'textLines'));
-  const pad = 40;
-  const body = postLines(g, d, g.font(400, 44), geo.bodyWidth);
+  const flat = kind === 'post-threads' || bool(d, 'flat');
+  const pal = postPalette(kind, str(d, 'theme'));
+  const geo = postGeometry(kind, num(d, 'textLines'), flat);
+  const pad = flat ? 20 : 40;
+  const bodyFont = g.body(400, 44);
+  const body = postLines(g, d, bodyFont, geo.bodyWidth);
+  const sub = kind === 'post-threads' ? 'threads.net' : str(d, 'handle');
   const H = geo.height;
   return {
     height: H * k,
     bleed: 44 * k,
     paint: (ctx) => {
-      shadowCard(ctx, 0, 0, 940 * k, H * k, 36 * k, pal.bg, k);
+      if (!flat) shadowCard(ctx, 0, 0, 940 * k, H * k, 36 * k, pal.bg, k);
       avatar(ctx, (pad + 36) * k, (pad + 36) * k, 36 * k, str(d, 'accent'), str(d, 'name'), k);
       const nameFont = g.font(700, 36);
       text(ctx, str(d, 'name'), (pad + 90) * k, (pad + 30) * k, nameFont, pal.fg);
       if (bool(d, 'verified')) badge(ctx, k, (pad + 90 + g.width(str(d, 'name'), nameFont) + 28) * k, (pad + 19) * k, 16 * k, '#1d9bf0');
-      text(ctx, str(d, 'handle'), (pad + 90) * k, (pad + 72) * k, g.font(400, 31), pal.sub);
-      text(ctx, 'X', (940 - pad) * k, (pad + 40) * k, g.font(800, 42, BOLD), pal.fg, 'right');
-      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + i * geo.lineHeight + 44) * k, g.font(400, 44), pal.fg));
+      text(ctx, sub, (pad + 90) * k, (pad + 72) * k, g.font(400, 31), pal.sub);
+      if (!flat) text(ctx, 'X', (940 - pad) * k, (pad + 40) * k, g.font(800, 42, BOLD), pal.fg, 'right');
+      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + i * geo.lineHeight + 44) * k, bodyFont, pal.fg));
       mediaPlaceholder(ctx, k, geo.media, geo.mediaRadius);
+      if (flat) return;
       const timeY = geo.media.y + geo.media.height + 22;
       text(ctx, str(d, 'time'), pad * k, (timeY + 28) * k, g.font(400, 29), pal.sub);
       const ruleY = timeY + 38 + 24;
@@ -1086,6 +1103,10 @@ function drawPostX(g: Pen, d: Data): Layout {
       text(ctx, 'Copy link', (pad + 566) * k, (cy + 11) * k, font, pal.sub);
     },
   };
+}
+
+function drawPostX(g: Pen, d: Data): Layout {
+  return drawXLike(g, d, 'post-x');
 }
 
 function drawPostInstagram(g: Pen, d: Data): Layout {
@@ -1146,11 +1167,13 @@ function drawPostInstagram(g: Pen, d: Data): Layout {
 }
 
 function drawPostThreads(g: Pen, d: Data): Layout {
+  if (bool(d, 'flat')) return drawXLike(g, d, 'post-threads');
   const k = g.k;
   const pal = postPalette('post-threads', str(d, 'theme'));
   const geo = postGeometry('post-threads', num(d, 'textLines'));
   const pad = 40;
-  const body = postLines(g, d, g.font(400, 38), geo.bodyWidth);
+  const bodyFont = g.body(400, 38);
+  const body = postLines(g, d, bodyFont, geo.bodyWidth);
   const H = geo.height;
   return {
     height: H * k,
@@ -1168,7 +1191,7 @@ function drawPostThreads(g: Pen, d: Data): Layout {
       if (bool(d, 'verified')) badge(ctx, k, (geo.bodyX + g.width(name, nameFont) + 20) * k, (pad + 23) * k, 12 * k, '#0095f6');
       text(ctx, str(d, 'time'), (940 - pad - 70) * k, (pad + 34) * k, g.font(400, 30), pal.sub, 'right');
       dots(ctx, (940 - pad - 20) * k, (pad + 22) * k, 3.6 * k, 12 * k, pal.sub);
-      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + i * geo.lineHeight + 36) * k, g.font(400, 38), pal.fg));
+      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + i * geo.lineHeight + 36) * k, bodyFont, pal.fg));
       mediaPlaceholder(ctx, k, geo.media, geo.mediaRadius);
       const iy = geo.media.y + geo.media.height + 24 + 12;
       const size = 44;
@@ -1181,22 +1204,29 @@ function drawPostThreads(g: Pen, d: Data): Layout {
 function drawPostLinkedIn(g: Pen, d: Data): Layout {
   const k = g.k;
   const pal = postPalette('post-linkedin', str(d, 'theme'));
-  const geo = postGeometry('post-linkedin', num(d, 'textLines'));
-  const body = postLines(g, d, g.font(400, 36), geo.bodyWidth);
+  const flat = bool(d, 'flat');
+  const geo = postGeometry('post-linkedin', num(d, 'textLines'), flat);
+  const bodyFont = g.body(400, 36);
+  const body = postLines(g, d, bodyFont, geo.bodyWidth);
   const H = geo.height;
+  const dx = flat ? -16 : 0;
   return {
     height: H * k,
     bleed: 44 * k,
     paint: (ctx) => {
-      shadowCard(ctx, 0, 0, 940 * k, H * k, 22 * k, pal.bg, k);
+      if (!flat) shadowCard(ctx, 0, 0, 940 * k, H * k, 22 * k, pal.bg, k);
+      ctx.save();
+      ctx.translate(dx * k, 0);
       avatar(ctx, 76 * k, 72 * k, 44 * k, str(d, 'accent'), str(d, 'name'), k);
       text(ctx, str(d, 'name'), 140 * k, 62 * k, g.font(700, 36), pal.fg);
       const head = g.wrap(str(d, 'headline'), g.font(400, 27), 940 - 140 - 90, 1)[0] ?? '';
       text(ctx, head, 140 * k, 96 * k, g.font(400, 27), pal.sub);
       text(ctx, `${str(d, 'time')} · 🌐`, 140 * k, 126 * k, g.font(400, 25), pal.sub);
-      dots(ctx, (940 - 56) * k, 52 * k, 4 * k, 13 * k, pal.sub);
-      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + i * geo.lineHeight + 38) * k, g.font(400, 36), pal.fg));
+      dots(ctx, (940 - 56 - dx) * k, 52 * k, 4 * k, 13 * k, pal.sub);
+      ctx.restore();
+      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + i * geo.lineHeight + 38) * k, bodyFont, pal.fg));
       mediaPlaceholder(ctx, k, geo.media, 0);
+      if (flat) return;
       const ry = geo.media.y + geo.media.height;
       // Reactions: two round marks, the count and the comments.
       for (const [i, color] of ['#378fe9', '#e0555f'].entries()) {
@@ -1231,6 +1261,290 @@ function drawPostLinkedIn(g: Pen, d: Data): Layout {
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Whole-video frames: a bold hook, podcast, news, quote, phone, glow, terminal, channel and comment layouts
+// ---------------------------------------------------------------------------------------------
+
+const SERIF = '"Playfair Display", "Georgia", "Times New Roman", serif';
+const MONO = '"Cascadia Mono", "Consolas", "Menlo", "Courier New", monospace';
+
+function drawPostHook(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const geo = postGeometry('post-hook', num(d, 'textLines'));
+  const font = g.body(800, 60, BOLD);
+  const body = postLines(g, d, font, geo.bodyWidth);
+  return {
+    height: geo.height * k,
+    bleed: 20 * k,
+    paint: (ctx) => {
+      const label = str(d, 'badge').toUpperCase();
+      const bf = g.font(800, 30, BOLD);
+      const bw = g.width(label, bf) + 60;
+      fillRR(ctx, 0, 0, bw * k, 60 * k, 14 * k, str(d, 'accent'));
+      text(ctx, label, 30 * k, 42 * k, bf, '#ffffff');
+      text(ctx, str(d, 'handle'), 0, 100 * k, g.font(600, 30), 'rgba(255,255,255,0.72)');
+      body.forEach((line, i) => text(ctx, line, 0, (geo.bodyTop + i * geo.lineHeight + 58) * k, font, '#ffffff'));
+      mediaPlaceholder(ctx, k, geo.media, geo.mediaRadius);
+    },
+  };
+}
+
+function drawPostPodcast(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const geo = postGeometry('post-podcast', num(d, 'textLines'));
+  const font = g.body(800, 54, BOLD);
+  const body = postLines(g, d, font, geo.bodyWidth);
+  return {
+    height: geo.height * k,
+    bleed: 20 * k,
+    paint: (ctx) => {
+      const pf = g.font(800, 24, BOLD);
+      const show = str(d, 'show').toUpperCase();
+      const ep = str(d, 'episode').toUpperCase();
+      const sw = g.width(show, pf) + 44;
+      fillRR(ctx, 0, 0, sw * k, 50 * k, 12 * k, 'rgba(255,255,255,0.12)');
+      rr(ctx, 1 * k, 1 * k, (sw - 2) * k, 48 * k, 11 * k);
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+      ctx.lineWidth = 2 * k;
+      ctx.stroke();
+      text(ctx, show, 22 * k, 34 * k, pf, '#ffffff');
+      const ew = g.width(ep, pf) + 44;
+      fillRR(ctx, (sw + 14) * k, 0, ew * k, 50 * k, 12 * k, str(d, 'accent'));
+      text(ctx, ep, (sw + 14 + 22) * k, 34 * k, pf, '#06121c');
+      text(ctx, str(d, 'hosts'), 0, 96 * k, g.font(500, 30), 'rgba(255,255,255,0.78)');
+      body.forEach((line, i) => text(ctx, line, 0, (geo.bodyTop + i * geo.lineHeight + 52) * k, font, '#ffffff'));
+      mediaPlaceholder(ctx, k, geo.media, geo.mediaRadius);
+    },
+  };
+}
+
+function drawPostNews(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const geo = postGeometry('post-news', num(d, 'textLines'));
+  const font = g.body(800, 52, BOLD);
+  const body = postLines(g, d, font, geo.bodyWidth);
+  const red = str(d, 'accent');
+  return {
+    height: geo.height * k,
+    bleed: 20 * k,
+    paint: (ctx) => {
+      const label = str(d, 'badge').toUpperCase();
+      const bf = g.font(800, 28, BOLD);
+      const bw = g.width(label, bf) + 78;
+      fillRR(ctx, 0, 0, bw * k, 56 * k, 8 * k, red);
+      ctx.beginPath();
+      ctx.arc(30 * k, 28 * k, 8 * k, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      text(ctx, label, 52 * k, 38 * k, bf, '#ffffff');
+      const kicker = str(d, 'kicker').toUpperCase();
+      if (kicker) text(ctx, kicker, 940 * k, 38 * k, g.font(700, 26, BOLD), 'rgba(255,255,255,0.8)', 'right');
+      body.forEach((line, i) => text(ctx, line, 0, (geo.bodyTop + i * geo.lineHeight + 50) * k, font, '#ffffff'));
+      ctx.fillStyle = red;
+      ctx.fillRect(0, (geo.media.y - 10) * k, 940 * k, 6 * k);
+      mediaPlaceholder(ctx, k, geo.media, 0);
+      const by = geo.media.y + geo.media.height;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, by * k, 940 * k, 84 * k);
+      ctx.fillStyle = red;
+      ctx.fillRect(0, by * k, 190 * k, 84 * k);
+      text(ctx, 'NEWS', 95 * k, (by + 56) * k, g.font(800, 38, BOLD), '#ffffff', 'center');
+      const ticker = g.wrap(str(d, 'ticker').toUpperCase(), g.font(800, 30, BOLD), 940 - 190 - 50, 1)[0] ?? '';
+      text(ctx, ticker, 220 * k, (by + 55) * k, g.font(800, 30, BOLD), '#101418');
+    },
+  };
+}
+
+function drawPostQuote(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const geo = postGeometry('post-quote', num(d, 'textLines'));
+  const font = `italic 500 ${(52 * g.scale * k).toFixed(2)}px ${g.custom || SERIF}`;
+  const body = postLines(g, d, font, geo.bodyWidth);
+  const accent = str(d, 'accent');
+  return {
+    height: geo.height * k,
+    bleed: 20 * k,
+    paint: (ctx) => {
+      text(ctx, '“', 12 * k, 190 * k, `700 ${(230 * k).toFixed(1)}px ${SERIF}`, accent);
+      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + i * geo.lineHeight + 52) * k, font, '#ffffff'));
+      const ay = geo.bodyTop + body.length * geo.lineHeight + 36;
+      const lead = `— ${str(d, 'author')}`;
+      const af = g.font(700, 32);
+      text(ctx, lead, geo.bodyX * k, ay * k, af, accent);
+      const role = str(d, 'role');
+      if (role) text(ctx, role, (geo.bodyX + g.width(lead, af) + 18) * k, ay * k, g.font(400, 28), 'rgba(255,255,255,0.65)');
+      mediaPlaceholder(ctx, k, geo.media, geo.mediaRadius);
+    },
+  };
+}
+
+function drawPostPhone(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const geo = postGeometry('post-phone', num(d, 'textLines'));
+  const font = g.body(700, 40, BOLD);
+  const body = postLines(g, d, font, geo.bodyWidth);
+  const H = geo.height;
+  return {
+    height: H * k,
+    bleed: 44 * k,
+    paint: (ctx) => {
+      shadowCard(ctx, 0, 0, 940 * k, H * k, 96 * k, '#0b0b10', k);
+      rr(ctx, 2 * k, 2 * k, 936 * k, (H - 4) * k, 94 * k);
+      ctx.strokeStyle = '#3a3a46';
+      ctx.lineWidth = 4 * k;
+      ctx.stroke();
+      const screen = ctx.createLinearGradient(0, 0, 0, H * k);
+      screen.addColorStop(0, shade(str(d, 'accent'), -0.45));
+      screen.addColorStop(1, '#14121f');
+      fillRR(ctx, 16 * k, 16 * k, 908 * k, (H - 32) * k, 80 * k, screen);
+      text(ctx, str(d, 'time'), 84 * k, 66 * k, g.font(700, 32), '#ffffff');
+      fillRR(ctx, (470 - 95) * k, 24 * k, 190 * k, 52 * k, 26 * k, '#000000');
+      // Signal bars and the battery.
+      [10, 16, 22, 28].forEach((h, i) => fillRR(ctx, (730 + i * 12) * k, (62 - h) * k, 8 * k, h * k, 2 * k, '#ffffff'));
+      rr(ctx, 800 * k, 40 * k, 56 * k, 26 * k, 8 * k);
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 2.5 * k;
+      ctx.stroke();
+      fillRR(ctx, 804 * k, 44 * k, 44 * k, 18 * k, 5 * k, '#ffffff');
+      body.forEach((line, i) => text(ctx, line, 470 * k, (geo.bodyTop + i * geo.lineHeight + 44) * k, font, '#ffffff', 'center'));
+      mediaPlaceholder(ctx, k, geo.media, geo.mediaRadius);
+      fillRR(ctx, (470 - 130) * k, (H - 44) * k, 260 * k, 10 * k, 5 * k, 'rgba(255,255,255,0.7)');
+    },
+  };
+}
+
+function drawPostGlow(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const geo = postGeometry('post-glow', num(d, 'textLines'));
+  const font = g.body(800, 50, BOLD);
+  const body = postLines(g, d, font, geo.bodyWidth);
+  const H = geo.height;
+  const a = str(d, 'accent');
+  const b = str(d, 'accent2');
+  return {
+    height: H * k,
+    bleed: 90 * k,
+    paint: (ctx) => {
+      ctx.save();
+      ctx.shadowColor = a;
+      ctx.shadowBlur = 70 * k;
+      fillRR(ctx, 0, 0, 940 * k, H * k, 42 * k, 'rgba(26,16,56,0.94)');
+      ctx.restore();
+      const glass = ctx.createLinearGradient(0, 0, 940 * k, H * k);
+      glass.addColorStop(0, 'rgba(255,255,255,0.14)');
+      glass.addColorStop(1, 'rgba(255,255,255,0.03)');
+      fillRR(ctx, 0, 0, 940 * k, H * k, 42 * k, glass);
+      const edge = ctx.createLinearGradient(0, 0, 940 * k, H * k);
+      edge.addColorStop(0, a);
+      edge.addColorStop(1, b);
+      rr(ctx, 2 * k, 2 * k, 936 * k, (H - 4) * k, 40 * k);
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 4 * k;
+      ctx.stroke();
+      const tag = `✦ ${str(d, 'tag')}`;
+      const tf = g.font(700, 26);
+      fillRR(ctx, 40 * k, 30 * k, (g.width(tag, tf) + 40) * k, 44 * k, 22 * k, 'rgba(255,255,255,0.1)');
+      text(ctx, tag, 60 * k, 60 * k, tf, '#ffffff');
+      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + i * geo.lineHeight + 48) * k, font, '#ffffff'));
+      mediaPlaceholder(ctx, k, geo.media, geo.mediaRadius);
+    },
+  };
+}
+
+function drawPostTerminal(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const geo = postGeometry('post-terminal', num(d, 'textLines'));
+  const mono = (weight: number, size: number): string => `${weight} ${(size * k).toFixed(2)}px ${g.custom || MONO}`;
+  const bodyFont = mono(700, 34 * g.scale);
+  const body = postLines(g, d, bodyFont, geo.bodyWidth);
+  const H = geo.height;
+  const accent = str(d, 'accent');
+  return {
+    height: H * k,
+    bleed: 44 * k,
+    paint: (ctx) => {
+      shadowCard(ctx, 0, 0, 940 * k, H * k, 20 * k, '#0d1117', k);
+      ctx.save();
+      rr(ctx, 0, 0, 940 * k, H * k, 20 * k);
+      ctx.clip();
+      ctx.fillStyle = '#161b22';
+      ctx.fillRect(0, 0, 940 * k, 64 * k);
+      ctx.restore();
+      rr(ctx, 2 * k, 2 * k, 936 * k, (H - 4) * k, 19 * k);
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 3 * k;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => {
+        ctx.beginPath();
+        ctx.arc((40 + i * 34) * k, 32 * k, 9 * k, 0, Math.PI * 2);
+        ctx.fillStyle = c;
+        ctx.fill();
+      });
+      text(ctx, str(d, 'title'), 470 * k, 41 * k, mono(500, 24), '#8b949e', 'center');
+      text(ctx, '$', geo.bodyX * k, 104 * k, mono(600, 28), accent);
+      text(ctx, str(d, 'command'), (geo.bodyX + 36) * k, 104 * k, mono(500, 28), '#e6edf3');
+      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + 12 + i * geo.lineHeight + 38) * k, bodyFont, accent));
+      mediaPlaceholder(ctx, k, geo.media, geo.mediaRadius);
+    },
+  };
+}
+
+function drawPostYouTube(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const geo = postGeometry('post-youtube', num(d, 'textLines'));
+  const font = g.body(800, 50, BOLD);
+  const body = postLines(g, d, font, geo.bodyWidth);
+  return {
+    height: geo.height * k,
+    bleed: 20 * k,
+    paint: (ctx) => {
+      avatar(ctx, 46 * k, 46 * k, 46 * k, str(d, 'accent'), str(d, 'channel'), k);
+      text(ctx, str(d, 'channel'), 112 * k, 44 * k, g.font(700, 36), '#ffffff');
+      text(ctx, str(d, 'handle'), 112 * k, 84 * k, g.font(400, 27), 'rgba(255,255,255,0.62)');
+      const label = str(d, 'badge').toUpperCase();
+      if (label) {
+        const bf = g.font(800, 24, BOLD);
+        const w = g.width(label, bf) + 36;
+        fillRR(ctx, (940 - w) * k, 20 * k, w * k, 46 * k, 10 * k, '#ff0000');
+        text(ctx, label, (940 - w / 2) * k, 52 * k, bf, '#ffffff', 'center');
+      }
+      body.forEach((line, i) => text(ctx, line, 0, (geo.bodyTop + i * geo.lineHeight + 48) * k, font, '#ffffff'));
+      mediaPlaceholder(ctx, k, geo.media, geo.mediaRadius);
+    },
+  };
+}
+
+function drawPostComment(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const geo = postGeometry('post-comment', num(d, 'textLines'));
+  const font = g.body(500, 32);
+  const body = postLines(g, d, font, geo.bodyWidth);
+  const stickerH = geo.bodyTop + geo.lineHeight * Math.max(1, Math.round(num(d, 'textLines'))) + 30;
+  return {
+    height: geo.height * k,
+    bleed: 44 * k,
+    paint: (ctx) => {
+      shadowCard(ctx, 0, 0, 940 * k, stickerH * k, 34 * k, 'rgba(17,24,39,0.94)', k);
+      rr(ctx, 1 * k, 1 * k, 938 * k, (stickerH - 2) * k, 33 * k);
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 2 * k;
+      ctx.stroke();
+      text(ctx, str(d, 'label').toUpperCase(), 40 * k, 44 * k, g.font(700, 22), 'rgba(255,255,255,0.55)');
+      avatar(ctx, 70 * k, 92 * k, 32 * k, str(d, 'accent'), str(d, 'name'), k);
+      const nf = g.font(700, 30);
+      const name = str(d, 'name');
+      text(ctx, name, 120 * k, 88 * k, nf, '#ffffff');
+      if (bool(d, 'verified')) badge(ctx, k, (120 + g.width(name, nf) + 22) * k, 78 * k, 12 * k, '#3b9cff');
+      icon(ctx, 'heart', (940 - 40 - 28 - g.width(str(d, 'likes'), g.font(600, 28)) - 10) * k, 64 * k, 28 * k, '#ff3b5c', '#ff3b5c');
+      text(ctx, str(d, 'likes'), (940 - 40) * k, 88 * k, g.font(600, 28), '#ffffff', 'right');
+      body.forEach((line, i) => text(ctx, line, geo.bodyX * k, (geo.bodyTop + i * geo.lineHeight + 34) * k, font, '#ffffff'));
+      mediaPlaceholder(ctx, k, geo.media, geo.mediaRadius);
+    },
+  };
+}
+
 function drawUnknown(g: Pen): Layout {
   return {
     height: 120 * g.k,
@@ -1248,6 +1562,15 @@ const DRAWERS: Record<string, Drawer> = {
   'post-instagram': drawPostInstagram,
   'post-threads': drawPostThreads,
   'post-linkedin': drawPostLinkedIn,
+  'post-hook': drawPostHook,
+  'post-podcast': drawPostPodcast,
+  'post-news': drawPostNews,
+  'post-quote': drawPostQuote,
+  'post-phone': drawPostPhone,
+  'post-glow': drawPostGlow,
+  'post-terminal': drawPostTerminal,
+  'post-youtube': drawPostYouTube,
+  'post-comment': drawPostComment,
   reddit: drawReddit,
   comment: drawComment,
   chat: drawChat,

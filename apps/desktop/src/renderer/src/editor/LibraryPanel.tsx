@@ -1,23 +1,27 @@
 import {
   EFFECT_CATEGORIES,
+  hasOverlay,
   listEffects,
   listTransitions,
   TEXT_CATEGORIES,
   TextStyleSchema,
   type EffectDef,
   type TextPreset,
+  type Template,
   type TextStyle,
   type TransitionDef,
 } from '@clipper/core';
 import { IconButton, Tooltip } from '@clipper/ui';
-import { Plus, Trash2 } from 'lucide-react';
-import { type MouseEvent, type ReactNode } from 'react';
+import { Plus, Search, Trash2, X } from 'lucide-react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { useContent } from '../state/content';
 import { activeShort, addEffectTo, addTextFromPreset, addTransitionAt, applyEffectPresetTo, useEditor } from '../state/editor';
 import { shortTime } from '../state/playback';
 import { removePreset, usePresets } from '../state/presets';
+import { addTemplateText, useAllTemplates } from '../state/templates';
 import { addSelectedTextToProfile, removeProfileTextPreset, useActiveProfile } from '../state/profiles';
 import { openContextMenu } from './ContextMenu';
+import { CardThumb } from './templates/CardThumb';
 import { AnimatedTextCard, animationNames, type PreviewText } from './TextPreview';
 import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, TRANSITION_DRAG_TYPE } from './drag-types';
 
@@ -34,6 +38,36 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
     </section>
   );
 }
+
+/** A search field for a library list. Keys typed in it do not trigger the editor's shortcuts. */
+function SearchBox({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="mb-2 flex h-7 items-center gap-1.5 rounded-md border border-border bg-surface-2 px-2 text-xs focus-within:border-accent">
+      <Search size={12} className="shrink-0 text-subtle" />
+      <input
+        aria-label={label}
+        placeholder={label}
+        className="min-w-0 flex-1 bg-transparent outline-none"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') onChange('');
+        }}
+      />
+      {value && (
+        <button type="button" aria-label="Clear search" className="text-subtle hover:text-text" onClick={() => onChange('')}>
+          <X size={12} />
+        </button>
+      )}
+    </label>
+  );
+}
+
+const matches = (query: string, ...fields: string[]): boolean => {
+  const q = query.trim().toLowerCase();
+  return !q || q.split(/s+/).every((word) => fields.some((f) => f.toLowerCase().includes(word)));
+};
 
 // ------------------------------------------------------------------ text
 
@@ -103,6 +137,69 @@ function CustomTextTile() {
       </button>
       <div className="mt-0.5 px-0.5 text-[10px] text-muted">Custom text</div>
     </div>
+  );
+}
+
+/** The post cards of the template gallery that are only a card: they can go on the timeline without a video. */
+const POST_CARDS: Record<string, string> = {
+  'tweet-over-video': 'Tweet / X post',
+  'reddit-story': 'Reddit post and story',
+  'comment-reply': 'Comment reply',
+  'chat-story': 'Text-message story',
+  'two-character-dialogue': 'Two-character dialogue',
+};
+
+/** A card or story template as a tile: its picture plays while the pointer is on it, a click puts it on the timeline. */
+function CardTile({ template, name }: { template: Template; name: string }) {
+  const [hover, setHover] = useState(false);
+  const add = (): void => addTemplateText(template);
+  return (
+    <div
+      className="group"
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onContextMenu={(e) => textCardMenu(e, name, add)}
+    >
+      <button
+        type="button"
+        onClick={add}
+        title={`Add “${name}” at the playhead. ${template.description}`}
+        aria-label={`Add card ${name}`}
+        className="block w-full overflow-hidden rounded-md border border-border p-0 hover:border-accent"
+      >
+        <CardThumb template={template} hovering={hover} />
+      </button>
+      <div className="mt-0.5 truncate px-0.5 text-[10px] text-muted">{name}</div>
+    </div>
+  );
+}
+
+/** Cards and stories (tweets, chats, quizzes, rankings, quotes, lyrics...): they go on the timeline as text. */
+function CardTemplates() {
+  const templates = useAllTemplates();
+  const stories = templates.filter((t) => t.category === 'text' && !(t.id in POST_CARDS) && hasOverlay(t));
+  const posts = Object.keys(POST_CARDS).flatMap((id) => templates.filter((t) => t.id === id && hasOverlay(t)));
+  return (
+    <>
+      {stories.length > 0 && (
+        <Group title="Cards and stories">
+          <div className="grid grid-cols-2 gap-1.5">
+            {stories.map((t) => (
+              <CardTile key={t.id} template={t} name={t.name} />
+            ))}
+          </div>
+        </Group>
+      )}
+      {posts.length > 0 && (
+        <Group title="Post cards">
+          <div className="grid grid-cols-2 gap-1.5">
+            {posts.map((t) => (
+              <CardTile key={t.id} template={t} name={POST_CARDS[t.id] ?? t.name} />
+            ))}
+          </div>
+        </Group>
+      )}
+    </>
   );
 }
 
@@ -205,6 +302,7 @@ export function TextLibrary() {
           </div>
         </Group>
       ))}
+      <CardTemplates />
     </>
   );
 }
@@ -252,13 +350,23 @@ export function EffectsLibrary() {
   const saved = usePresets((s) => s.effects);
   const starters = useContent((s) => s.library.effectPresets);
   useContent((s) => s.revision);
+  const [query, setQuery] = useState('');
   const all = listEffects();
+  const mySaved = saved.filter((p) => matches(query, p.name));
+  const myStarters = starters.filter((p) => matches(query, p.name));
+  const groups = EFFECT_CATEGORIES.map((c) => ({
+    ...c,
+    list: all.filter((d) => d.category === c.id && matches(query, d.name, d.description, c.label, d.type)),
+  }));
+  const none = !mySaved.length && !myStarters.length && groups.every((g) => !g.list.length);
   return (
     <>
+      <SearchBox label="Search effects" value={query} onChange={setQuery} />
       <p className="mb-2 px-0.5 text-[11px] text-subtle">Drag onto a clip, or select clips and press +.</p>
-      {saved.length > 0 && (
+      {none && <p className="px-0.5 py-4 text-center text-xs text-subtle">No effect matches “{query.trim()}”.</p>}
+      {mySaved.length > 0 && (
         <Group title="My presets">
-          {saved.map((p) => (
+          {mySaved.map((p) => (
             <LibraryRow
               key={p.id}
               name={p.name}
@@ -281,9 +389,9 @@ export function EffectsLibrary() {
           ))}
         </Group>
       )}
-      {starters.length > 0 && (
+      {myStarters.length > 0 && (
         <Group title="Starter presets">
-          {starters.map((p) => (
+          {myStarters.map((p) => (
             <LibraryRow
               key={p.id}
               name={p.name}
@@ -296,11 +404,11 @@ export function EffectsLibrary() {
           ))}
         </Group>
       )}
-      {EFFECT_CATEGORIES.map((c) => (
-        <Group key={c.id} title={c.label}>
-          {all
-            .filter((d) => d.category === c.id)
-            .map((d: EffectDef) => (
+      {groups
+        .filter((g) => g.list.length)
+        .map((g) => (
+          <Group key={g.id} title={g.label}>
+            {g.list.map((d: EffectDef) => (
               <LibraryRow
                 key={d.type}
                 name={d.name}
@@ -311,8 +419,8 @@ export function EffectsLibrary() {
                 onAdd={() => addEffectTo(d.type)}
               />
             ))}
-        </Group>
-      ))}
+          </Group>
+        ))}
     </>
   );
 }
@@ -320,15 +428,20 @@ export function EffectsLibrary() {
 // ------------------------------------------------------------------ transitions
 
 export function TransitionsLibrary() {
+  const [query, setQuery] = useState('');
   const groups: Array<{ title: string; list: TransitionDef[] }> = [
     { title: 'Video', list: listTransitions('video') },
     { title: 'Audio', list: listTransitions('audio') },
-  ];
+  ]
+    .map((g) => ({ ...g, list: g.list.filter((d) => matches(query, d.name, d.description, d.type, g.title)) }))
+    .filter((g) => g.list.length);
   return (
     <>
+      <SearchBox label="Search transitions" value={query} onChange={setQuery} />
       <p className="mb-2 px-0.5 text-[11px] text-subtle">
         Drag onto a cut between two clips, or press + to use the cut nearest the playhead. Ctrl+D adds a cross dissolve.
       </p>
+      {!groups.length && <p className="px-0.5 py-4 text-center text-xs text-subtle">No transition matches “{query.trim()}”.</p>}
       {groups.map((g) => (
         <Group key={g.title} title={g.title}>
           {g.list.map((d) => (
