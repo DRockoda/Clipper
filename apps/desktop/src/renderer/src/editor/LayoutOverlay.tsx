@@ -24,8 +24,6 @@ import {
   type UvRect,
   type VideoItem,
 } from '@clipper/core';
-import { Button } from '@clipper/ui';
-import { Check } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { beginGesture, endGesture, previewShortGesture, useEditor } from '../state/editor';
 import { doneEditingSource, endContentEdit, selectRegion, startContentEdit, useLayoutEdit } from '../state/layout-edit';
@@ -54,11 +52,32 @@ function useLocal(item: VideoItem): Micros {
   return Math.max(0, Math.min(item.duration, time - item.start));
 }
 
+/**
+ * As in Adobe's apps, an edit is confirmed by clicking away: while `on`, a click anywhere outside the editing controls (the
+ * ones marked `data-keep-edit`) calls `confirm`.
+ */
+function useClickAway(on: boolean, confirm: () => void): void {
+  useEffect(() => {
+    if (!on) return;
+    const down = (e: PointerEvent): void => {
+      if (e.button !== 0) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest('[data-keep-edit]')) return;
+      confirm();
+    };
+    window.addEventListener('pointerdown', down, true);
+    return () => window.removeEventListener('pointerdown', down, true);
+  }, [on, confirm]);
+}
+
 type Corner = 'nw' | 'ne' | 'sw' | 'se';
 const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
 /** A resize handle: a corner changes both sides, an edge one side. */
 type Handle = Corner | 'n' | 's' | 'e' | 'w';
 const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+const EDGES: Array<'n' | 's' | 'e' | 'w'> = ['n', 's', 'e', 'w'];
+/** Screen pixels of the strip along a selected window's side that can be pulled. */
+const EDGE_GRAB = 8;
 const CURSOR: Record<Handle, string> = {
   nw: 'nwse-resize',
   se: 'nwse-resize',
@@ -109,6 +128,7 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
   const activeId = useLayoutEdit((s) => s.regionId);
   const drag = useRef<SourceDrag | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  useClickAway(true, doneEditingSource);
   const resolved = resolveLayout(item, local, short.canvas, source);
   if (!resolved) return null;
   const layout = item.layout;
@@ -260,6 +280,7 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
           <div key={r.id}>
             <div
               data-src-rect={r.id}
+              data-keep-edit
               className="absolute cursor-move"
               style={{
                 left: s.x,
@@ -287,6 +308,7 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
                   <div
                     key={h}
                     data-src-handle={h}
+                    data-keep-edit
                     className={`absolute border-2 bg-white ${
                       corner ? 'size-2.5 rounded-sm' : h === 'n' || h === 's' ? 'h-2 w-5 rounded-full' : 'h-5 w-2 rounded-full'
                     } -translate-1/2`}
@@ -305,6 +327,7 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
             {isActive && (
               <div
                 data-src-radius
+                data-keep-edit
                 title="Drag to round the corners; all the way makes a circle"
                 className="absolute size-3 -translate-1/2 rounded-full border-2 bg-white"
                 style={{
@@ -320,13 +343,10 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
           </div>
         );
       })}
-      <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-md bg-black/70 py-1 pr-1 pl-2.5 text-[11px] text-white">
+      <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center" data-source-bar data-keep-edit>
+        <div className="pointer-events-auto rounded-md bg-black/70 px-2.5 py-1 text-center text-[11px] text-white">
           Drag a frame over each speaker; pull a corner or an edge to reshape it (Shift keeps the shape, Alt resizes from the centre), the
-          dot rounds it
-          <Button size="sm" variant="primary" icon={<Check size={13} />} onClick={doneEditingSource}>
-            Done
-          </Button>
+          dot rounds it. Click outside when you are done.
         </div>
       </div>
     </div>
@@ -346,6 +366,9 @@ type WindowDrag =
 
 /** Screen pixels within which a window snaps to the frame's centre and edges. */
 const SNAP = 6;
+/** How far the zoom handles sit off the window's corners (screen pixels), and the least they keep from the frame's edge. */
+const ZOOM_OFFSET = 16;
+const ZOOM_EDGE = 10;
 
 /**
  * The windows of the selected layout clip on the canvas. Drag a window to move it, a corner or an edge of the selected one to
@@ -353,7 +376,7 @@ const SNAP = 6;
  * the split. Moving or resizing by hand turns a preset into a custom layout; a picture-in-picture window instead stays one: it
  * goes where it is dropped, or settles into the preset corner when dropped near it. The main picture shows as much of the video
  * as fits whatever shape it is given. Double-click a window to position the video inside it, as in a video editor: drag the
- * picture, pull a corner to zoom it; OK (or Enter) sets it, and a drag moves the whole window again.
+ * picture, pull a dot beside a corner to zoom it; clicking outside the window (or Enter) sets it, and a drag moves the whole window again.
  */
 export function LayoutWindows({ short, item, width, height }: { short: Short; item: VideoItem; width: number; height: number }) {
   const source = useSource(item);
@@ -374,6 +397,7 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [content]);
+  useClickAway(content, endContentEdit);
   const rootRef = useRef<HTMLDivElement>(null);
   const resolved = resolveLayout(item, local, short.canvas, source);
   const layout = item.layout;
@@ -545,13 +569,29 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
         return (
           <div key={r.id}>
             {content && isActive && (
-              <div
-                className="pointer-events-none absolute border border-dashed"
-                style={{ left: whole.x, top: whole.y, width: whole.width, height: whole.height, borderColor: color }}
-              />
+              <>
+                {/* Everything the window does not show is greyed, the hidden part of the video (drawn under it) included. */}
+                <div
+                  className="pointer-events-none absolute"
+                  data-content-scrim
+                  style={{
+                    left: s.x,
+                    top: s.y,
+                    width: s.width,
+                    height: s.height,
+                    borderRadius: radius,
+                    boxShadow: '0 0 0 4000px rgb(0 0 0 / 0.4)',
+                  }}
+                />
+                <div
+                  className="pointer-events-none absolute border border-dashed"
+                  style={{ left: whole.x, top: whole.y, width: whole.width, height: whole.height, borderColor: color }}
+                />
+              </>
             )}
             <div
               data-window={r.id}
+              data-keep-edit
               title={
                 content ? 'Drag to move the picture in the window' : 'Drag to move the window. Double-click to position the video in it'
               }
@@ -583,6 +623,30 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
                 {layout.regions[i]?.name || `Window ${i + 1}`}
               </span>
             </div>
+            {/* The selected window's sides can be pulled anywhere along them, even where another window lies over them. */}
+            {!content &&
+              isActive &&
+              EDGES.map((h) => {
+                const across = h === 'n' || h === 's';
+                return (
+                  <div
+                    key={`edge-${h}`}
+                    data-window-edge={h}
+                    className="pointer-events-auto absolute"
+                    style={{
+                      left: across ? s.x : (h === 'w' ? s.x : s.x + s.width) - EDGE_GRAB / 2,
+                      top: across ? (h === 'n' ? s.y : s.y + s.height) - EDGE_GRAB / 2 : s.y,
+                      width: across ? s.width : EDGE_GRAB,
+                      height: across ? EDGE_GRAB : s.height,
+                      cursor: CURSOR[h],
+                      zIndex: 9,
+                    }}
+                    onPointerDown={(e) =>
+                      start(e, { kind: 'resize', region: r.id, handle: h, rect: r.dst, src: r.src, main: r.id === mainId, item, local })
+                    }
+                  />
+                );
+              })}
             {!content &&
               isActive &&
               HANDLES.map((h) => {
@@ -599,6 +663,8 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
                       left: h.includes('w') ? s.x : h.includes('e') ? s.x + s.width : s.x + s.width / 2,
                       top: h.includes('n') ? s.y : h.includes('s') ? s.y + s.height : s.y + s.height / 2,
                       cursor: CURSOR[h],
+                      // Above every window, so a handle under another window can still be taken.
+                      zIndex: 10,
                     }}
                     onPointerDown={(e) =>
                       start(e, { kind: 'resize', region: r.id, handle: h, rect: r.dst, src: r.src, main: r.id === mainId, item, local })
@@ -609,14 +675,24 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
             {content &&
               isActive &&
               CORNERS.map((c) => {
-                const hx = c.endsWith('w') ? s.x : s.x + s.width;
-                const hy = c.startsWith('n') ? s.y : s.y + s.height;
+                // Off the window's corner, so it is not taken for the corner itself; kept on the frame where the window reaches its edge.
+                const west = c.endsWith('w');
+                const north = c.startsWith('n');
+                const hx = Math.min(
+                  width - ZOOM_EDGE,
+                  Math.max(ZOOM_EDGE, (west ? s.x : s.x + s.width) + (west ? -ZOOM_OFFSET : ZOOM_OFFSET)),
+                );
+                const hy = Math.min(
+                  height - ZOOM_EDGE,
+                  Math.max(ZOOM_EDGE, (north ? s.y : s.y + s.height) + (north ? -ZOOM_OFFSET : ZOOM_OFFSET)),
+                );
                 const cx = s.x + s.width / 2;
                 const cy = s.y + s.height / 2;
                 return (
                   <div
                     key={c}
                     data-zoom-handle={c}
+                    data-keep-edit
                     title="Pull to zoom the picture"
                     className="pointer-events-auto absolute size-3 -translate-1/2 rounded-full border-2 bg-white"
                     style={{ borderColor: color, left: hx, top: hy, cursor: CURSOR[c] }}
@@ -639,12 +715,9 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
         );
       })}
       {content && (
-        <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center" data-content-edit-bar>
-          <div className="pointer-events-auto flex items-center gap-2 rounded-md bg-black/70 py-1 pr-1 pl-2.5 text-[11px] text-white">
-            Drag the picture to move it, pull a corner to zoom
-            <Button size="sm" variant="primary" icon={<Check size={13} />} data-content-edit-ok onClick={endContentEdit}>
-              OK
-            </Button>
+        <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center" data-content-edit-bar data-keep-edit>
+          <div className="pointer-events-auto rounded-md bg-black/70 px-2.5 py-1 text-[11px] text-white">
+            Drag the picture to move it, pull a dot to zoom. Click outside to finish.
           </div>
         </div>
       )}
@@ -655,8 +728,8 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
           className="pointer-events-auto absolute rounded-full bg-white shadow ring-1 ring-black/40"
           style={
             layout.mode === 'stack'
-              ? { left: box.x + box.width / 2 - 18, top: divider.y - 3, width: 36, height: 6, cursor: 'row-resize' }
-              : { left: divider.x - 3, top: box.y + box.height / 2 - 18, width: 6, height: 36, cursor: 'col-resize' }
+              ? { left: box.x + box.width / 2 - 18, top: divider.y - 3, width: 36, height: 6, cursor: 'row-resize', zIndex: 11 }
+              : { left: divider.x - 3, top: box.y + box.height / 2 - 18, width: 6, height: 36, cursor: 'col-resize', zIndex: 11 }
           }
           onPointerDown={(e) => start(e, { kind: 'divider', item })}
         />

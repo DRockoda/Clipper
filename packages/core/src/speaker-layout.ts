@@ -425,6 +425,22 @@ export function addRegion(layout: Layout, canvas: Size, source: Size): Layout {
   return { ...layout, mode: 'custom', base: baseOf(layout), regions: [...layout.regions, region] };
 }
 
+/**
+ * Moves a window to another place in the stack of windows (the later a window is, the nearer the top it is drawn). The main
+ * window (the first) always stays at the bottom and nothing can take its place; where the windows sit does not change, so a
+ * preset becomes a custom layout (a window's keyframes follow it, they are kept by its id).
+ */
+export function moveRegion(layout: Layout, id: string, toIndex: number): Layout {
+  const from = layout.regions.findIndex((r) => r.id === id);
+  if (from <= 0) return layout;
+  const to = Math.min(layout.regions.length - 1, Math.max(1, Math.round(toIndex)));
+  if (to === from) return layout;
+  const regions = [...layout.regions];
+  const [moved] = regions.splice(from, 1);
+  regions.splice(to, 0, moved!);
+  return { ...layout, mode: 'custom', base: baseOf(layout), regions };
+}
+
 /** Removes a window (and its keyframes are left behind harmlessly); a preset becomes a custom layout. */
 export function removeRegion(layout: Layout, id: string): Layout {
   if (layout.regions.length <= 1) return layout;
@@ -824,5 +840,54 @@ export function sourceViewShort(short: Short, itemId: string, source: Size): Sho
         ),
       };
     }),
+  };
+}
+
+/**
+ * The short for positioning a clip's picture inside one window: the same short plus a see-through copy of the whole video laid
+ * where it would lie if it were not cut off by the window (so the part the window hides shows, greyed, around it). The copy sits
+ * on a track of its own above the clip, never exported (it only lives in the preview), and shows the same frame.
+ */
+export function contentGhostShort(short: Short, itemId: string, regionId: string, local: Micros, source: Size, opacity = 0.5): Short {
+  let item: VideoItem | null = null;
+  for (const track of short.tracks) {
+    const found = track.items.find((i) => i.id === itemId);
+    if (found && found.type === 'video') item = found;
+  }
+  if (!item?.layout) return short;
+  const resolved = resolveLayout(item, local, short.canvas, source);
+  const region = resolved?.regions.find((r) => r.id === regionId);
+  if (!region || region.src.width <= 0 || region.src.height <= 0) return short;
+  // Where the whole video lies on the canvas.
+  const whole: UvRect = {
+    x: region.dst.x - (region.src.x * region.dst.width) / region.src.width,
+    y: region.dst.y - (region.src.y * region.dst.height) / region.src.height,
+    width: region.dst.width / region.src.width,
+    height: region.dst.height / region.src.height,
+  };
+  const ghost: VideoItem = {
+    ...item,
+    id: `${item.id}~ghost`,
+    linkGroupId: undefined,
+    slotId: undefined,
+    transform: { ...DEFAULT_TRANSFORM, opacity },
+    crop: { ...DEFAULT_CROP },
+    fit: 'fit',
+    masks: [],
+    effects: [],
+    keyframes: {},
+    layout: {
+      mode: 'custom',
+      regions: [{ id: 'ghost', name: '', src: { x: 0, y: 0, width: 1, height: 1 }, dst: whole, radius: 0, border: null, shadow: false }],
+      background: { type: 'none' },
+      params: item.layout.params,
+    },
+  };
+  return {
+    ...short,
+    tracks: [
+      ...short.tracks,
+      { id: 'ghost-track', kind: 'video', name: 'Ghost', locked: true, muted: true, hidden: false, items: [ghost], transitions: [] },
+    ],
   };
 }

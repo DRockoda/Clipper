@@ -3,6 +3,7 @@ import {
   frameDurationMicros,
   layoutModeInfo,
   makeCustom,
+  moveRegion,
   regionPath,
   removeRegion,
   setLayoutBackground,
@@ -15,6 +16,7 @@ import {
 } from '@clipper/core';
 import { Button, cn, IconButton, Toggle } from '@clipper/ui';
 import { Crop, LayoutPanelTop, Plus, RefreshCw, RotateCcw, Scissors, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { activeShort, mediaAsset, splitAtTime, useEditor } from '../../state/editor';
 import {
   doneEditingSource,
@@ -55,6 +57,9 @@ export function LayoutSection({ item }: { item: VideoItem }) {
   const editing = useLayoutEdit((s) => s.sourceItemId === item.id);
   const framing = useLayoutEdit((s) => s.contentEditItemId === item.id);
   const activeRegion = useLayoutEdit((s) => s.regionId);
+  // The window being dragged in the list of windows, and the one it is over.
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
   if (!short) return null;
 
   const canvas = short.canvas;
@@ -117,6 +122,7 @@ export function LayoutSection({ item }: { item: VideoItem }) {
               size="sm"
               variant={editing ? 'primary' : 'secondary'}
               className="flex-1"
+              data-keep-edit
               icon={<Crop size={13} />}
               onClick={() => (editing ? doneEditingSource() : editSourceRects(item.id, region.id))}
               title="Show the whole source frame and draw a rectangle round each speaker"
@@ -127,10 +133,11 @@ export function LayoutSection({ item }: { item: VideoItem }) {
               size="sm"
               variant={framing ? 'primary' : 'secondary'}
               data-position-video
+              data-keep-edit
               onClick={() => (framing ? endContentEdit() : startContentEdit(item.id, region.id))}
-              title="Move and zoom the video inside the window (the same as double-clicking it); OK or Enter sets it"
+              title="Move and zoom the video inside the window (the same as double-clicking it); click outside the window or press Enter to set it"
             >
-              {framing ? 'OK' : 'Position video'}
+              {framing ? 'Done' : 'Position video'}
             </Button>
             <Button
               size="sm"
@@ -146,7 +153,7 @@ export function LayoutSection({ item }: { item: VideoItem }) {
           <p className="text-[11px] leading-snug text-subtle">
             {editing
               ? 'Drag each coloured rectangle over its speaker. Scrub the timeline to check other moments.'
-              : 'Drag a window on the preview to move it and pull its edges to resize it (Shift keeps its shape, Alt resizes from the centre); double-click it to move and zoom the video inside it. To change layout part way through, put the playhead there, press Split here, then pick a layout for the new part.'}
+              : 'Drag a window on the preview to move it and pull its edges to resize it (Shift keeps its shape, Alt resizes from the centre); double-click it to move and zoom the video inside it. With three or more windows, drag one along the list below to change which is on top. To change layout part way through, put the playhead there, press Split here, then pick a layout for the new part.'}
           </p>
 
           <div className="flex flex-wrap gap-1">
@@ -157,9 +164,45 @@ export function LayoutSection({ item }: { item: VideoItem }) {
                 data-region={r.id}
                 aria-pressed={r.id === region.id}
                 onClick={() => selectRegion(r.id)}
+                // Like layers: drag a window along the list to change which one is on top. The main window stays first.
+                draggable={i > 0 && layout.regions.length > 2}
+                title={
+                  i === 0
+                    ? 'The main window always stays at the bottom'
+                    : layout.regions.length > 2
+                      ? 'Drag to change which window is on top (the later in the list, the higher)'
+                      : undefined
+                }
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', r.id);
+                  setDragId(r.id);
+                }}
+                onDragOver={(e) => {
+                  if (!dragId || i === 0 || dragId === r.id) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  setOverId(r.id);
+                }}
+                onDragLeave={() => setOverId((id) => (id === r.id ? null : id))}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const moving = dragId;
+                  setDragId(null);
+                  setOverId(null);
+                  if (!moving || i === 0 || moving === r.id) return;
+                  edit.change('Reorder windows', (it) => (it.layout ? { ...it, layout: moveRegion(it.layout, moving, i) } : it), true);
+                }}
+                onDragEnd={() => {
+                  setDragId(null);
+                  setOverId(null);
+                }}
                 className={cn(
                   'flex h-6 items-center gap-1.5 rounded-md border px-2 text-[11px]',
                   r.id === region.id ? 'border-accent bg-accent-soft text-text' : 'border-border bg-surface-2 text-muted hover:text-text',
+                  i > 0 && layout.regions.length > 2 && 'cursor-grab',
+                  dragId === r.id && 'opacity-50',
+                  overId === r.id && 'ring-2 ring-accent',
                 )}
               >
                 <span className="size-2 rounded-sm" style={{ background: REGION_COLORS[i % REGION_COLORS.length] }} />

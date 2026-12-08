@@ -445,6 +445,9 @@ function checkFrames() {
       ct.handles === 0 &&
       ct.zoomHandles === 4 &&
       ct.bar === true &&
+      ct.okButton === false &&
+      ct.scrim === true &&
+      ct.dotOffset >= 10 &&
       ct.srcMoved === true &&
       ct.dstSame === true &&
       ct.zoomedIn === true &&
@@ -452,7 +455,25 @@ function checkFrames() {
       ct.handlesBack === 8 &&
       ct.windowMovesAgain === true &&
       ct.srcKept === true,
-    `frames: double-click positions the video inside the window (move, zoom), OK sets it and then a drag moves the whole window (${JSON.stringify(ct)})`,
+    `frames: double-click positions the video inside the window (move, zoom with dots off the corners, the hidden part greyed), no OK button, clicking away sets it and then a drag moves the whole window (${JSON.stringify(ct)})`,
+  );
+  check(
+    m.drawAway?.before === true && m.drawAway.done === false && m.drawAway.after === false,
+    `frames: the draw-speakers screen has no Done button and clicking away finishes it (${JSON.stringify(m.drawAway)})`,
+  );
+  const ly = m.layers;
+  check(
+    ly &&
+      ly.under.covered === true &&
+      ly.under.hit === 'n' &&
+      ly.moved3.length === 4 &&
+      ly.moved3[1] === ly.stackBefore[3] &&
+      ly.moved3[2] === ly.stackBefore[1] &&
+      ly.moved3[3] === ly.stackBefore[2] &&
+      ly.mainFixed === true &&
+      ly.toMainSame === true &&
+      ly.reorderMode === 'custom',
+    `frames: the selected window's side can be taken under another window, and a window dragged in the list moves up or down the stack while the main window stays first (${JSON.stringify(ly)})`,
   );
   const ss = m.sourceShapes;
   check(
@@ -507,6 +528,16 @@ function checkFrames() {
   check(
     c?.has === true && c.groups >= 4,
     `frames: the font list has the popular families, in groups (${c?.fonts} fonts in ${c?.groups} groups)`,
+  );
+  const tt = m.typedText;
+  check(
+    tt &&
+      tt.wordsTyping === 'Nobody tells you this' &&
+      tt.wordsAfter === 'Nobody tells you this' &&
+      tt.wordsUndone === tt.wordsBefore &&
+      tt.wordsRedone === 'Nobody tells you this' &&
+      tt.restored === tt.wordsBefore,
+    `frames: words typed in the Text box show at once, stay after leaving the box, and are one step to undo (${JSON.stringify(tt)})`,
   );
   const x = m.export;
   check(
@@ -1183,7 +1214,7 @@ if (!goldenOnly && !linkOnly) {
       l.mode === 'stack' && l.regions === 2 && l.editingSource && l.sourceRects === 2,
       `layout: 2 stacked picked in the Inspector (${l.mode}, ${l.regions} windows); the preview switched to the source frame with ${l.sourceRects} rectangles`,
     );
-    check(l.srcDragMoved && l.doneClosedSource, 'layout: dragging a speaker rectangle moved it; Done returned to the canvas');
+    check(l.srcDragMoved && l.doneClosedSource, 'layout: dragging a speaker rectangle moved it; clicking away returned to the canvas');
     check(l.windows === 2 && l.splitMoved, `layout: ${l.windows} windows on the canvas; dragging the divider changed the split`);
     check(
       l.parts === 2 && l.selectedSecond && l.modes?.join(',') === 'stack,single',

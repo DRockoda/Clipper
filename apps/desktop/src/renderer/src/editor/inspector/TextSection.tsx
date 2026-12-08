@@ -67,13 +67,16 @@ export function TextSection({ item }: { item: TextItem }) {
 function ContentEditor({ item }: { item: TextItem }) {
   const [text, setText] = useState(item.content);
   const editing = useRef(false);
+  // What the words were when the edit began: the item already shows what is typed (the preview is live), so only this tells
+  // whether anything changed.
+  const original = useRef(item.content);
   useEffect(() => {
     if (!editing.current) setText(item.content);
   }, [item.content]);
   const finish = (): void => {
     if (!editing.current) return;
     editing.current = false;
-    if (text === item.content) cancelGesture();
+    if (text === original.current) cancelGesture();
     else endGesture('Edit text');
   };
   return (
@@ -84,6 +87,7 @@ function ContentEditor({ item }: { item: TextItem }) {
       className="w-full resize-none rounded-md border border-border bg-surface-2 px-2 py-1.5 text-[13px] outline-none focus:border-accent"
       onFocus={() => {
         editing.current = true;
+        original.current = item.content;
         beginGesture();
       }}
       onChange={(e) => {
@@ -91,6 +95,7 @@ function ContentEditor({ item }: { item: TextItem }) {
         setText(content);
         if (!editing.current) {
           editing.current = true;
+          original.current = item.content;
           beginGesture();
         }
         // Highlights point at word positions: drop the ones past the end.

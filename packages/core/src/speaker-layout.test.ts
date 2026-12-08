@@ -5,6 +5,7 @@ import { ItemSchema, LayoutSchema, type VideoItem } from './schema/project';
 import {
   addRegion,
   buildLayout,
+  contentGhostShort,
   clearLayout,
   createShort,
   fitSrcToDst,
@@ -14,6 +15,7 @@ import {
   containRect,
   growSrcToDst,
   mainRegionId,
+  moveRegion,
   rearrange,
   reflowLayout,
   regionPath,
@@ -601,5 +603,69 @@ describe('the small window of a picture in picture', () => {
     const moved = { ...pip, regions: pip.regions.map((r, i) => (i === 1 ? { ...r, src: { ...r.src, x: 0.3, y: 0.2 } } : r)) };
     const again = buildLayout('pip', canvas, wide, moved);
     expect(again.regions[1]!.src.x).toBeCloseTo(0.3, 3);
+  });
+});
+
+describe('the greyed ghost of the hidden video while positioning a picture', () => {
+  const shortOf = (item: VideoItem) => {
+    const short = createShort('t');
+    return { ...short, canvas: { ...short.canvas, ...canvas }, tracks: [{ ...short.tracks[0]!, items: [item] }] };
+  };
+
+  it('adds a see-through copy of the whole video, laid where it would lie if the window did not cut it', () => {
+    const item = clip(buildLayout('stack', canvas, wide));
+    const base = shortOf(item);
+    const region = resolveLayout(item, 0, canvas, wide)!.regions[0]!;
+    const ghosted = contentGhostShort(base, item.id, region.id, 0, wide);
+    expect(ghosted.tracks).toHaveLength(base.tracks.length + 1);
+    const copy = ghosted.tracks.at(-1)!.items[0] as VideoItem;
+    expect(copy.transform.opacity).toBeLessThan(1);
+    expect(copy.start).toBe(item.start);
+    expect(copy.sourceIn).toBe(item.sourceIn);
+    expect(copy.layout!.background.type).toBe('none');
+    const whole = copy.layout!.regions[0]!;
+    expect(whole.src).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+    // The whole video has the source's own shape and the window's piece of it lies exactly on the window.
+    expect(aspect(whole.dst, canvas)).toBeCloseTo(wide.width / wide.height, 3);
+    expect(whole.dst.x + region.src.x * whole.dst.width).toBeCloseTo(region.dst.x, 6);
+    expect(whole.dst.y + region.src.y * whole.dst.height).toBeCloseTo(region.dst.y, 6);
+    expect(whole.dst.width * region.src.width).toBeCloseTo(region.dst.width, 6);
+    // The short itself is untouched (the copy only lives in the preview).
+    expect(base.tracks).toHaveLength(1);
+  });
+
+  it('returns the short as it is for a clip without a layout or an unknown window', () => {
+    const plainItem = newVideoItem({ mediaId: 'm', start: 0, duration: 4 * S, sourceIn: 0 });
+    const plain = shortOf(plainItem);
+    expect(contentGhostShort(plain, plainItem.id, 'r0', 0, wide)).toBe(plain);
+    const item = clip();
+    const laid = shortOf(item);
+    expect(contentGhostShort(laid, item.id, 'nope', 0, wide)).toBe(laid);
+  });
+});
+
+describe('stacking the windows like layers', () => {
+  const four = (): ReturnType<typeof buildLayout> => buildLayout('grid4', canvas, wide);
+
+  it('moves a window up or down the stack and keeps every window where it is', () => {
+    const layout = four();
+    const ids = layout.regions.map((r) => r.id);
+    const moved = moveRegion(layout, ids[3]!, 1);
+    expect(moved.regions.map((r) => r.id)).toEqual([ids[0], ids[3], ids[1], ids[2]]);
+    for (const r of moved.regions) expect(r.dst).toEqual(layout.regions.find((o) => o.id === r.id)!.dst);
+    // A preset turned custom keeps the preset it came from, so the frames can be reset.
+    expect(moved.mode).toBe('custom');
+    expect(moved.base).toBe('grid4');
+    expect(moveRegion(layout, ids[1]!, 3).regions.map((r) => r.id)).toEqual([ids[0], ids[2], ids[3], ids[1]]);
+  });
+
+  it('never moves the main window, nor puts another one below it', () => {
+    const layout = four();
+    const ids = layout.regions.map((r) => r.id);
+    expect(moveRegion(layout, ids[0]!, 2)).toBe(layout);
+    expect(moveRegion(layout, ids[2]!, 0).regions.map((r) => r.id)).toEqual([ids[0], ids[2], ids[1], ids[3]]);
+    expect(moveRegion(layout, ids[2]!, 99).regions.map((r) => r.id)).toEqual([ids[0], ids[1], ids[3], ids[2]]);
+    expect(moveRegion(layout, ids[2]!, 2)).toBe(layout);
+    expect(moveRegion(layout, 'nope', 1)).toBe(layout);
   });
 });

@@ -455,7 +455,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     out['srcDragMoved'] = Math.abs(dragged.y - before.y) > 0.01;
 
     // Back to the canvas; drag the divider to give the top speaker more room.
-    await clickButton('Done', '[data-source-rects]');
+    await exec(
+      `document.querySelector('[data-source-rects]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`,
+    );
     await sleep(600);
     out['doneClosedSource'] = (await editing()) === null;
     out['windows'] = await exec<number>(`document.querySelectorAll('[data-window]').length`);
@@ -489,7 +491,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       `${T}.editor.commitShort('Pick speaker', (s) => ${T}.core.updateItem(s, ${JSON.stringify(second)}, (it) => { let n = it; for (const [k, v] of Object.entries({ x: 0.6, y: 0, width: 0.316, height: 1 })) n = ${T}.core.setPropertyValue(n, ${T}.core.regionPath('r1', 'src', k), 0, v); return n; }))`,
     );
     await shot('16d-layout-single-source-dark');
-    await clickButton('Done', '[data-source-rects]');
+    await exec(
+      `document.querySelector('[data-source-rects]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`,
+    );
     await exec(`${T}.playback.seek(7e6)`);
     await sleep(900);
     await shot('16e-layout-single-dark');
@@ -1538,13 +1542,22 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       handles: await exec<number>(`document.querySelectorAll('[data-window-handle]').length`),
       zoomHandles: await exec<number>(`document.querySelectorAll('[data-zoom-handle]').length`),
       bar: await exec<boolean>(`!!document.querySelector('[data-content-edit-bar]')`),
+      okButton: await exec<boolean>(`!!document.querySelector('[data-content-edit-ok]')`),
+      scrim: await exec<boolean>(`!!document.querySelector('[data-content-scrim]')`),
+      // The zoom dots sit off the window's corners.
+      dotOffset: await exec<number>(
+        `(() => { const w = document.querySelector('[data-window="${rid}"]').getBoundingClientRect(); const h = document.querySelector('[data-zoom-handle="nw"]').getBoundingClientRect(); return Math.round(Math.hypot(h.x + h.width / 2 - w.x, h.y + h.height / 2 - w.y)); })()`,
+      ),
     };
     await dragElement(`[data-window="${rid}"]`, 12, 8);
     const panned = await rectsOf();
     await dragElement('[data-zoom-handle="se"]', 30, 30);
     const zoomed = await rectsOf();
     await shot('19c-position-video-dark');
-    await exec(`document.querySelector('[data-content-edit-ok]')?.click()`);
+    // Clicking away (on the empty preview) sets it, as in Adobe's apps.
+    await exec(
+      `document.querySelector('[data-preview]').parentElement.parentElement.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`,
+    );
     await sleep(300);
     const afterOk = await rectsOf();
     await dragElement(`[data-window="${rid}"]`, -20, -16);
@@ -1569,6 +1582,18 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const roundest = await win();
     out['radius'] = { first: round.radius, max: roundest.max, all: roundest.radius, shape: roundest.shape, pip: roundest.p.pipRadius };
     await shot('19c-pip-rounded-dark');
+    // Clicking away from the frames finishes the drawing (there is no Done button).
+    out['drawAway'] = {
+      before: await exec<boolean>(`!!document.querySelector('[data-source-rects]')`),
+      done: await exec<boolean>(
+        `!!document.querySelector('[data-source-rects]') && [...document.querySelectorAll('[data-source-rects] button')].length > 0`,
+      ),
+    };
+    await exec(
+      `document.querySelector('[data-source-rects]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`,
+    );
+    await sleep(300);
+    (out['drawAway'] as Record<string, unknown>)['after'] = await exec<boolean>(`!!document.querySelector('[data-source-rects]')`);
     await exec(`${T}.layoutEdit.doneEditingSource()`);
     await sleep(300);
 
@@ -1579,6 +1604,52 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(300);
     const home = await win();
     out['snap'] = { shown: snapped, pipX: home.p.pipX, pipY: home.p.pipY };
+
+    // 5a. A selected window's sides can be pulled even where another window lies over them, and the windows can be reordered like layers.
+    const videoItem = `${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items[0]`;
+    const savedLayout = await exec<string>(`JSON.stringify(${videoItem}.layout)`);
+    const mainId = await exec<string>(`${videoItem}.layout.regions[0].id`);
+    await exec(
+      `${T}.editor.commitShort('Overlap', (s) => ${T}.core.updateItem(s, ${cid}, (it) => ${T}.core.setLayoutParams(it, { pipX: 0.3, pipY: 0 }, s.canvas, { width: 1920, height: 1080 })))`,
+    );
+    await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(mainId)})`);
+    await sleep(400);
+    const under = await exec<{ covered: boolean; hit: string | null }>(
+      `(() => { const e = document.querySelector('[data-window-edge="n"]').getBoundingClientRect(); const x = e.x + e.width / 2; const y = e.y + e.height - 1; const hit = document.elementFromPoint(x, y); const small = document.querySelector('[data-window="${rid}"]').getBoundingClientRect(); return { covered: x >= small.x && x <= small.right && y >= small.y && y <= small.bottom, hit: hit?.getAttribute('data-window-edge') ?? hit?.getAttribute('data-window-handle') ?? null }; })()`,
+    );
+    for (let i = 0; i < 2; i++) {
+      await exec(`document.querySelector('[aria-label="Add a window"]').click()`);
+      await sleep(300);
+    }
+    const order = (): Promise<string[]> => exec<string[]>(`${videoItem}.layout.regions.map((r) => r.id)`);
+    const dnd = async (from: number, to: number): Promise<void> => {
+      const chip = (i: number): string => `[...document.querySelectorAll('[data-region]')][${i}]`;
+      const fire = (i: number, type: string): string =>
+        `${chip(i)}.dispatchEvent(new DragEvent('${type}', { bubbles: true, cancelable: true, dataTransfer: window.__dt }))`;
+      await exec(`window.__dt = new DataTransfer(); ${fire(from, 'dragstart')}`);
+      await sleep(150);
+      await exec(`${fire(to, 'dragover')}; ${fire(to, 'drop')}; ${fire(from, 'dragend')}`);
+      await sleep(300);
+    };
+    const stackBefore = await order();
+    await dnd(3, 1);
+    const moved3 = await order();
+    await dnd(2, 0);
+    const toMain = await order();
+    const reorderMode = await exec<string>(`${videoItem}.layout.mode`);
+    await exec(
+      `${T}.editor.commitShort('Restore', (s) => ${T}.core.updateItem(s, ${cid}, (it) => ({ ...it, layout: JSON.parse(${JSON.stringify(savedLayout)}) })))`,
+    );
+    await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(rid)})`);
+    await sleep(300);
+    out['layers'] = {
+      under,
+      stackBefore,
+      moved3,
+      mainFixed: moved3[0] === stackBefore[0] && toMain[0] === stackBefore[0],
+      toMainSame: JSON.stringify(toMain) === JSON.stringify(moved3),
+      reorderMode,
+    };
 
     // 5b. Reset frame: made a circle and moved by hand, one click puts it back the way the layout has it.
     await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(rid)})`);
@@ -1785,6 +1856,31 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
           fonts: fonts.length, groups: document.querySelectorAll('select[aria-label="Font"] optgroup').length, has: ['Roboto', 'Open Sans', 'Playfair Display', 'Pacifico', 'Caveat', 'Nunito'].every((f) => fonts.includes(f)) }; })()`,
     );
     (out['custom'] as Record<string, unknown>)['added'] = (await items('text')) - customBefore;
+    // Typing in the Text box sticks: it shows at once and is still there after leaving the field (and Undo brings the old words back).
+    const textNow = (): Promise<string> =>
+      exec<string>(
+        `(() => { const sel = ${T}.state().selection; return ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => sel.includes(i.id)).content; })()`,
+      );
+    const wordsBefore = await textNow();
+    await exec(
+      `(() => { const box = document.querySelector('textarea[aria-label="Text"]'); box.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(box, 'Nobody tells you this'); box.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+    );
+    await sleep(200);
+    const wordsTyping = await textNow();
+    await exec(`document.querySelector('textarea[aria-label="Text"]').dispatchEvent(new FocusEvent('focusout', { bubbles: true }))`);
+    await sleep(400);
+    const wordsAfter = await textNow();
+    const undoLabel = await exec<string | null>(`${T}.state().history?.undoLabel ?? null`);
+    await exec(`${T}.editor.undo()`);
+    await sleep(300);
+    const wordsUndone = await textNow();
+    await exec(`${T}.editor.redo()`);
+    await sleep(300);
+    const wordsRedone = await textNow();
+    // Back to the words the rest of the flow expects.
+    await exec(`${T}.editor.undo()`);
+    await sleep(300);
+    out['typedText'] = { undoLabel, wordsBefore, wordsTyping, wordsAfter, wordsUndone, wordsRedone, restored: await textNow() };
     // Without the selection box over it, to see the underline.
     await exec(`${T}.editor.select([])`);
     await sleep(500);

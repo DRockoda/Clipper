@@ -1,4 +1,4 @@
-import { frameShape, shortDuration, sourceViewShort, type Short } from '@clipper/core';
+import { contentGhostShort, frameShape, shortDuration, sourceViewShort, type Short } from '@clipper/core';
 import { cn, IconButton, Panel, Tooltip } from '@clipper/ui';
 import { Grid2x2, RectangleHorizontal, RectangleVertical, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
@@ -76,10 +76,21 @@ export function PreviewPanel() {
   const editingMedia = useEditor((s) => (editingItem ? mediaAsset(editingItem.mediaId, s) : null));
   const sourceW = editingMedia?.width || 1920;
   const sourceH = editingMedia?.height || 1080;
-  const shown = useMemo(
-    () => (short && editingId ? sourceViewShort(short, editingId, { width: sourceW, height: sourceH }) : short),
-    [short, editingId, sourceW, sourceH],
-  );
+  // Positioning the picture inside a window: the part of the video the window hides shows greyed around it.
+  const contentItemId = useLayoutEdit((s) => s.contentEditItemId);
+  const contentRegionId = useLayoutEdit((s) => s.regionId);
+  const contentItem = layoutItem && layoutItem.id === contentItemId && !editingItem ? layoutItem : null;
+  const contentMedia = useEditor((s) => (contentItem ? mediaAsset(contentItem.mediaId, s) : null));
+  const shown = useMemo(() => {
+    if (short && editingId) return sourceViewShort(short, editingId, { width: sourceW, height: sourceH });
+    if (short && contentItem && layoutItem) {
+      const source = { width: contentMedia?.width || 1920, height: contentMedia?.height || 1080 };
+      const local = Math.max(0, Math.min(layoutItem.duration, usePlayback.getState().time - layoutItem.start));
+      const region = layoutItem.layout?.regions.find((r) => r.id === contentRegionId) ?? layoutItem.layout?.regions[0];
+      return region ? contentGhostShort(short, layoutItem.id, region.id, local, source) : short;
+    }
+    return short;
+  }, [short, editingId, sourceW, sourceH, contentItem, layoutItem, contentRegionId, contentMedia]);
   useEffect(() => {
     if (sourceItemId && !editingItem) doneEditingSource();
   }, [sourceItemId, editingItem]);
