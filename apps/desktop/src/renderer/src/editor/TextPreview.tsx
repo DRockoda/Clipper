@@ -8,7 +8,7 @@ import {
   type TextStyle,
   type UnitState,
 } from '@clipper/core';
-import { useRef, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from 'react';
 import { useElementSize } from './common';
 
 /** A rough CSS look-alike of a text style, for library cards. */
@@ -20,6 +20,8 @@ export function previewCss(style: Partial<TextStyle>, scale: number): CSSPropert
     lineHeight: style.lineHeight ?? 1.1,
     letterSpacing: style.letterSpacing ? `${style.letterSpacing}em` : undefined,
     textTransform: style.uppercase ? 'uppercase' : undefined,
+    fontStyle: style.italic ? 'italic' : undefined,
+    textDecoration: style.underline ? 'underline' : undefined,
     color: style.color ?? '#ffffff',
   };
   if (style.gradient) {
@@ -79,9 +81,27 @@ const clock = (() => {
 
 const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** The time, in milliseconds, that the shared clock is at. */
-function useClock(): number {
-  return useSyncExternalStore(clock.subscribe, clock.get);
+const noSubscribe = (): (() => void) => () => undefined;
+
+/** The time, in milliseconds, that the shared clock is at. A card that is scrolled out of view stops following it and keeps its last frame. */
+function useClock(live: boolean): number {
+  const held = useRef(0);
+  const now = useSyncExternalStore(live ? clock.subscribe : noSubscribe, live ? clock.get : () => held.current);
+  if (live) held.current = now;
+  return now;
+}
+
+/** Whether an element is on screen (true until the browser says otherwise). */
+function useOnScreen(ref: RefObject<HTMLElement | null>): boolean {
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((entries) => setOn(entries.some((e) => e.isIntersecting)), { rootMargin: '80px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref]);
+  return on;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -125,17 +145,18 @@ const px = (em: number, size: number): number => em * size;
  * goes out, and starts over. It uses the same animation code as the preview and the export, so what the card shows is
  * what the text will do on the short.
  */
-export function AnimatedTextCard({ text, className }: { text: PreviewText; className?: string }) {
+export function AnimatedTextCard({ text, className, compact = false }: { text: PreviewText; className?: string; compact?: boolean }) {
   const frame = useRef<HTMLDivElement>(null);
   const { width } = useElementSize(frame);
-  const ms = useClock();
+  const ms = useClock(useOnScreen(frame));
   const animation = (text.animation ?? {}) as TextAnimation;
   const duration = text.duration ?? 3_000_000;
   const cycle = cycleOf(animation, duration);
   const total = cycle + HOLD_AFTER;
   // Time through the preset, as it would be on the timeline; the end of each cycle shows the text gone, then it replays.
   const local = reducedMotion() ? Math.min(cycle / 2, cycle) : Math.min((ms * 1000) % total, cycle);
-  const scale = width > 0 ? width / 1080 : 0;
+  // A compact card is a wide strip (a font card): the text sits in the middle, a little larger than on the tall screen.
+  const scale = width > 0 ? (width / 1080) * (compact ? 1.15 : 1) : 0;
   const item = { animation, duration: cycle } as unknown as TextItem;
   const anim = textAnimationFrame(item, local);
   const hidden = local >= cycle - 1;
@@ -145,7 +166,7 @@ export function AnimatedTextCard({ text, className }: { text: PreviewText; class
   const size = typeof css.fontSize === 'number' ? css.fontSize : 12;
   const place = placementFor(text.placement ?? 'center', { width: 1080, height: 1920 });
   // The frame is shown cropped to 3:4 (the middle of the 9:16 screen), so the text's height is mapped into it.
-  const y = Math.min(0.9, Math.max(0.1, (place.y - 0.125) / 0.75));
+  const y = compact ? 0.5 : Math.min(0.9, Math.max(0.1, (place.y - 0.125) / 0.75));
 
   const content = text.style.uppercase ? text.content.toUpperCase() : text.content;
   const words = content.split(' ');
@@ -155,7 +176,7 @@ export function AnimatedTextCard({ text, className }: { text: PreviewText; class
   const blockStyle: CSSProperties = {
     transform: `translate(${px(block.dx, size)}px, ${px(block.dy, size)}px) rotate(${(text.rotation ?? 0) + block.rotation}deg) scale(${block.scale})`,
     opacity: hidden ? 0 : block.opacity,
-    maxWidth: '86%',
+    maxWidth: compact ? '92%' : '86%',
     textAlign: 'center',
     background,
     padding,
@@ -167,8 +188,9 @@ export function AnimatedTextCard({ text, className }: { text: PreviewText; class
   return (
     <div
       ref={frame}
-      className={`relative aspect-[3/4] w-full overflow-hidden rounded-md bg-gradient-to-br from-slate-700 via-slate-800 to-slate-950 ${className ?? ''}`}
+      className={`relative ${compact ? 'aspect-[2/1]' : 'aspect-[3/4]'} w-full overflow-hidden rounded-md bg-gradient-to-br from-slate-700 via-slate-800 to-slate-950 ${className ?? ''}`}
       data-text-preview
+      data-compact={compact || undefined}
     >
       {/* A suggestion of footage behind the words. */}
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_25%,rgba(120,140,200,0.35),transparent_60%)]" />

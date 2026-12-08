@@ -461,6 +461,22 @@ function checkFrames() {
     et && et.edge === 'in' && et.alignment === 'start' && et.spanShown === true && et.edgeCount.join(',') === 'in,out',
     `frames: a transition can be put on the free start and end of a clip, and shows on the timeline (${JSON.stringify(et)})`,
   );
+  const nl = m.newLayer;
+  check(
+    nl &&
+      nl.shown.video &&
+      nl.shown.audio &&
+      nl.afterVideo.video === nl.before.video + 1 &&
+      nl.afterVideo.topItems === 1 &&
+      nl.afterVideo.audio >= nl.before.audio &&
+      nl.ghostGone &&
+      nl.afterAudio.video === nl.afterVideo.video &&
+      nl.afterAudio.audio === nl.afterVideo.audio + 1 &&
+      nl.afterAudio.lastAudioItems === 1 &&
+      !nl.afterVideo.mixed &&
+      !nl.afterAudio.mixed,
+    `frames: dragging media over the timeline shows new empty rows; dropping on them makes a new layer or a new audio row, and picture and sound never share a row (${JSON.stringify(nl)})`,
+  );
   const sc = m.sourceCircle;
   check(
     sc && sc.shape === 'circle' && Math.abs(sc.srcAspect - 1) < 0.01,
@@ -534,7 +550,7 @@ function checkFrames() {
   );
   check(
     (m.cardTiles ?? []).length >= 14 && m.galleryHasText === false,
-    `frames: the cards and stories are tiles in the Text tab (${(m.cardTiles ?? []).length}) and no longer in the template gallery`,
+    `frames: the cards and stories are tiles in the Graphics tab (${(m.cardTiles ?? []).length}) and no longer in the template gallery`,
   );
   const t = m.tweet;
   check(
@@ -582,7 +598,12 @@ function checkUi() {
   if (!u) return check(false, 'ui: not run');
   const t = u.textCards ?? {};
   check(t.cards >= 15 && t.moving >= 5, `ui: the text styles play their animation (${t.moving} of ${t.cards} cards moving between frames)`);
-  check(t.placed >= 3, `ui: the cards show the text where it will be placed (${t.placed} different heights)`);
+  check(
+    t.wide >= 1.8,
+    `ui: the text styles are compact font cards, not tall screens (narrowest card is ${Number(t.wide).toFixed(2)}× as wide as tall)`,
+  );
+  const h = u.headlines ?? {};
+  check(h.tiles >= 6 && h.drawn === h.tiles, `ui: the headline cards show their words (${h.drawn} of ${h.tiles} drawn)`);
   check(u.zoneIcons >= 8, `ui: the safe zones are drawn with the app's icons (${u.zoneIcons} icons)`);
   check(u.textCardAdded === 1, `ui: right-click on a text style adds it at the playhead (${u.textCardAdded} text clip added)`);
   const m = u.menus ?? {};
@@ -771,8 +792,16 @@ function checkUi() {
   );
   check(
     u.cardThumbs >= 10 && u.cardsAfterStyles === true,
-    `ui: the Text tab shows its styles first and the cards and stories under them (${u.cardThumbs} cards, ${u.cardButtons} buttons)`,
+    `ui: the Graphics tab shows the social, review and data graphics first and the cards and stories under them (${u.cardThumbs} cards, ${u.cardButtons} buttons)`,
   );
+  const gt = u.graphicTiles ?? {};
+  check(
+    gt.tiles >= 12 &&
+      gt.drawn === gt.tiles &&
+      ['follow', 'subscribe', 'review', 'bignumber', 'percent', 'bars', 'gauge'].every((x) => (gt.kinds ?? []).includes(x)),
+    `ui: every graphic tile is drawn (${gt.drawn} of ${gt.tiles}; kinds: ${(gt.kinds ?? []).join(', ')})`,
+  );
+  check(u.textTabCards === 0, `ui: the Text tab has no cards any more (${u.textTabCards} left in it)`);
   const lo = u.lookOptions;
   check(
     lo?.font === 'Oswald' && lo.size === 120 && Math.abs(lo.radius - 40 * lo.scale) < 0.01,

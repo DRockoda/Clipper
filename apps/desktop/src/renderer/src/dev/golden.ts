@@ -12,6 +12,12 @@ import {
   setPointSmooth,
   buildLayout,
   CARD_DEFS,
+  GRAPHIC_PRESETS,
+  graphicItem,
+  HEADLINE_PRESETS,
+  headlineItem,
+  TEXT_PRESETS,
+  textItemFromPreset,
   defaultCardData,
   createShort,
   defaultTextStyle,
@@ -411,6 +417,23 @@ export function goldenCases(): GoldenCase[] {
       card: { kind: def.kind, data: defaultCardData(def.kind) },
     });
     cases.push({ name: `card-${def.kind}`, time: Math.round(2.6 * S), short: withItems([[clip('a', 0, 4 * S)], [text]]) });
+  }
+  // ---- every text style, headline and graphic of the library, once it has settled: what the Text and Graphics tabs add
+  for (const preset of TEXT_PRESETS) {
+    const item = textItemFromPreset(preset, { start: 0, canvas: { width: 1080, height: 1920 } });
+    cases.push({
+      name: `preset-${preset.id}`,
+      time: Math.round(1.8 * S),
+      short: withItems([[clip('a', 0, item.duration)], [item]]),
+    });
+  }
+  for (const preset of HEADLINE_PRESETS) {
+    const item = headlineItem(preset, { start: 0, canvas: { width: 1080, height: 1920 } });
+    cases.push({ name: `headline-${preset.id}`, time: Math.round(1.8 * S), short: withItems([[clip('a', 0, item.duration)], [item]]) });
+  }
+  for (const preset of GRAPHIC_PRESETS) {
+    const item = graphicItem(preset, { start: 0, canvas: { width: 1080, height: 1920 } });
+    cases.push({ name: `graphic-${preset.id}`, time: Math.round(3 * S), short: withItems([[clip('a', 0, item.duration)], [item]]) });
   }
   return cases;
 }

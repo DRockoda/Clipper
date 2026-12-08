@@ -1,19 +1,20 @@
 import { cn, Panel } from '@clipper/ui';
-import { ArrowLeftRight, Clapperboard, FolderOpen, LayoutTemplate, Music, Sparkles, Type, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, Clapperboard, FolderOpen, LayoutTemplate, Music, Shapes, Sparkles, Type, type LucideIcon } from 'lucide-react';
 import { create } from 'zustand';
-import { EffectsLibrary, TextLibrary, TransitionsLibrary } from './LibraryPanel';
+import { EffectsLibrary, GraphicsLibrary, TextLibrary, TransitionsLibrary } from './LibraryPanel';
 import { MediaPanel } from './MediaPanel';
 import { MusicPanel } from './MusicPanel';
 import { ShortsPanel } from './ShortsPanel';
 import { TemplatesPanel } from './TemplatesPanel';
 
-export type SideTab = 'media' | 'shorts' | 'templates' | 'text' | 'effects' | 'transitions' | 'music';
+export type SideTab = 'media' | 'shorts' | 'templates' | 'text' | 'graphics' | 'effects' | 'transitions' | 'music';
 
 const TABS: Array<{ id: SideTab; label: string; icon: LucideIcon }> = [
   { id: 'media', label: 'Media', icon: FolderOpen },
   { id: 'shorts', label: 'Shorts', icon: Clapperboard },
   { id: 'templates', label: 'Layouts', icon: LayoutTemplate },
   { id: 'text', label: 'Text', icon: Type },
+  { id: 'graphics', label: 'Graphics', icon: Shapes },
   { id: 'effects', label: 'Effects', icon: Sparkles },
   { id: 'transitions', label: 'Transitions', icon: ArrowLeftRight },
   { id: 'music', label: 'Music', icon: Music },
@@ -111,6 +112,7 @@ function content(tab: SideTab, label: string) {
         <Panel title={label}>
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
             {tab === 'text' && <TextLibrary />}
+            {tab === 'graphics' && <GraphicsLibrary />}
             {tab === 'effects' && <EffectsLibrary />}
             {tab === 'transitions' && <TransitionsLibrary />}
           </div>

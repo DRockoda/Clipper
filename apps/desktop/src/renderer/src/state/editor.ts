@@ -35,6 +35,8 @@ import {
   secondsToMicros,
   SHORT_COLORS,
   splitAt,
+  graphicItem,
+  headlineItem,
   textItemFromPreset,
   transitionDef,
   unlinkItems,
@@ -42,6 +44,8 @@ import {
   type Canvas,
   type ClipboardData,
   type EffectStackPreset,
+  type GraphicPreset,
+  type HeadlinePreset,
   type Marker,
   type MediaAsset,
   type MediaOrigin,
@@ -538,6 +542,24 @@ export function addTextFromPreset(
   setMode('timeline');
   commitShort('Add text', (s) => {
     const r = insertText(s, textItemFromPreset(preset, { start: time, canvas: s.canvas }));
+    return { short: r.short, select: [r.id] };
+  });
+}
+
+/** Puts a headline (up to three lines in their own sizes) on the timeline at `time`. */
+export function addHeadline(preset: HeadlinePreset, time: number): void {
+  setMode('timeline');
+  commitShort('Add headline', (s) => {
+    const r = insertText(s, headlineItem(preset, { start: time, canvas: s.canvas }));
+    return { short: r.short, select: [r.id] };
+  });
+}
+
+/** Puts a graphic (a follow card, a review, a number that counts up) on the timeline at `time`. */
+export function addGraphic(preset: GraphicPreset, time: number): void {
+  setMode('timeline');
+  commitShort('Add graphic', (s) => {
+    const r = insertText(s, graphicItem(preset, { start: time, canvas: s.canvas }));
     return { short: r.short, select: [r.id] };
   });
 }

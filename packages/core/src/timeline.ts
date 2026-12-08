@@ -1,6 +1,6 @@
 import { createId } from './ids';
 import { shiftKeyframes } from './keyframes';
-import { newAudioItem, newVideoItem } from './project';
+import { createTrack, newAudioItem, newVideoItem } from './project';
 import type { AudioItem, Item, MediaAsset, Short, SourceItem, Track, VideoItem } from './schema/project';
 import type { Micros } from './time';
 
@@ -145,38 +145,80 @@ export function rippleInsertSpace(short: Short, at: Micros, amount: Micros): Sho
   return withTracks(short, tracks);
 }
 
+/**
+ * Where a clip's picture or sound goes: a track (index into short.tracks), `'new'` for a new track of its kind (a new top
+ * layer for video, a new row after the others for audio), `'free'` for the first track of its kind with nothing in the
+ * way (a new one if there is none), or `'none'` to leave that part out.
+ */
+export type TrackTarget = number | 'new' | 'free' | 'none';
+
 export interface InsertClipOptions {
   media: MediaAsset;
   sourceIn: Micros;
   sourceOut: Micros;
   at: Micros;
-  /** Index into short.tracks; defaults to the first video / audio track. */
-  videoTrackIndex?: number;
-  audioTrackIndex?: number;
+  /** Defaults to the first video / audio track. */
+  videoTrackIndex?: TrackTarget;
+  audioTrackIndex?: TrackTarget;
   mode?: 'overwrite' | 'insert';
+}
+
+/** Whether nothing on the track is in `[start, end)` and it can take clips. */
+export function trackIsFree(track: Track, start: Micros, end: Micros): boolean {
+  return !track.locked && track.items.every((i) => itemEnd(i) <= start || i.start >= end);
 }
 
 /** Places a source range on the timeline: linked video + audio items as the media has them. */
 export function insertClip(short: Short, opts: InsertClipOptions): { short: Short; ids: string[] } {
   const duration = opts.sourceOut - opts.sourceIn;
   if (duration <= 0) return { short, ids: [] };
-  const videoIdx = opts.videoTrackIndex ?? tracksOfKind(short, 'video')[0]?.index;
-  const audioIdx = opts.audioTrackIndex ?? tracksOfKind(short, 'audio')[0]?.index;
-  const wantVideo = (opts.media.hasVideo || opts.media.kind === 'image') && videoIdx !== undefined;
-  const wantAudio = opts.media.hasAudio && audioIdx !== undefined;
+  const hasPicture = opts.media.hasVideo || opts.media.kind === 'image';
+  const videoWish = opts.videoTrackIndex ?? tracksOfKind(short, 'video')[0]?.index;
+  const audioWish = opts.audioTrackIndex ?? tracksOfKind(short, 'audio')[0]?.index;
+  const wantVideo = hasPicture && videoWish !== undefined && videoWish !== 'none';
+  const wantAudio = opts.media.hasAudio && audioWish !== undefined && audioWish !== 'none';
   const link = wantVideo && wantAudio ? createId('link') : undefined;
   const base = { start: opts.at, duration, linkGroupId: link, mediaId: opts.media.id, sourceIn: opts.sourceIn, speed: 1 };
 
   let next = opts.mode === 'insert' ? rippleInsertSpace(short, opts.at, duration) : short;
   const tracks = [...next.tracks];
   const ids: string[] = [];
+  let videoIdx: number | undefined;
+  let audioIdx: number | undefined;
+  const addTrackOf = (kind: Track['kind']): number => {
+    const name = `${kind === 'video' ? 'V' : 'A'}${tracks.filter((t) => t.kind === kind).length + 1}`;
+    // A new picture layer goes on top of the others; a new sound row after them.
+    const at = kind === 'video' ? tracks.map((t) => t.kind).lastIndexOf('video') + 1 : tracks.length;
+    tracks.splice(at, 0, createTrack(kind, name));
+    // Tracks after the new one move along by one.
+    if (videoIdx !== undefined && videoIdx >= at) videoIdx++;
+    if (audioIdx !== undefined && audioIdx >= at) audioIdx++;
+    return at;
+  };
+  const end = opts.at + duration;
+  if (wantVideo && typeof videoWish === 'number') videoIdx = videoWish;
+  if (wantAudio && typeof audioWish === 'number') audioIdx = audioWish;
+  if (wantVideo && videoIdx === undefined) {
+    if (videoWish === 'free') {
+      const found = tracks.findIndex((t) => t.kind === 'video' && trackIsFree(t, opts.at, end));
+      if (found >= 0) videoIdx = found;
+    }
+    videoIdx ??= addTrackOf('video');
+  }
+  if (wantAudio && audioIdx === undefined) {
+    if (audioWish === 'free') {
+      const found = tracks.findIndex((t) => t.kind === 'audio' && trackIsFree(t, opts.at, end));
+      if (found >= 0) audioIdx = found;
+    }
+    audioIdx ??= addTrackOf('audio');
+  }
   const place = (index: number, item: Item): void => {
     const cleared = clearRange(tracks[index]!, item.start, itemEnd(item));
     tracks[index] = { ...cleared, items: sortItems([...cleared.items, item]) };
     ids.push(item.id);
   };
-  if (wantVideo) place(videoIdx!, newVideoItem(base));
-  if (wantAudio) place(audioIdx!, newAudioItem(base));
+  if (wantVideo && videoIdx !== undefined) place(videoIdx, newVideoItem(base));
+  if (wantAudio && audioIdx !== undefined) place(audioIdx, newAudioItem(base));
   next = withTracks(next, tracks);
   return { short: next, ids };
 }

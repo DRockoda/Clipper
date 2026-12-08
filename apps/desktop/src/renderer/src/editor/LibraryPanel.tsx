@@ -1,11 +1,18 @@
 import {
+  defaultCardData,
+  GRAPHIC_GROUPS,
+  GRAPHIC_PRESETS,
   EFFECT_CATEGORIES,
+  HEADLINE_PRESETS,
   hasOverlay,
   listEffects,
   listTransitions,
   TEXT_CATEGORIES,
   TextStyleSchema,
+  type CardValue,
   type EffectDef,
+  type GraphicPreset,
+  type HeadlinePreset,
   type TextItem,
   type TextPreset,
   type TextStylePreset,
@@ -13,11 +20,21 @@ import {
   type TextStyle,
   type TransitionDef,
 } from '@clipper/core';
-import { IconButton, Tooltip } from '@clipper/ui';
+import { cn, IconButton, Tooltip } from '@clipper/ui';
 import { Plus, Search, Trash2, X } from 'lucide-react';
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { rasterizeCard } from '@clipper/render';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useContent } from '../state/content';
-import { activeShort, addEffectTo, addTextFromPreset, addTransitionAt, applyEffectPresetTo, useEditor } from '../state/editor';
+import {
+  activeShort,
+  addEffectTo,
+  addGraphic,
+  addHeadline,
+  addTextFromPreset,
+  addTransitionAt,
+  applyEffectPresetTo,
+  useEditor,
+} from '../state/editor';
 import { shortTime } from '../state/playback';
 import { removePreset, saveTextPreset, useTextLibraryTab, usePresets } from '../state/presets';
 import { addTemplateText, useAllTemplates } from '../state/templates';
@@ -93,15 +110,14 @@ function TextCard({
       <button
         type="button"
         onClick={onAdd}
-        title={`Add “${name}” at the playhead`}
+        title={`Add “${name}” at the playhead${motion ? ` (${motion})` : ''}`}
         className="block w-full overflow-hidden rounded-md border border-border p-0 hover:border-accent"
       >
-        <AnimatedTextCard text={text} className="rounded-none" />
+        <AnimatedTextCard text={text} compact className="rounded-none" />
       </button>
       <div className="mt-0.5 flex items-center gap-1 px-0.5 text-[10px] text-subtle">
         <span className="min-w-0 flex-1 truncate">
           <span className="text-muted">{name}</span>
-          {motion && <span className="block truncate text-[9px]">{motion}</span>}
         </span>
         {onRemove && (
           <button
@@ -133,13 +149,113 @@ function CustomTextTile() {
           )
         }
         title="Add your own text at the playhead, then type it and choose the font, size and look in the Inspector"
-        className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-1 rounded-md border border-dashed border-accent/60 bg-accent/10 text-text hover:border-accent hover:bg-accent/20"
+        className="flex aspect-[2/1] w-full items-center justify-center gap-2 rounded-md border border-dashed border-accent/60 bg-accent/10 text-text hover:border-accent hover:bg-accent/20"
       >
-        <span className="text-2xl leading-none font-semibold">Aa</span>
+        <span className="text-xl leading-none font-semibold">Aa</span>
         <Plus size={14} className="text-accent" />
       </button>
       <div className="mt-0.5 px-0.5 text-[10px] text-muted">Custom text</div>
     </div>
+  );
+}
+
+/**
+ * A card made from its settings (a headline, a graphic) as a tile: the card is drawn as it will look, fitted into the tile.
+ * Cards that change over time are shown at `time` seconds, once they have settled.
+ */
+function CardPresetTile({
+  name,
+  kind,
+  data,
+  time = 0,
+  tooltip,
+  tall = false,
+  onAdd,
+}: {
+  name: string;
+  kind: string;
+  data: Record<string, CardValue>;
+  time?: number;
+  tooltip: string;
+  tall?: boolean;
+  onAdd: () => void;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const key = JSON.stringify(data);
+  useEffect(() => {
+    const draw = (): void => {
+      const c = canvas.current;
+      const ctx = c?.getContext('2d');
+      if (!c || !ctx) return;
+      const raster = rasterizeCard({
+        card: { kind, data: { ...defaultCardData(kind), ...(JSON.parse(key) as Record<string, CardValue>) } },
+        pxScale: 0.5,
+        time,
+        duration: 6,
+      });
+      c.width = raster.width;
+      c.height = raster.height;
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.drawImage(raster.canvas, 0, 0);
+    };
+    draw();
+    // The fonts may still be loading the first time: draw again when they are ready.
+    let live = true;
+    void document.fonts.ready.then(() => live && draw());
+    return () => {
+      live = false;
+    };
+  }, [kind, key, time]);
+  return (
+    <div className="group relative" onContextMenu={(e) => textCardMenu(e, name, onAdd)}>
+      <button
+        type="button"
+        onClick={onAdd}
+        title={tooltip}
+        data-headline-tile={kind === 'headline' ? '' : undefined}
+        data-graphic-tile={kind === 'headline' ? undefined : kind}
+        className="block w-full overflow-hidden rounded-md border border-border p-0 hover:border-accent"
+      >
+        <div
+          className={cn(
+            'relative w-full bg-gradient-to-br from-slate-700 via-slate-800 to-slate-950',
+            tall ? 'aspect-[4/3]' : 'aspect-[2/1]',
+          )}
+        >
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_25%,rgba(120,140,200,0.35),transparent_60%)]" />
+          <canvas ref={canvas} className="absolute top-1/2 left-1/2 max-h-[86%] max-w-[90%] -translate-x-1/2 -translate-y-1/2" />
+        </div>
+      </button>
+      <div className="mt-0.5 truncate px-0.5 text-[10px] text-muted">{name}</div>
+    </div>
+  );
+}
+
+/** A headline as a compact card. */
+function HeadlineTile({ preset }: { preset: HeadlinePreset }) {
+  return (
+    <CardPresetTile
+      name={preset.name}
+      kind="headline"
+      data={preset.data}
+      tooltip={`Add the “${preset.name}” headline at the playhead (${animationNames(preset.animation)})`}
+      onAdd={() => addHeadline(preset, playhead())}
+    />
+  );
+}
+
+/** A graphic (a follow card, a review, a number that counts up) as a card. */
+function GraphicTile({ preset }: { preset: GraphicPreset }) {
+  return (
+    <CardPresetTile
+      name={preset.name}
+      kind={preset.kind}
+      data={preset.data}
+      time={preset.kind === 'subscribe' ? 0 : 3}
+      tall={preset.kind === 'bars' || preset.kind === 'gauge' || preset.kind === 'review'}
+      tooltip={`Add “${preset.name}” at the playhead (${animationNames(preset.animation)})`}
+      onAdd={() => addGraphic(preset, playhead())}
+    />
   );
 }
 
@@ -194,7 +310,7 @@ function CardTemplates() {
         </Group>
       )}
       {posts.length > 0 && (
-        <Group title="Post cards">
+        <Group title="Posts and chats">
           <div className="grid grid-cols-2 gap-1.5">
             {posts.map((t) => (
               <CardTile key={t.id} template={t} name={POST_CARDS[t.id] ?? t.name} />
@@ -356,6 +472,13 @@ function PresetStyles({ presets }: { presets: readonly TextPreset[] }) {
           <CustomTextTile />
         </div>
       </Group>
+      <Group title="Headlines">
+        <div className="grid grid-cols-2 gap-1.5">
+          {HEADLINE_PRESETS.map((h) => (
+            <HeadlineTile key={h.id} preset={h} />
+          ))}
+        </div>
+      </Group>
       {TEXT_CATEGORIES.map((c) => (
         <Group key={c.id} title={c.label}>
           <div className="grid grid-cols-2 gap-1.5">
@@ -370,6 +493,25 @@ function PresetStyles({ presets }: { presets: readonly TextPreset[] }) {
                   onMenu={(e) => textCardMenu(e, p.name, () => addTextFromPreset(p, playhead()))}
                 />
               ))}
+          </div>
+        </Group>
+      ))}
+    </>
+  );
+}
+
+/** The Graphics tab: social prompts, reviews and data, then the post cards and stories. */
+export function GraphicsLibrary() {
+  const hasShort = useEditor((s) => !!activeShort(s));
+  if (!hasShort) return <p className="p-2 text-xs text-muted">Open or create a short to add graphics.</p>;
+  return (
+    <>
+      {GRAPHIC_GROUPS.map((g) => (
+        <Group key={g.id} title={g.label}>
+          <div className="grid grid-cols-2 gap-1.5">
+            {GRAPHIC_PRESETS.filter((p) => p.group === g.id).map((p) => (
+              <GraphicTile key={p.id} preset={p} />
+            ))}
           </div>
         </Group>
       ))}

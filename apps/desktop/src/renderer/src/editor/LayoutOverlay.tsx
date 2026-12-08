@@ -75,7 +75,7 @@ const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
 /** A resize handle: a corner changes both sides, an edge one side. */
 type Handle = Corner | 'n' | 's' | 'e' | 'w';
 const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
-/** A window is only resized from its corners and in proportion: its shape is changed on the draw-speakers screen. */
+/** A window is only resized from its corners and in proportion (its shape is changed on the draw-speakers screen); the main picture also has its edges. */
 const CORNER_HANDLES: Handle[] = ['nw', 'ne', 'se', 'sw'];
 const CURSOR: Record<Handle, string> = {
   nw: 'nwse-resize',
@@ -538,10 +538,11 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
       // A window stays on the canvas.
       apply(d, { ...d.rect, x: Math.min(Math.max(0, 1 - w), Math.max(0, x)), y: Math.min(Math.max(0, 1 - h), Math.max(0, y)) });
     } else if (d.kind === 'resize') {
-      // Always in proportion (the shape is changed on the draw-speakers screen); Alt resizes from the centre, Ctrl turns the snapping off.
+      // A window is always resized in proportion (its shape is changed on the draw-speakers screen); the main picture can be pulled
+      // from any edge or corner (Shift keeps its shape). Alt resizes from the centre, Ctrl turns the snapping off.
       const rect = resizeRect(d.rect, d.handle, p, {
         fromCentre: e.altKey,
-        keepRatio: true,
+        keepRatio: d.main ? e.shiftKey || d.circle : true,
         snap: e.ctrlKey ? undefined : (v, axis) => snap(v, [0, 0.5, 1], axis === 'x' ? width : height),
       });
       // The main picture keeps showing as much of the video as fits its new shape.
@@ -688,7 +689,7 @@ export function LayoutWindows({ short, item, width, height }: { short: Short; it
             </div>
             {!content &&
               isActive &&
-              CORNER_HANDLES.map((h) => {
+              (r.id === mainId ? HANDLES : CORNER_HANDLES).map((h) => {
                 const corner = h.length === 2;
                 return (
                   <div

@@ -72,6 +72,16 @@ function stateKey(kind: string, d: Data, t: number, dur: number): string {
       const i = Math.min(n - 1, Math.floor(p * n));
       return `${i}|${Math.floor((p * n - i) * 40)}`;
     }
+    case 'subscribe': {
+      // The button is pressed once; after that nothing changes.
+      const press = bool(d, 'press') ? Math.min(1.4, dur * 0.4) + 0.5 : 0;
+      return `${Math.floor(Math.min(t, press) * 30)}`;
+    }
+    case 'bignumber':
+    case 'percent':
+    case 'bars':
+    case 'gauge':
+      return `${Math.floor(Math.min(t, num(d, 'seconds') + (kind === 'bars' ? 1 : 0.1)) * 30)}`;
     default:
       return '';
   }
@@ -86,7 +96,7 @@ export function rasterizeCard(opts: CardRasterOptions): CardRaster {
   const t = opts.time;
   const dur = opts.duration;
   const g = new Pen(m, k, W);
-  if (isPostKind(card.kind)) {
+  if (isPostKind(card.kind) || card.kind === 'headline') {
     const family = str(d, 'font');
     if (family && family !== 'default') g.custom = `"${family}", ${SANS}`;
     g.scale = Math.min(1.3, Math.max(0.7, (num(d, 'textSize') || 100) / 100));
@@ -1587,6 +1597,571 @@ function drawUnknown(g: Pen): Layout {
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Graphics: follow and subscribe prompts, reviews and data
+// ---------------------------------------------------------------------------------------------
+
+const THUMB =
+  'M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z';
+const BELL =
+  'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z';
+const CHECK = 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z';
+
+/** Draws a 24-unit icon path centred at (cx, cy), `size` pixels tall. */
+function pathIcon(ctx: Ctx, path: string, cx: number, cy: number, size: number, color: string): void {
+  ctx.save();
+  const s = size / 24;
+  ctx.translate(cx - 12 * s, cy - 12 * s);
+  ctx.scale(s, s);
+  ctx.fillStyle = color;
+  ctx.fill(new Path2D(path));
+  ctx.restore();
+}
+
+function star(ctx: Ctx, cx: number, cy: number, r: number, fill: string): void {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+/** The colours of a graphic: a card in the light or dark look, or "clear" (no card: white lettering with a shadow). */
+function graphicPalette(theme: string): Palette & { clear: boolean } {
+  if (theme === 'clear')
+    return {
+      bg: '',
+      fg: '#ffffff',
+      sub: 'rgba(255,255,255,0.82)',
+      line: 'rgba(255,255,255,0.35)',
+      chip: 'rgba(255,255,255,0.22)',
+      clear: true,
+    };
+  return { ...palette(theme), clear: false };
+}
+
+/** A graphic that sits on a card (or on nothing, when it is "clear"). */
+function graphicCard(ctx: Ctx, pal: Palette & { clear: boolean }, w: number, h: number, r: number, k: number): void {
+  if (pal.clear) {
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = 16 * k;
+    ctx.shadowOffsetY = 3 * k;
+  } else shadowCard(ctx, 0, 0, w * k, h * k, r * k, pal.bg, k);
+}
+
+function drawFollow(g: Pen, d: Data): Layout {
+  const pal = palette(str(d, 'theme'));
+  const k = g.k;
+  const W = 880;
+  const h = 164;
+  const accent = str(d, 'accent') || '#8b5cf6';
+  const following = str(d, 'state') !== 'follow';
+  return {
+    height: h * k,
+    bleed: 40 * k,
+    paint: (ctx) => {
+      shadowCard(ctx, 0, 0, W * k, h * k, (h / 2) * k, pal.bg, k);
+      avatar(ctx, 82 * k, (h / 2) * k, 52 * k, accent, str(d, 'name'), k);
+      const nameFont = g.font(700, 38);
+      text(ctx, str(d, 'name'), 160 * k, 70 * k, nameFont, pal.fg);
+      if (bool(d, 'verified')) {
+        const bx = 160 + g.width(str(d, 'name'), nameFont) + 26;
+        ctx.beginPath();
+        ctx.arc(bx * k, 56 * k, 17 * k, 0, Math.PI * 2);
+        ctx.fillStyle = '#1d9bf0';
+        ctx.fill();
+        pathIcon(ctx, CHECK, bx * k, 56 * k, 22 * k, '#ffffff');
+      }
+      text(ctx, `${str(d, 'handle')}  ·  ${str(d, 'followers')}`, 160 * k, 114 * k, g.font(500, 28), pal.sub);
+      const bw = following ? 210 : 170;
+      const bx = W - 36 - bw;
+      if (following) {
+        fillRR(ctx, bx * k, (h / 2 - 34) * k, bw * k, 68 * k, 34 * k, pal.chip);
+        ctx.lineWidth = 2 * k;
+        ctx.strokeStyle = pal.line;
+        rr(ctx, bx * k, (h / 2 - 34) * k, bw * k, 68 * k, 34 * k);
+        ctx.stroke();
+        text(ctx, 'Following', (bx + bw / 2) * k, (h / 2 + 11) * k, g.font(700, 31), pal.fg, 'center');
+      } else {
+        fillRR(ctx, bx * k, (h / 2 - 34) * k, bw * k, 68 * k, 34 * k, '#1d9bf0');
+        text(ctx, 'Follow', (bx + bw / 2) * k, (h / 2 + 11) * k, g.font(700, 31), '#ffffff', 'center');
+      }
+    },
+  };
+}
+
+/** How far the subscribe button has been pressed at time t: 0 not yet, 1 done (it dips and turns grey over a short while). */
+function pressedAt(d: Data, t: number, dur: number): number {
+  if (!bool(d, 'press')) return 0;
+  const at = Math.min(1.4, dur * 0.4);
+  return clamp01((t - at) / 0.35);
+}
+
+function drawSubscribe(g: Pen, d: Data, t: number, dur: number): Layout {
+  const pal = palette(str(d, 'theme'));
+  const k = g.k;
+  const variant = str(d, 'variant');
+  const accent = str(d, 'accent') || '#e5192b';
+  const done = pressedAt(d, t, dur);
+  const label = str(d, 'label') || 'SUBSCRIBE';
+  const doneLabel = 'SUBSCRIBED';
+  const dim = pal.chip;
+  const W = 880;
+  const widths: Record<string, number> = { card: 880, like: 880, bar: 640, button: 560 };
+  const heights: Record<string, number> = { card: 164, like: 140, bar: 120, button: 128 };
+  const w = widths[variant] ?? 880;
+  const h = heights[variant] ?? 164;
+  const ox = (W - w) / 2;
+
+  /** The button: red until pressed, then grey with a tick; a small dip as it is pressed. */
+  const button = (ctx: Ctx, x: number, y: number, bw: number, bh: number, bell: boolean): void => {
+    const dip = done > 0 && done < 1 ? 1 - 0.07 * Math.sin(done * Math.PI) : 1;
+    ctx.save();
+    ctx.translate((x + bw / 2) * k, (y + bh / 2) * k);
+    ctx.scale(dip, dip);
+    ctx.translate(-(x + bw / 2) * k, -(y + bh / 2) * k);
+    const pressed = done >= 0.5;
+    fillRR(ctx, x * k, y * k, bw * k, bh * k, (bh / 2) * k, pressed ? dim : accent);
+    const fg = pressed ? pal.fg : '#ffffff';
+    // The words are made smaller until they fit the button (a long label, or "SUBSCRIBED" on a short one).
+    const room = bw - (pressed ? 100 : 56);
+    let fs = bh * 0.4;
+    while (fs > 16 && g.width(pressed ? doneLabel : label, g.font(800, fs, BOLD)) > room) fs -= 1.5;
+    const font = g.font(800, fs, BOLD);
+    if (bell && !pressed) {
+      text(ctx, label, (x + bw / 2) * k, (y + bh / 2 + bh * 0.14) * k, font, fg, 'center');
+    } else if (pressed) {
+      pathIcon(ctx, CHECK, (x + 34) * k, (y + bh / 2) * k, bh * 0.44 * k, fg);
+      text(ctx, doneLabel, (x + bw / 2 + 14) * k, (y + bh / 2 + bh * 0.14) * k, font, fg, 'center');
+    } else text(ctx, label, (x + bw / 2) * k, (y + bh / 2 + bh * 0.14) * k, font, fg, 'center');
+    ctx.restore();
+  };
+  const bellIcon = (ctx: Ctx, cx: number, cy: number, r: number): void => {
+    ctx.beginPath();
+    ctx.arc(cx * k, cy * k, r * k, 0, Math.PI * 2);
+    ctx.fillStyle = dim;
+    ctx.fill();
+    ctx.save();
+    // A short ring once the channel is subscribed.
+    if (done > 0.5) {
+      ctx.translate(cx * k, (cy - r * 0.4) * k);
+      ctx.rotate(Math.sin(Math.min(1, (done - 0.5) * 2) * Math.PI * 4) * 0.28 * (1 - Math.min(1, (done - 0.5) * 2)));
+      ctx.translate(-cx * k, -(cy - r * 0.4) * k);
+    }
+    pathIcon(ctx, BELL, cx * k, cy * k, r * 1.05 * k, done >= 0.5 ? accent : pal.fg);
+    ctx.restore();
+  };
+
+  return {
+    height: h * k,
+    bleed: 40 * k,
+    paint: (ctx) => {
+      ctx.save();
+      ctx.translate(ox * k, 0);
+      shadowCard(ctx, 0, 0, w * k, h * k, (h / 2) * k, pal.bg, k);
+      if (variant === 'button') {
+        // Only the button, on a card of its own.
+        button(ctx, 26, 22, w - 52, h - 44, false);
+      } else if (variant === 'bar') {
+        pathIcon(ctx, THUMB, 66 * k, (h / 2) * k, 40 * k, pal.fg);
+        button(ctx, 120, 20, 330, h - 40, true);
+        bellIcon(ctx, w - 66, h / 2, 34);
+      } else if (variant === 'like') {
+        ctx.beginPath();
+        ctx.arc(70 * k, (h / 2) * k, 38 * k, 0, Math.PI * 2);
+        ctx.fillStyle = dim;
+        ctx.fill();
+        pathIcon(ctx, THUMB, 70 * k, (h / 2) * k, 38 * k, pal.fg);
+        avatar(ctx, 168 * k, (h / 2) * k, 38 * k, accent, str(d, 'channel'), k);
+        text(ctx, str(d, 'channel'), 226 * k, (h / 2 - 4) * k, g.font(700, 34), pal.fg);
+        text(ctx, str(d, 'subs'), 226 * k, (h / 2 + 34) * k, g.font(500, 26), pal.sub);
+        button(ctx, w - 66 - 310 - 46, 28, 310, h - 56, true);
+        bellIcon(ctx, w - 66, h / 2, 30);
+      } else {
+        avatar(ctx, 86 * k, (h / 2) * k, 54 * k, accent, str(d, 'channel'), k);
+        text(ctx, str(d, 'channel'), 164 * k, (h / 2 - 6) * k, g.font(700, 38), pal.fg);
+        text(ctx, str(d, 'subs'), 164 * k, (h / 2 + 36) * k, g.font(500, 27), pal.sub);
+        button(ctx, w - 70 - 74 - 290, 38, 290, h - 76, true);
+        bellIcon(ctx, w - 74, h / 2, 34);
+      }
+      ctx.restore();
+    },
+  };
+}
+
+/** Wraps a review's words and works out how tall each look is, so the card fits whatever is written. */
+function drawReview(g: Pen, d: Data): Layout {
+  const variant = str(d, 'variant');
+  const theme = str(d, 'theme');
+  const pal = palette(theme);
+  const accent = str(d, 'accent') || '#f5b301';
+  const k = g.k;
+  const W = 900;
+  const pad = variant === 'quote' ? 64 : 48;
+  const stars = Math.round(num(d, 'stars'));
+  const big = variant === 'quote';
+  const bodyFont = big ? g.font(700, 54, BOLD) : g.font(500, 38);
+  const lineH = big ? 72 : 54;
+  const inner = W - pad * 2 - (variant === 'quote' ? 14 : 0);
+  const lines = g.wrap(str(d, 'text'), bodyFont, inner);
+  const starsH = stars > 0 ? 62 : 0;
+  const who = 96;
+  const topGap = big ? 100 : 0;
+  const tail = variant === 'bubble' ? 30 : 0;
+  const bubbleH = pad + topGap + starsH + lines.length * lineH + 20 + 2 + 28 + who - 20 + pad - 28;
+  const h = variant === 'bubble' ? bubbleH + tail : bubbleH;
+  const cardH = bubbleH;
+  const glass = variant === 'glass';
+  const fg = glass ? '#ffffff' : pal.fg;
+  const sub = glass ? 'rgba(255,255,255,0.78)' : pal.sub;
+  return {
+    height: h * k,
+    bleed: 44 * k,
+    paint: (ctx) => {
+      if (glass) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.35)';
+        ctx.shadowBlur = 40 * k;
+        ctx.shadowOffsetY = 12 * k;
+        const grad = ctx.createLinearGradient(0, 0, W * k, cardH * k);
+        grad.addColorStop(0, 'rgba(40,44,60,0.62)');
+        grad.addColorStop(1, 'rgba(20,22,34,0.46)');
+        fillRR(ctx, 0, 0, W * k, cardH * k, 40 * k, grad);
+        ctx.restore();
+        ctx.lineWidth = 2.5 * k;
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        rr(ctx, 0, 0, W * k, cardH * k, 40 * k);
+        ctx.stroke();
+      } else {
+        shadowCard(ctx, 0, 0, W * k, cardH * k, (big ? 28 : 40) * k, pal.bg, k);
+        if (big) fillRR(ctx, 0, 0, 16 * k, cardH * k, 8 * k, accent);
+      }
+      let y = pad;
+      if (big) {
+        text(ctx, '“', pad * k, (y + 96) * k, g.font(800, 170, BOLD), accent);
+        y += topGap;
+      }
+      if (stars > 0) {
+        for (let i = 0; i < 5; i++)
+          star(ctx, (pad + 24 + i * 56) * k, (y + 26) * k, 24 * k, i < stars ? accent : glass ? 'rgba(255,255,255,0.3)' : pal.chip);
+        y += starsH;
+      }
+      lines.forEach((line, i) => text(ctx, line, (pad + (big ? 14 : 0)) * k, (y + 40 + i * lineH) * k, bodyFont, fg));
+      y += lines.length * lineH;
+      const name = str(d, 'name');
+      const role = str(d, 'role');
+      const who2 = y + 20 + 28 + 36;
+      const ax = pad - 6 + (big ? 14 : 0);
+      if (variant === 'bubble') {
+        ctx.beginPath();
+        ctx.moveTo(70 * k, (bubbleH - 2) * k);
+        ctx.lineTo(112 * k, (bubbleH - 2) * k);
+        ctx.lineTo(80 * k, (bubbleH + tail) * k);
+        ctx.closePath();
+        ctx.fillStyle = pal.bg;
+        ctx.fill();
+      }
+      if (!glass) {
+        ctx.fillStyle = pal.line;
+        ctx.fillRect(pad * k, (y + 14) * k, (W - pad * 2) * k, 2 * k);
+      }
+      avatar(ctx, (ax + 30) * k, (who2 - 6) * k, 30 * k, accent, name, k);
+      const tx = ax + 84;
+      text(ctx, name, tx * k, (who2 - 6) * k, g.font(700, 33), fg);
+      if (role) text(ctx, role, tx * k, (who2 + 28) * k, g.font(500, 26), sub);
+    },
+  };
+}
+
+/** A 0–1 number that grows over `seconds` (the whole thing at once when that is 0). */
+function grow(d: Data, t: number, delay = 0): number {
+  const s = num(d, 'seconds');
+  return s <= 0 ? 1 : easeOut((t - delay) / s);
+}
+
+function drawBigNumber(g: Pen, d: Data, t: number): Layout {
+  const pal = graphicPalette(str(d, 'theme'));
+  const k = g.k;
+  const W = 900;
+  const decimals = Math.round(num(d, 'decimals'));
+  const v = num(d, 'value') * grow(d, t);
+  const shown = `${str(d, 'prefix')}${v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}${str(d, 'suffix')}`;
+  const label = g.wrap(str(d, 'label'), g.font(600, 42), W - 100, 3);
+  let size = 200;
+  const widest = (): number => g.width(shown, g.font(800, size, BOLD));
+  while (size > 70 && widest() > W - 80) size -= 6;
+  const h = 70 + size * 0.8 + (label.length ? 30 + label.length * 56 : 0) + 56;
+  const accent = str(d, 'accent') || '#37d67a';
+  return {
+    height: h * k,
+    bleed: 44 * k,
+    paint: (ctx) => {
+      graphicCard(ctx, pal, W, h, 44, k);
+      text(ctx, shown, (W / 2) * k, (70 + size * 0.78) * k, g.font(800, size, BOLD), accent, 'center');
+      label.forEach((line, i) =>
+        text(ctx, line, (W / 2) * k, (70 + size * 0.78 + 30 + 40 + i * 56) * k, g.font(600, 42), pal.sub, 'center'),
+      );
+    },
+  };
+}
+
+function drawPercent(g: Pen, d: Data, t: number): Layout {
+  const pal = graphicPalette(str(d, 'theme'));
+  const k = g.k;
+  const W = 900;
+  const pct = Math.min(100, Math.max(0, num(d, 'value')));
+  const frac = (pct / 100) * grow(d, t);
+  const label = g.wrap(str(d, 'label'), g.font(600, 40), W - 100 - 260, 2);
+  const h = 56 + Math.max(110, label.length * 52) + 70 + 56;
+  const accent = str(d, 'accent') || '#3b9cff';
+  return {
+    height: h * k,
+    bleed: 44 * k,
+    paint: (ctx) => {
+      graphicCard(ctx, pal, W, h, 40, k);
+      label.forEach((line, i) => text(ctx, line, 50 * k, (56 + 60 + i * 52) * k, g.font(600, 40), pal.fg));
+      text(ctx, `${Math.round(pct * grow(d, t))}%`, (W - 50) * k, (56 + 80) * k, g.font(800, 104, BOLD), accent, 'right');
+      const y = h - 56 - 52;
+      fillRR(ctx, 50 * k, y * k, (W - 100) * k, 52 * k, 26 * k, pal.chip);
+      if (frac > 0.002) fillRR(ctx, 50 * k, y * k, Math.max(52, (W - 100) * frac) * k, 52 * k, 26 * k, accent);
+    },
+  };
+}
+
+function drawBars(g: Pen, d: Data, t: number): Layout {
+  const pal = graphicPalette(str(d, 'theme'));
+  const k = g.k;
+  const W = 900;
+  const rows = list(d, 'items')
+    .map((line) => {
+      const i = line.lastIndexOf(':');
+      const label = (i < 0 ? line : line.slice(0, i)).trim();
+      const value = Number.parseFloat(i < 0 ? '' : line.slice(i + 1));
+      return { label, value: Number.isFinite(value) ? Math.max(0, value) : 0 };
+    })
+    .filter((r) => r.label || r.value)
+    .slice(0, 8);
+  const title = str(d, 'title').trim();
+  const chartH = 380;
+  const top = title ? 56 + 66 : 56;
+  const h = top + chartH + 50 + 56;
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  const accent = str(d, 'accent') || '#ff7a3d';
+  const n = Math.max(1, rows.length);
+  const gap = 26;
+  const bw = Math.min(110, (W - 100 - gap * (n - 1)) / n);
+  const total = bw * n + gap * (n - 1);
+  const x0 = (W - total) / 2;
+  const base = top + chartH;
+  return {
+    height: h * k,
+    bleed: 44 * k,
+    paint: (ctx) => {
+      graphicCard(ctx, pal, W, h, 40, k);
+      if (title) text(ctx, title, 50 * k, (56 + 40) * k, g.font(700, 42), pal.fg);
+      ctx.fillStyle = pal.line;
+      ctx.fillRect(40 * k, base * k, (W - 80) * k, 2.5 * k);
+      rows.forEach((r, i) => {
+        const bh = Math.max(6, (r.value / max) * (chartH - 52) * grow(d, t, i * 0.12));
+        const x = x0 + i * (bw + gap);
+        const top2 = base - bh;
+        const hot = r.value === max;
+        fillRR(ctx, x * k, top2 * k, bw * k, bh * k, Math.min(18, bw / 3) * k, hot ? accent : shade(accent, pal.clear ? 0.1 : 0.35));
+        text(ctx, String(Math.round(r.value * grow(d, t, i * 0.12))), (x + bw / 2) * k, (top2 - 14) * k, g.font(700, 32), pal.fg, 'center');
+        text(ctx, r.label, (x + bw / 2) * k, (base + 42) * k, g.font(500, 28), pal.sub, 'center');
+      });
+    },
+  };
+}
+
+function drawGauge(g: Pen, d: Data, t: number): Layout {
+  const pal = graphicPalette(str(d, 'theme'));
+  const k = g.k;
+  const W = 800;
+  const pct = Math.min(100, Math.max(0, num(d, 'value')));
+  const frac = (pct / 100) * grow(d, t);
+  const label = g.wrap(str(d, 'label'), g.font(600, 40), W - 120, 2);
+  const R = 270;
+  const cx = W / 2;
+  const cy = 70 + R;
+  const h = cy + 46 + 30 + label.length * 52 + 40;
+  const accent = str(d, 'accent') || '#ffcc33';
+  const shownValue = `${Math.round(pct * grow(d, t))}${str(d, 'suffix')}`;
+  return {
+    height: h * k,
+    bleed: 44 * k,
+    paint: (ctx) => {
+      graphicCard(ctx, pal, W, h, 44, k);
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 56 * k;
+      ctx.strokeStyle = pal.chip;
+      ctx.beginPath();
+      ctx.arc(cx * k, cy * k, (R - 40) * k, Math.PI, Math.PI * 2);
+      ctx.stroke();
+      if (frac > 0.003) {
+        ctx.strokeStyle = accent;
+        ctx.beginPath();
+        ctx.arc(cx * k, cy * k, (R - 40) * k, Math.PI, Math.PI + Math.PI * frac);
+        ctx.stroke();
+      }
+      text(ctx, shownValue, cx * k, (cy - 12) * k, g.font(800, 120, BOLD), pal.fg, 'center');
+      label.forEach((line, i) => text(ctx, line, cx * k, (cy + 56 + i * 52) * k, g.font(600, 40), pal.sub, 'center'));
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Headline
+// ---------------------------------------------------------------------------------------------
+
+const HEAD_SERIF = `"Playfair Display", Georgia, "Times New Roman", serif`;
+const CONDENSED = `"Oswald", "Anton", "Arial Narrow", sans-serif`;
+const POSTER = `"Anton", "Oswald", Impact, sans-serif`;
+const SCRIPT = `"Dancing Script", "Caveat", cursive`;
+
+interface HeadlineRow {
+  text: string;
+  weight: number;
+  size: number;
+  family: string;
+  color: string;
+  italic?: boolean;
+  /** Extra room between letters, in em. */
+  spacing?: number;
+  upper?: boolean;
+  /** Room above the row, units. */
+  gap: number;
+  lineH: number;
+}
+
+/**
+ * A headline of up to three lines, each with its own size: a small lead-in, a big middle and a small tail ("The / beauty /
+ * of slowing down"). The look sets the fonts and the decoration; the words and colours are the user's.
+ */
+function drawHeadline(g: Pen, d: Data): Layout {
+  const k = g.k;
+  const look = str(d, 'variant');
+  const color = str(d, 'color');
+  const accent = str(d, 'accent');
+  const scale = Math.min(1.4, Math.max(0.6, (num(d, 'textSize') || 100) / 100));
+  const W = 900;
+  const maxW = 840;
+  const dark = '#101114';
+  const lines = [str(d, 'line1'), str(d, 'line2'), str(d, 'line3')].map((s) => s.trim());
+  const [a, b, c] = lines as [string, string, string];
+
+  const rows: HeadlineRow[] = [];
+  const add = (r: Omit<HeadlineRow, 'gap' | 'lineH'> & { gap?: number; lineH?: number }): void => {
+    if (!r.text) return;
+    rows.push({ ...r, gap: rows.length ? (r.gap ?? 14) : 0, lineH: r.lineH ?? 1.08 });
+  };
+  switch (look) {
+    case 'statement':
+      add({ text: a, weight: 600, size: 66, family: CONDENSED, color });
+      add({ text: b, weight: 700, size: 168, family: CONDENSED, color, lineH: 0.98, gap: 6 });
+      add({ text: c, weight: 600, size: 66, family: CONDENSED, color });
+      break;
+    case 'classic':
+      // One block of words, each line on its own bar.
+      add({ text: lines.filter(Boolean).join(' ').toUpperCase(), weight: 800, size: 76, family: BOLD, color, lineH: 1.32 });
+      break;
+    case 'stack':
+      add({ text: a.toUpperCase(), weight: 700, size: 46, family: BOLD, color: accent, spacing: 0.3 });
+      add({ text: b.toUpperCase(), weight: 400, size: 190, family: POSTER, color, lineH: 1, gap: 10 });
+      add({ text: c, weight: 600, size: 58, family: BOLD, color });
+      break;
+    case 'script':
+      add({ text: a, weight: 700, size: 128, family: SCRIPT, color: accent, lineH: 0.95 });
+      add({ text: b.toUpperCase(), weight: 900, size: 150, family: BOLD, color, lineH: 1, gap: -6 });
+      add({ text: c, weight: 600, size: 58, family: BOLD, color });
+      break;
+    case 'boxed':
+      add({ text: a.toUpperCase(), weight: 800, size: 40, family: BOLD, color: accent, spacing: 0.22 });
+      add({ text: b, weight: 800, size: 96, family: BOLD, color: dark, lineH: 1.08, gap: 16 });
+      add({ text: c, weight: 500, size: 50, family: BOLD, color: '#4a4f57' });
+      break;
+    default:
+      add({ text: a, weight: 500, size: 84, family: HEAD_SERIF, color });
+      add({ text: b, weight: 600, size: 190, family: HEAD_SERIF, color, lineH: 1, gap: -6 });
+      add({ text: c, weight: 500, size: 78, family: HEAD_SERIF, color });
+  }
+
+  const pad = look === 'boxed' ? 52 : 0;
+  const width = maxW - pad * 2;
+  const fontOf = (r: HeadlineRow, size: number): string =>
+    `${r.italic ? 'italic ' : ''}${r.weight} ${(size * k).toFixed(2)}px ${g.custom || r.family}`;
+  const spacingPx = (r: HeadlineRow, size: number): string => `${((r.spacing ?? 0) * size * k).toFixed(2)}px`;
+  const measured = rows.map((r) => {
+    let size = r.size * scale;
+    const spaced = (): void => {
+      g.m.letterSpacing = spacingPx(r, size);
+    };
+    let wrapped = g.wrap(r.text, fontOf(r, size), width);
+    // A line that is too wide for the card is made smaller until it fits (a long word on its own is not wrapped).
+    for (let i = 0; i < 12; i++) {
+      spaced();
+      g.m.font = fontOf(r, size);
+      const widest = Math.max(...wrapped.map((s) => g.m.measureText(s).width / k));
+      if (widest <= width + 0.5) break;
+      size *= Math.max(0.5, (width / widest) * 0.99);
+      wrapped = g.wrap(r.text, fontOf(r, size), width);
+    }
+    g.m.letterSpacing = '0px';
+    return { r, size, wrapped, h: wrapped.length * size * r.lineH };
+  });
+
+  let top = pad;
+  const placed = measured.map((m) => {
+    top += m.r.gap * scale;
+    const y = top;
+    top += m.h;
+    return { ...m, y };
+  });
+  const height = top + pad;
+  const bleed = 60 * k;
+
+  return {
+    height: height * k,
+    bleed,
+    paint: (ctx) => {
+      if (look === 'boxed') shadowCard(ctx, 0, 0, W * k, height * k, 36 * k, '#ffffff', k);
+      for (const m of placed) {
+        const { r, size } = m;
+        ctx.font = fontOf(r, size);
+        ctx.letterSpacing = spacingPx(r, size);
+        ctx.textAlign = 'center';
+        m.wrapped.forEach((line, i) => {
+          const base = (m.y + i * size * r.lineH + size * (0.5 + r.lineH * 0.3)) * k;
+          const x = (W / 2) * k + ((r.spacing ?? 0) * size * k) / 2;
+          if (look === 'classic') {
+            const w = ctx.measureText(line).width;
+            ctx.save();
+            ctx.shadowColor = 'rgba(0,0,0,0.3)';
+            ctx.shadowBlur = 14 * k;
+            ctx.shadowOffsetY = 4 * k;
+            fillRR(ctx, x - w / 2 - 18 * k, base - size * 0.86 * k, w + 36 * k, size * 1.12 * k, 14 * k, accent);
+            ctx.restore();
+          }
+          ctx.save();
+          if (look !== 'boxed' && look !== 'classic') {
+            ctx.shadowColor = 'rgba(0,0,0,0.5)';
+            ctx.shadowBlur = 18 * k;
+            ctx.shadowOffsetY = 4 * k;
+          }
+          ctx.fillStyle = r.color;
+          ctx.fillText(line, x, base);
+          ctx.restore();
+        });
+      }
+      ctx.letterSpacing = '0px';
+    },
+  };
+}
+
 const DRAWERS: Record<string, Drawer> = {
   tweet: drawTweet,
   'post-x': drawPostX,
@@ -1613,4 +2188,12 @@ const DRAWERS: Record<string, Drawer> = {
   slides: drawSlides,
   karaoke: drawKaraoke,
   quote: drawQuote,
+  headline: drawHeadline,
+  follow: drawFollow,
+  subscribe: drawSubscribe,
+  review: drawReview,
+  bignumber: drawBigNumber,
+  percent: drawPercent,
+  bars: drawBars,
+  gauge: drawGauge,
 };

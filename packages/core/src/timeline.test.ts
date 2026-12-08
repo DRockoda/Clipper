@@ -76,6 +76,73 @@ describe('insertClip', () => {
     expect(findItem(r.short, r.ids[0]!)!.item.linkGroupId).toBeUndefined();
   });
 
+  it('puts a clip on a new top layer and its sound on a free row', () => {
+    // A short starts with V1, V2, A1 and A2; V1 and A1 are taken here.
+    const { short } = twoClips();
+    const r = insertClip(short, {
+      media: media('m3'),
+      sourceIn: 0,
+      sourceOut: 5 * S,
+      at: 0,
+      videoTrackIndex: 'new',
+      audioTrackIndex: 'free',
+    });
+    const video = tracksOfKind(r.short, 'video');
+    const audio = tracksOfKind(r.short, 'audio');
+    expect(video.map((v) => v.track.name)).toEqual(['V1', 'V2', 'V3']);
+    // The free sound row is used, so no new one is made.
+    expect(audio.map((x) => x.track.name)).toEqual(['A1', 'A2']);
+    expect(video[0]!.track.items).toHaveLength(2);
+    expect(audio[0]!.track.items).toHaveLength(2);
+    expect(video[2]!.track.items.map((i) => i.start)).toEqual([0]);
+    expect(audio[1]!.track.items.map((i) => i.start)).toEqual([0]);
+    // Picture stays on picture rows and sound on sound rows.
+    for (const t of r.short.tracks) for (const i of t.items) expect(i.type).toBe(t.kind);
+  });
+
+  it('makes a new sound row when every one is in the way, and lets two sounds share a row', () => {
+    let short = createShort();
+    for (let k = 0; k < 3; k++)
+      short = insertClip(short, {
+        media: media(`m${k}`),
+        sourceIn: 0,
+        sourceOut: 5 * S,
+        at: 0,
+        videoTrackIndex: 'new',
+        audioTrackIndex: 'free',
+      }).short;
+    // Three clips at the same time need three sound rows.
+    expect(tracksOfKind(short, 'audio').map((x) => x.track.name)).toEqual(['A1', 'A2', 'A3']);
+    // A clip that starts after them fits the first row.
+    short = insertClip(short, {
+      media: media('late'),
+      sourceIn: 0,
+      sourceOut: 5 * S,
+      at: 5 * S,
+      videoTrackIndex: 'new',
+      audioTrackIndex: 'free',
+    }).short;
+    expect(tracksOfKind(short, 'audio')).toHaveLength(3);
+    expect(tracksOfKind(short, 'audio')[0]!.track.items).toHaveLength(2);
+    expect(tracksOfKind(short, 'video')).toHaveLength(6);
+  });
+
+  it('can leave the picture out and put only the sound on a new row', () => {
+    const { short } = twoClips();
+    const r = insertClip(short, {
+      media: media('m3'),
+      sourceIn: 0,
+      sourceOut: 5 * S,
+      at: 0,
+      videoTrackIndex: 'none',
+      audioTrackIndex: 'new',
+    });
+    expect(r.ids).toHaveLength(1);
+    expect(tracksOfKind(r.short, 'video')).toHaveLength(2);
+    expect(tracksOfKind(r.short, 'audio').map((x) => x.track.name)).toEqual(['A1', 'A2', 'A3']);
+    expect(tracksOfKind(r.short, 'audio')[2]!.track.items).toHaveLength(1);
+  });
+
   it('overwrite mode trims what is underneath', () => {
     const { short } = twoClips();
     const r = insertClip(short, { media: media('m3'), sourceIn: 0, sourceOut: 4 * S, at: 8 * S });

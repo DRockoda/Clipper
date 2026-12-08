@@ -59,7 +59,7 @@ export const SafeZoneSchema = z.object({
 export const PackTextPresetSchema = z.object({
   id: Id,
   name: Name,
-  category: z.enum(['hook', 'subtitle', 'lower-third', 'callout', 'animated']),
+  category: z.enum(['hook', 'subtitle', 'lower-third', 'callout', 'animated', 'editorial', 'impact']),
   content: z.string().min(1).max(200),
   style: TextStyleSchema,
   animation: TextAnimationSchema.prefault({}),

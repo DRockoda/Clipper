@@ -27,6 +27,7 @@ import {
   updateTransition,
   type Short,
   type SnapTarget,
+  type TrackTarget,
   type Track,
   type Transition,
 } from '@clipper/core';
@@ -42,6 +43,7 @@ import {
   MousePointer2,
   Scissors,
   SquareSplitHorizontal,
+  Plus,
   Trash2,
   UnfoldHorizontal,
   Unlock,
@@ -111,7 +113,21 @@ interface Lane {
   laneOfKind: number;
   top: number;
   height: number;
+  /** An empty row shown while media is dragged over the timeline: dropping on it starts a new video layer or a new sound row. */
+  ghost?: 'video' | 'audio';
 }
+
+/** Stand-ins for the empty rows (nothing in them, never saved). */
+const ghostTrack = (kind: Track['kind']): Track => ({
+  id: `ghost-${kind}`,
+  kind,
+  name: '+',
+  locked: false,
+  muted: false,
+  hidden: false,
+  items: [],
+  transitions: [],
+});
 
 type Drag =
   | { kind: 'move'; ids: string[]; x0: number; grabKind: Track['kind']; lane0: number; edges: number[]; targets: SnapTarget[] }
@@ -205,9 +221,25 @@ function TimelineBody({ short }: { short: Short }) {
   const [dropCut, setDropCut] = useState<{ trackIndex: number; time: number } | null>(null);
   const [editingMarker, setEditingMarker] = useState<string | null>(null);
   const [dropClip, setDropClip] = useState<string | null>(null);
+  /** Media is being dragged over the timeline: empty rows show where a new layer would go. */
+  const [mediaDrag, setMediaDrag] = useState(false);
+  const [overGhost, setOverGhost] = useState<'video' | 'audio' | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
   const [anchorDrag, setAnchorDrag] = useState<AnchorDrag | null>(null);
   const selectedMarkerId = useEditor((s) => s.selectedMarkerId);
+  // A drag that ends anywhere (dropped elsewhere, cancelled with Escape) takes the empty rows away.
+  useEffect(() => {
+    const stop = (): void => {
+      setMediaDrag(false);
+      setOverGhost(null);
+    };
+    window.addEventListener('dragend', stop);
+    window.addEventListener('drop', stop);
+    return () => {
+      window.removeEventListener('dragend', stop);
+      window.removeEventListener('drop', stop);
+    };
+  }, []);
 
   const fps = short.canvas.fps;
   const frame = frameDurationMicros(fps);
@@ -221,6 +253,10 @@ function TimelineBody({ short }: { short: Short }) {
     const out: Lane[] = [];
     let top = 0;
     const video = tracksOfKind(short, 'video');
+    if (mediaDrag) {
+      out.push({ track: ghostTrack('video'), index: -1, laneOfKind: video.length, top, height: VIDEO_LANE_H, ghost: 'video' });
+      top += VIDEO_LANE_H;
+    }
     for (let i = video.length - 1; i >= 0; i--) {
       out.push({ track: video[i]!.track, index: video[i]!.index, laneOfKind: i, top, height: VIDEO_LANE_H });
       top += VIDEO_LANE_H;
@@ -229,8 +265,12 @@ function TimelineBody({ short }: { short: Short }) {
       out.push({ track, index, laneOfKind: i, top, height: AUDIO_LANE_H });
       top += AUDIO_LANE_H;
     });
+    if (mediaDrag) {
+      const audioCount = tracksOfKind(short, 'audio').length;
+      out.push({ track: ghostTrack('audio'), index: -1, laneOfKind: audioCount, top, height: AUDIO_LANE_H, ghost: 'audio' });
+    }
     return out;
-  }, [short]);
+  }, [short, mediaDrag]);
   const lanesHeight = lanes.reduce((h, l) => h + l.height, 0);
 
   // A short fits its length the first time it's shown with content; after that it keeps its zoom.
@@ -648,10 +688,14 @@ function TimelineBody({ short }: { short: Short }) {
     if (!e.dataTransfer.types.includes(MEDIA_DRAG_TYPE)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
+    setMediaDrag(true);
     setDropX(toContent(e).x);
+    setOverGhost(laneAt(toContent(e).y)?.ghost ?? null);
   };
 
   const onDrop = (e: React.DragEvent): void => {
+    setMediaDrag(false);
+    setOverGhost(null);
     setDropX(null);
     setDropCut(null);
     setDropClip(null);
@@ -707,8 +751,18 @@ function TimelineBody({ short }: { short: Short }) {
     const video = tracksOfKind(short, 'video');
     const audio = tracksOfKind(short, 'audio');
     const laneN = lane?.laneOfKind ?? 0;
-    const videoTrackIndex = (lane?.track.kind === 'video' ? lane.index : video[laneN]?.index) ?? video[0]?.index;
-    const audioTrackIndex = (lane?.track.kind === 'audio' ? lane.index : audio[laneN]?.index) ?? audio[0]?.index;
+    let videoTrackIndex: TrackTarget | undefined = (lane?.track.kind === 'video' ? lane.index : video[laneN]?.index) ?? video[0]?.index;
+    // Sound goes to the sound row beside the layer it was dropped on; with no such row it takes the first free one, or a new one.
+    let audioTrackIndex: TrackTarget | undefined = lane?.track.kind === 'audio' ? lane.index : (audio[laneN]?.index ?? 'free');
+    if (lane?.ghost === 'video') {
+      // A new layer on top; its sound goes to a free sound row (a new one if they are all in the way).
+      videoTrackIndex = 'new';
+      audioTrackIndex = 'free';
+    } else if (lane?.ghost === 'audio') {
+      // A new sound row: only the sound of the clip goes there.
+      videoTrackIndex = 'none';
+      audioTrackIndex = 'new';
+    }
     setMode('timeline');
     commitShort('Add clip', (s) => {
       const r = insertClip(s, { media: asset, ...range, at, videoTrackIndex, audioTrackIndex, mode: insertMode ? 'insert' : 'overwrite' });
@@ -792,12 +846,17 @@ function TimelineBody({ short }: { short: Short }) {
     <Panel title={<TimelineToolbar short={short} />} className="flex-1">
       <div
         ref={scrollerRef}
+        data-timeline-scroller
         className="relative min-h-0 flex-1 overflow-auto"
         onDragOver={onDragOver}
-        onDragLeave={() => {
+        onDragLeave={(e) => {
+          // Moving between the parts of the timeline also fires this; only leaving it counts.
+          if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
           setDropX(null);
           setDropCut(null);
           setDropClip(null);
+          setMediaDrag(false);
+          setOverGhost(null);
         }}
         onDrop={onDrop}
         onContextMenu={onContextMenu}
@@ -914,66 +973,70 @@ function TimelineBody({ short }: { short: Short }) {
           </div>
 
           {/* Lanes */}
-          {lanes.map((lane) => (
-            <div key={lane.track.id} className="flex" style={{ height: lane.height }}>
-              <TrackHeader short={short} lane={lane} />
-              <div
-                className={cn('relative flex-1 border-b border-border/60', lane.track.kind === 'video' ? 'bg-bg/40' : 'bg-bg/20')}
-                onPointerDown={onLanesPointerDown}
-                onPointerMove={onLanesPointerMove}
-                onPointerUp={onLanesPointerUp}
-                onPointerCancel={onLanesPointerUp}
-                onPointerLeave={() => tool === 'razor' && setRazorX(null)}
-              >
-                {spans
-                  .filter((sp) => sp.trackIndex === lane.index)
-                  .map((sp) => {
-                    const left = (sp.start / 1e6) * pxPerSec;
-                    const width = Math.max(6, ((sp.end - sp.start) / 1e6) * pxPerSec);
-                    const isSel = selected.has(sp.transition.id);
+          {lanes.map((lane) =>
+            lane.ghost ? (
+              <GhostRow key={lane.track.id} lane={lane} active={overGhost === lane.ghost} />
+            ) : (
+              <div key={lane.track.id} className="flex" style={{ height: lane.height }}>
+                <TrackHeader short={short} lane={lane} />
+                <div
+                  className={cn('relative flex-1 border-b border-border/60', lane.track.kind === 'video' ? 'bg-bg/40' : 'bg-bg/20')}
+                  onPointerDown={onLanesPointerDown}
+                  onPointerMove={onLanesPointerMove}
+                  onPointerUp={onLanesPointerUp}
+                  onPointerCancel={onLanesPointerUp}
+                  onPointerLeave={() => tool === 'razor' && setRazorX(null)}
+                >
+                  {spans
+                    .filter((sp) => sp.trackIndex === lane.index)
+                    .map((sp) => {
+                      const left = (sp.start / 1e6) * pxPerSec;
+                      const width = Math.max(6, ((sp.end - sp.start) / 1e6) * pxPerSec);
+                      const isSel = selected.has(sp.transition.id);
+                      return (
+                        <div
+                          key={sp.transition.id}
+                          data-transition-id={sp.transition.id}
+                          className={cn(
+                            'absolute top-1/2 z-[5] flex h-5 -translate-y-1/2 items-center justify-center overflow-hidden rounded border px-1 text-[9px] font-medium whitespace-nowrap shadow',
+                            isSel ? 'border-white bg-accent text-accent-fg' : 'border-white/60 bg-black/65 text-white',
+                          )}
+                          style={{ left, width }}
+                          title={`${transitionDef(sp.transition.type)?.name ?? sp.transition.type} · ${(sp.transition.duration / 1e6).toFixed(2)} s (drag an edge to change the length)`}
+                        >
+                          {width > 46 ? (transitionDef(sp.transition.type)?.name ?? sp.transition.type) : ''}
+                        </div>
+                      );
+                    })}
+                  {dropCut?.trackIndex === lane.index && (
+                    <div
+                      className="pointer-events-none absolute inset-y-0 z-[6] w-1 -translate-x-1/2 rounded bg-accent"
+                      style={{ left: (dropCut.time / 1e6) * pxPerSec }}
+                    />
+                  )}
+                  {lane.track.items.map((item) => {
+                    const left = (item.start / 1e6) * pxPerSec;
+                    const right = (itemEnd(item) / 1e6) * pxPerSec;
+                    if (right < viewLeft - 50 || left > viewRight + 50) return null;
                     return (
-                      <div
-                        key={sp.transition.id}
-                        data-transition-id={sp.transition.id}
-                        className={cn(
-                          'absolute top-1/2 z-[5] flex h-5 -translate-y-1/2 items-center justify-center overflow-hidden rounded border px-1 text-[9px] font-medium whitespace-nowrap shadow',
-                          isSel ? 'border-white bg-accent text-accent-fg' : 'border-white/60 bg-black/65 text-white',
-                        )}
-                        style={{ left, width }}
-                        title={`${transitionDef(sp.transition.type)?.name ?? sp.transition.type} · ${(sp.transition.duration / 1e6).toFixed(2)} s (drag an edge to change the length)`}
-                      >
-                        {width > 46 ? (transitionDef(sp.transition.type)?.name ?? sp.transition.type) : ''}
-                      </div>
+                      <TimelineItemView
+                        key={item.id}
+                        item={item}
+                        media={item.type === 'text' ? undefined : mediaById.get(item.mediaId)}
+                        runtime={item.type === 'text' ? undefined : runtime[item.mediaId]}
+                        pxPerSec={pxPerSec}
+                        height={lane.height}
+                        selected={selected.has(item.id) || dropClip === item.id}
+                        locked={lane.track.locked}
+                        viewLeft={viewLeft}
+                        viewRight={viewRight}
+                      />
                     );
                   })}
-                {dropCut?.trackIndex === lane.index && (
-                  <div
-                    className="pointer-events-none absolute inset-y-0 z-[6] w-1 -translate-x-1/2 rounded bg-accent"
-                    style={{ left: (dropCut.time / 1e6) * pxPerSec }}
-                  />
-                )}
-                {lane.track.items.map((item) => {
-                  const left = (item.start / 1e6) * pxPerSec;
-                  const right = (itemEnd(item) / 1e6) * pxPerSec;
-                  if (right < viewLeft - 50 || left > viewRight + 50) return null;
-                  return (
-                    <TimelineItemView
-                      key={item.id}
-                      item={item}
-                      media={item.type === 'text' ? undefined : mediaById.get(item.mediaId)}
-                      runtime={item.type === 'text' ? undefined : runtime[item.mediaId]}
-                      pxPerSec={pxPerSec}
-                      height={lane.height}
-                      selected={selected.has(item.id) || dropClip === item.id}
-                      locked={lane.track.locked}
-                      viewLeft={viewLeft}
-                      viewRight={viewRight}
-                    />
-                  );
-                })}
+                </div>
               </div>
-            </div>
-          ))}
+            ),
+          )}
 
           {/* Overlays (in content coordinates, offset by the header) */}
           <div className="pointer-events-none absolute top-0 bottom-0 z-10" style={{ left: HEADER_W, right: 0 }}>
@@ -1039,6 +1102,30 @@ function TimelineBody({ short }: { short: Short }) {
         }}
       />
     </Panel>
+  );
+}
+
+/** The empty row that shows while media is dragged: let go on it to start a new layer (or a new sound row). */
+function GhostRow({ lane, active }: { lane: Lane; active: boolean }) {
+  const video = lane.ghost === 'video';
+  return (
+    <div className="flex" style={{ height: lane.height }} data-ghost-row={lane.ghost}>
+      <div
+        className="sticky left-0 z-10 flex shrink-0 items-center gap-1 border-r border-b border-border bg-surface px-2 text-[10px] font-semibold text-accent-text"
+        style={{ width: HEADER_W }}
+      >
+        <Plus size={12} />
+        {video ? 'New layer' : 'New audio'}
+      </div>
+      <div
+        className={cn(
+          'pointer-events-none flex flex-1 items-center border-b border-dashed px-3 text-[11px]',
+          active ? 'border-accent bg-accent-soft text-text' : 'border-accent/50 bg-accent/5 text-muted',
+        )}
+      >
+        {video ? 'Drop here to put it on its own new layer, above the others' : 'Drop here to add only its sound on a new audio row'}
+      </div>
+    </div>
   );
 }
 

@@ -943,20 +943,57 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       exec<string[]>(
         `[...document.querySelectorAll('[data-text-block]')].map((b) => b.style.transform + '|' + b.style.opacity + '|' + [...b.querySelectorAll('span')].slice(0, 6).map((s) => s.style.transform + s.style.opacity).join(','))`,
       );
-    const a = await snap();
-    await sleep(450);
-    const b = await snap();
-    await sleep(450);
-    const c = await snap();
+    // Only the cards on screen play: bring the hook titles (animated ones) into view first.
+    await exec(
+      `[...document.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent.trim().toLowerCase() === 'hook titles')?.scrollIntoView({ block: 'start' })`,
+    );
+    await sleep(400);
+    // The cards share one loop with a pause at the end: look over a whole turn of it, so the pause is not what is seen.
+    const frames: string[][] = [];
+    for (let i = 0; i < 9; i++) {
+      frames.push(await snap());
+      await sleep(450);
+    }
+    const a = frames[0]!;
     out['textCards'] = {
       cards: a.length,
-      moving: a.filter((x, i) => x !== b[i] || b[i] !== c[i]).length,
-      placed: await exec<number>(
-        `new Set([...document.querySelectorAll('[data-text-preview] > div:last-child')].map((d) => d.style.top)).size`,
+      moving: a.filter((_, i) => frames.some((f) => f[i] !== a[i])).length,
+      // How wide each card is next to its height: the text cards are compact strips, not tall screens.
+      wide: await exec<number>(
+        `Math.min(...[...document.querySelectorAll('[data-text-preview][data-compact]')].map((d) => d.getBoundingClientRect().width / d.getBoundingClientRect().height))`,
       ),
     };
-    await sleep(400);
+    await waitFor(
+      'settled text',
+      `[...document.querySelectorAll('[data-text-block]')].filter((b) => { const r = b.getBoundingClientRect(); return r.top > 100 && r.bottom < 560 && Number(b.style.opacity) > 0.95; }).length >= 2`,
+      15_000,
+    );
     await shot('21a-text-presets-animated-dark');
+    // The headlines: compact cards with their words drawn (a blank picture would mean the fonts or the card failed).
+    await exec(
+      `[...document.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent.trim().toLowerCase() === 'headlines')?.scrollIntoView({ block: 'start' })`,
+    );
+    await sleep(900);
+    out['headlines'] = await exec<{ tiles: number; drawn: number }>(
+      `(() => { const c = [...document.querySelectorAll('[data-headline-tile] canvas')]; return { tiles: c.length, drawn: c.filter((k) => { if (!k.width || !k.height) return false; const d = k.getContext('2d').getImageData(0, 0, k.width, k.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) return true; return false; }).length }; })()`,
+    );
+    await shot('21a1-text-headlines-dark');
+    // The serif, impact and place styles further down the list (the pictures wait until their first card has settled).
+    for (const [title, name] of [
+      ['Serif and editorial', '21b0-text-serif-dark'],
+      ['Impact and glow', '21b1-text-impact-dark'],
+    ] as const) {
+      await exec(
+        `[...document.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent.trim().toLowerCase() === ${JSON.stringify(title.toLowerCase())})?.scrollIntoView({ block: 'start' })`,
+      );
+      await sleep(500);
+      await waitFor(
+        'settled text lower down',
+        `(() => { const top = [...document.querySelectorAll('[data-text-block]')].filter((b) => b.getBoundingClientRect().top > 140 && b.getBoundingClientRect().top < 400); return top.filter((b) => Number(b.style.opacity) > 0.95).length >= 2; })()`,
+        12_000,
+      );
+      await shot(name);
+    }
 
     // 2. Safe zones as each app's screen (the pictures are taken in the content step too).
     await exec(`${T}.playback.setSafeZoneId('tiktok'); ${T}.playback.setSafeZones(true)`);
@@ -1055,18 +1092,35 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const options = await exec<string>(`${T}.stillPng(${T}.editor.activeShort().id, 2e6)`);
     await writeFile(join(request.dir, '23z-hook-viral-options.png'), Buffer.from(options, 'base64'));
 
-    // The Text tab: the text styles first, the cards and stories under them on the same backdrop.
+    // The Text tab: the text styles on their backdrop (the list is brought back to the top first).
     await tab('Text');
-    await sleep(1200);
+    await exec(
+      `[...document.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent.trim().toLowerCase() === 'hook titles')?.scrollIntoView({ block: 'start' })`,
+    );
+    await sleep(400);
+    await waitFor(
+      'settled text',
+      `[...document.querySelectorAll('[data-text-block]')].filter((b) => { const r = b.getBoundingClientRect(); return r.top > 100 && r.bottom < 560 && Number(b.style.opacity) > 0.95; }).length >= 2`,
+      10_000,
+    );
     await shot('24y-text-tab-styles-dark');
+    // The cards are not in the Text tab any more: they are in Graphics, under the social, review and data graphics.
+    out['textTabCards'] = await exec<number>(`document.querySelectorAll('[data-card-thumb]').length`);
+    await tab('Graphics');
+    await waitFor('graphic tiles', `document.querySelectorAll('[data-graphic-tile]').length >= 12`, 15_000);
+    await sleep(900);
+    out['graphicTiles'] = await exec<{ tiles: number; drawn: number; kinds: string[] }>(
+      `(() => { const c = [...document.querySelectorAll('[data-graphic-tile] canvas')]; const drawn = c.filter((k) => { if (!k.width || !k.height) return false; const d = k.getContext('2d').getImageData(0, 0, k.width, k.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) return true; return false; }).length; return { tiles: c.length, drawn, kinds: [...new Set([...document.querySelectorAll('[data-graphic-tile]')].map((b) => b.getAttribute('data-graphic-tile')))] }; })()`,
+    );
+    await shot('24x-graphics-tab-top-dark');
     out['cardThumbs'] = await exec<number>(`document.querySelectorAll('[data-card-thumb]').length`);
     out['cardButtons'] = await exec<number>(`document.querySelectorAll('button[aria-label^="Add card"]').length`);
     out['cardsAfterStyles'] = await exec<boolean>(
-      `(() => { const t = document.querySelector('[data-text-preview]'); const c = document.querySelector('[data-card-thumb]'); return !!t && !!c && !!(t.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); })()`,
+      `(() => { const t = document.querySelector('[data-graphic-tile]'); const c = document.querySelector('[data-card-thumb]'); return !!t && !!c && !!(t.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); })()`,
     );
     await exec(`document.querySelector('[data-card-thumb]')?.scrollIntoView({ block: 'start' })`);
     await sleep(900);
-    await shot('24z-text-tab-cards-dark');
+    await shot('24z-graphics-tab-cards-dark');
 
     // 6. A template put on the short being edited: the clip is framed, a switch takes it off, the fields change the card.
     await exec(`${T}.editor.createShortFromSource(${JSON.stringify(videoId)})`);
@@ -1755,6 +1809,44 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(300);
     out['edgeTransitions'] = { ...edgeStart, edgeCount };
 
+    // 5a3. Dragging media over the timeline shows empty rows; dropping on one starts a new layer, or a new sound row. Picture and sound
+    // never share a row.
+    {
+      const savedTracks = await exec<string>(`JSON.stringify(${T}.editor.activeShort().tracks)`);
+      const counts = (): Promise<{ video: number; audio: number; mixed: boolean; topItems: number; lastAudioItems: number }> =>
+        exec(
+          `(() => { const t = ${T}.editor.activeShort().tracks; const v = t.filter((x) => x.kind === 'video'); const a = t.filter((x) => x.kind === 'audio'); return { video: v.length, audio: a.length, mixed: t.some((x) => x.items.some((i) => i.type !== x.kind)), topItems: v[v.length - 1].items.length, lastAudioItems: a[a.length - 1].items.length }; })()`,
+        );
+      const dropAt = async (type: string, rowKind: string | null): Promise<void> => {
+        await exec(
+          `(() => { try { const sc = document.querySelector('[data-timeline-scroller]'); const row = ${rowKind ? `document.querySelector('[data-ghost-row="${rowKind}"]')` : 'null'}; const r = (row ?? sc).getBoundingClientRect(); const dt = window.__mdt ?? (window.__mdt = new DataTransfer()); dt.setData('application/x-clipper-media', ${id}); (row ?? sc).dispatchEvent(new DragEvent('${type}', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.x + Math.max(160, r.width / 2), clientY: r.y + r.height / 2 })); return 'ok'; } catch (e) { return 'ERR ' + e.message; } })()`,
+        ).then((r) => {
+          if (r !== 'ok') log.error('dropAt', r);
+        });
+        await sleep(250);
+      };
+      const before = await counts();
+      await dropAt('dragover', null);
+      const shown = await exec<{ video: boolean; audio: boolean }>(
+        `({ video: !!document.querySelector('[data-ghost-row="video"]'), audio: !!document.querySelector('[data-ghost-row="audio"]') })`,
+      );
+      await dropAt('dragover', 'video');
+      await dropAt('drop', 'video');
+      const afterVideo = await counts();
+      const ghostGone = await exec<boolean>(`!document.querySelector('[data-ghost-row]')`);
+      await dropAt('dragover', null);
+      await dropAt('dragover', 'audio');
+      await dropAt('drop', 'audio');
+      const afterAudio = await counts();
+      await exec(`window.dispatchEvent(new DragEvent('dragend'))`);
+      await exec(`${T}.editor.commitShort('Restore tracks', (s) => ({ ...s, tracks: JSON.parse(${JSON.stringify(savedTracks)}) }))`);
+      // The dropped clips were selected; put the selection back on the clip the rest of this flow works on.
+      await exec(`${T}.editor.select([${cid}], { linked: false })`);
+      await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(rid)})`);
+      await sleep(300);
+      out['newLayer'] = { before, shown, afterVideo, ghostGone, afterAudio };
+    }
+
     // 5b. Reset frame: made a circle and moved by hand, one click puts it back the way the layout has it.
     await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(rid)})`);
     await dragElement(`[data-window="${rid}"]`, -60, -70);
@@ -1875,7 +1967,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     // 8. A text template goes straight on the timeline: no dialog, no video asked for.
     const videosBefore = await items('video');
     const textBefore = await items('text');
-    await tab('Text');
+    await tab('Graphics');
     await waitFor('card tiles', `document.querySelectorAll('button[aria-label^="Add card"]').length >= 14`, 15_000);
     out['cardTiles'] = await exec<string[]>(
       `[...document.querySelectorAll('button[aria-label^="Add card"]')].map((b) => b.getAttribute('aria-label'))`,
@@ -1885,7 +1977,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     out['galleryHasText'] = await exec<boolean>(
       `!!document.querySelector('button[aria-label="Canvas Quote / fact card"], button[aria-label="Canvas Would you rather"]')`,
     );
-    await tab('Text');
+    await tab('Graphics');
     await sleep(600);
     await shot('19f-text-tab-cards-dark');
     await exec(`document.querySelector('button[aria-label="Add card Quote / fact card"]').click()`);
@@ -1900,7 +1992,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       videosAdded: (await items('video')) - videosBefore,
     };
     // Another card from the same tab.
-    await tab('Text');
+    await tab('Graphics');
     await sleep(400);
     const textClick = await items('text');
     await exec(`document.querySelector('button[aria-label="Add card Would you rather"]').click()`);
@@ -1913,7 +2005,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       ),
     };
     // A post card: just the card, over the clip that is there.
-    await tab('Text');
+    await tab('Graphics');
     await sleep(400);
     const textMid = await items('text');
     const tweetClicked = await exec<boolean>(
@@ -2709,8 +2801,8 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       `[...document.querySelectorAll('[role=dialog][aria-label="Performance lab"] button')].map((b) => (b.textContent ?? '').trim()).filter(Boolean)`,
     );
     await shot('11-lab-dark');
-    // Theme button cycles dark → light.
-    await exec(`document.querySelector('[aria-label^="Dark theme"]')?.click()`);
+    // The theme is chosen in Settings now; switch it the same way.
+    await exec(`${T}.app.getState().setTheme('light')`);
     await waitFor('light theme', `document.documentElement.dataset.theme === 'light'`, 5000);
     await clickButton('Close', '[role=dialog][aria-label="Performance lab"]');
     await waitFor('editor view', `document.querySelector('[role=tablist][aria-label=Library]')`, 5000);

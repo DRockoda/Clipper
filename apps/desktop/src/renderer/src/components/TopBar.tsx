@@ -1,6 +1,5 @@
-import { Badge, Button, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from '@clipper/ui';
-import { ChevronDown, Download, FlaskConical, Keyboard, Monitor, Moon, RefreshCw, Scissors, Settings, Share, Sun } from 'lucide-react';
-import type { ThemeSource } from '../../../shared/ipc';
+import { Badge, Button, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from '@clipper/ui';
+import { ChevronDown, Download, FlaskConical, RefreshCw, Scissors, Share } from 'lucide-react';
 import { queueSummary } from '../editor/ExportQueue';
 import {
   closeProject,
@@ -22,15 +21,9 @@ import { useApp } from '../store';
 /** Width reserved on the right for the native minimise/maximise/close buttons. */
 const WINDOW_CONTROLS_WIDTH = 138;
 
-const NEXT_THEME: Record<ThemeSource, ThemeSource> = { dark: 'light', light: 'system', system: 'dark' };
-const THEME_LABEL: Record<ThemeSource, string> = { dark: 'Dark theme', light: 'Light theme', system: 'Match Windows theme' };
-
 const openDialog = (d: 'settings' | 'shortcuts' | 'lab'): void => useApp.getState().openDialog(d);
 
 export function TopBar() {
-  const theme = useApp((s) => s.theme);
-  const setTheme = useApp((s) => s.setTheme);
-
   return (
     <header className="drag relative flex h-10 shrink-0 items-center gap-2 border-b border-border bg-surface pl-3">
       <div className="flex items-center gap-2">
@@ -42,7 +35,6 @@ export function TopBar() {
 
       <div className="no-drag ml-2 flex min-w-0 items-center gap-0.5">
         <FileAndEditMenus />
-        <ViewMenu />
         <HelpMenu />
       </div>
 
@@ -54,15 +46,6 @@ export function TopBar() {
         <ProfileSwitcher />
         <ExportButton />
         <UpdateChip />
-        <IconButton label={`${THEME_LABEL[theme]} (click to change)`} onClick={() => setTheme(NEXT_THEME[theme])}>
-          {theme === 'dark' ? <Moon size={16} /> : theme === 'light' ? <Sun size={16} /> : <Monitor size={16} />}
-        </IconButton>
-        <IconButton label="Keyboard shortcuts (?)" onClick={() => openDialog('shortcuts')}>
-          <Keyboard size={16} />
-        </IconButton>
-        <IconButton label="Settings (Ctrl+,)" onClick={() => openDialog('settings')}>
-          <Settings size={16} />
-        </IconButton>
       </div>
       <div style={{ width: WINDOW_CONTROLS_WIDTH }} className="h-full shrink-0" />
     </header>
@@ -164,30 +147,13 @@ function FileAndEditMenus() {
   );
 }
 
-function ViewMenu() {
-  const theme = useApp((s) => s.theme);
-  const setTheme = useApp((s) => s.setTheme);
-  return (
-    <Menu>
-      <MenuButton>View</MenuButton>
-      <MenuContent>
-        <MenuLabel>Theme</MenuLabel>
-        {(['dark', 'light', 'system'] as const).map((t) => (
-          <MenuItem key={t} onSelect={() => setTheme(t)}>
-            {THEME_LABEL[t]}
-            {theme === t ? '  ✓' : ''}
-          </MenuItem>
-        ))}
-      </MenuContent>
-    </Menu>
-  );
-}
-
 function HelpMenu() {
+  const version = useApp((s) => s.updater?.currentVersion);
   return (
     <Menu>
       <MenuButton>Help</MenuButton>
       <MenuContent>
+        <MenuLabel>{version ? `The Clipper v${version}` : 'The Clipper'}</MenuLabel>
         <MenuItem shortcut="?" onSelect={() => openDialog('shortcuts')}>
           Keyboard shortcuts
         </MenuItem>
@@ -312,13 +278,8 @@ function UpdateChip() {
           <Badge tone="warning">Update check failed</Badge>
         </Tooltip>
       );
-    case 'disabled':
-      return (
-        <Tooltip content={status.message ?? 'Automatic updates are off'}>
-          <Badge>v{status.currentVersion}</Badge>
-        </Tooltip>
-      );
     default:
-      return <span className="px-2 text-[11px] text-subtle">v{status.currentVersion}</span>;
+      // Nothing to show: the version lives in the Help menu.
+      return null;
   }
 }

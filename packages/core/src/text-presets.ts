@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { defaultCardData } from './cards';
 import { createId } from './ids';
 import { createTrack, newTextItem } from './project';
 import {
@@ -6,6 +7,7 @@ import {
   TextAnimationSchema,
   TextStyleSchema,
   type Canvas,
+  type CardValue,
   type Short,
   type TextAnimation,
   type TextItem,
@@ -76,7 +78,7 @@ export function safeMaxWidth(canvas: Pick<Canvas, 'width' | 'height'>): number {
 // Text library
 // ---------------------------------------------------------------------------------------------
 
-export type TextCategory = 'hook' | 'subtitle' | 'lower-third' | 'callout' | 'animated';
+export type TextCategory = 'hook' | 'subtitle' | 'lower-third' | 'callout' | 'animated' | 'editorial' | 'impact';
 
 export const TEXT_CATEGORIES: ReadonlyArray<{ id: TextCategory; label: string }> = [
   { id: 'hook', label: 'Hook titles' },
@@ -84,6 +86,8 @@ export const TEXT_CATEGORIES: ReadonlyArray<{ id: TextCategory; label: string }>
   { id: 'lower-third', label: 'Lower thirds' },
   { id: 'callout', label: 'Callouts' },
   { id: 'animated', label: 'Animated' },
+  { id: 'editorial', label: 'Serif and editorial' },
+  { id: 'impact', label: 'Impact and glow' },
 ];
 
 export interface TextPreset {
@@ -214,16 +218,6 @@ export const TEXT_PRESETS: readonly TextPreset[] = [
     duration: 4_000_000,
   },
   {
-    id: 'lt-minimal',
-    name: 'Minimal',
-    category: 'lower-third',
-    content: 'Tokyo, 6 am',
-    style: { font: 'Inter', weight: 500, size: 50, shadow: { color: '#000000', blur: 12, x: 0, y: 3 } },
-    animation: { in: anim('fade', 400_000), out: anim('fade', 400_000) },
-    placement: 'lower-third',
-    duration: 4_000_000,
-  },
-  {
     id: 'lt-label',
     name: 'Label',
     category: 'lower-third',
@@ -320,10 +314,239 @@ export const TEXT_PRESETS: readonly TextPreset[] = [
     placement: 'center',
     duration: 3_000_000,
   },
+  // Serif and editorial
+  {
+    id: 'ed-serif-colour',
+    name: 'Serif and colour',
+    category: 'editorial',
+    content: 'absolutely gold',
+    style: {
+      font: 'Playfair Display',
+      weight: 700,
+      italic: true,
+      size: 112,
+      highlightWords: [1],
+      highlight: { color: '#ff8a3d', box: null },
+      shadow: { color: '#000000', blur: 14, x: 0, y: 3 },
+    },
+    animation: { in: anim('squeeze', 500_000), out: anim('fade', 300_000) },
+    placement: 'center',
+    duration: 3_000_000,
+  },
+  {
+    id: 'ed-quote-card',
+    name: 'Quote card',
+    category: 'editorial',
+    content: '“Done is better than perfect.”',
+    style: {
+      font: 'Playfair Display',
+      weight: 500,
+      size: 72,
+      lineHeight: 1.2,
+      color: '#141414',
+      box: { color: '#ffffff', opacity: 1, padding: 44, radius: 6 },
+      maxWidth: 0.74,
+    },
+    animation: { in: anim('fade', 500_000), out: anim('fade', 350_000) },
+    placement: 'center',
+    duration: 3_500_000,
+  },
+  {
+    id: 'ed-script',
+    name: 'Script',
+    category: 'editorial',
+    content: 'meet dreamers',
+    style: {
+      font: 'Dancing Script',
+      weight: 700,
+      size: 140,
+      highlightWords: [1],
+      highlight: { color: '#ffb36b', box: null },
+      shadow: { color: '#000000', blur: 14, x: 0, y: 4 },
+    },
+    animation: { in: anim('cascade', 800_000), out: anim('fade', 300_000) },
+    placement: 'center',
+    duration: 3_000_000,
+  },
+  // Impact and glow
+  {
+    id: 'im-big-word',
+    name: 'Big word',
+    category: 'impact',
+    content: 'BUILD',
+    style: { font: 'Montserrat', weight: 900, size: 230, shadow: { color: '#ffffff', blur: 26, x: 0, y: 0 } },
+    animation: { in: anim('zoom-slam', 300_000), out: anim('fade', 250_000) },
+    placement: 'center',
+    duration: 2_500_000,
+  },
+  {
+    id: 'im-quoted',
+    name: 'Quoted',
+    category: 'impact',
+    content: '“WAIT”',
+    style: { font: 'Archivo Black', weight: 400, size: 150, shadow: { color: '#000000', blur: 18, x: 0, y: 5 } },
+    animation: { in: anim('rise', 600_000), out: anim('fade', 250_000) },
+    placement: 'center',
+    duration: 2_500_000,
+  },
+  {
+    id: 'im-underlined',
+    name: 'Underlined',
+    category: 'impact',
+    content: 'essential',
+    style: { font: 'Montserrat', weight: 800, size: 160, underline: true, shadow: { color: '#000000', blur: 14, x: 0, y: 4 } },
+    animation: { in: anim('rise', 600_000), out: anim('fade', 250_000) },
+    placement: 'center',
+    duration: 2_500_000,
+  },
+  {
+    id: 'im-glass',
+    name: 'Glass pill',
+    category: 'impact',
+    content: 'a weekend away',
+    style: { font: 'Poppins', weight: 600, size: 72, box: { color: '#ffffff', opacity: 0.22, padding: 28, radius: 60 } },
+    animation: { in: anim('scale-up', 400_000), out: anim('fade', 250_000) },
+    placement: 'center',
+    duration: 3_000_000,
+  },
+  {
+    id: 'im-two-tone',
+    name: 'Two-tone stack',
+    category: 'impact',
+    content: 'Oak Studio',
+    style: {
+      font: 'Poppins',
+      weight: 800,
+      size: 112,
+      highlightWords: [1],
+      highlight: { color: '#ffd400', box: null },
+      shadow: { color: '#000000', blur: 14, x: 0, y: 4 },
+    },
+    animation: { in: anim('word-by-word', 600_000), out: anim('fade', 250_000) },
+    placement: 'center',
+    duration: 3_000_000,
+  },
+  // Places
+  {
+    id: 'loc-pin',
+    name: 'Pin',
+    category: 'lower-third',
+    content: '📍 Lisbon',
+    style: { font: 'Poppins', weight: 700, size: 56, box: { color: '#0f1115', opacity: 0.92, padding: 22, radius: 44 } },
+    animation: { in: anim('scale-up', 350_000), out: anim('fade', 250_000) },
+    placement: 'lower-third',
+    duration: 3_500_000,
+  },
+  // Name tags
+  {
+    id: 'lt-spaced',
+    name: 'Spaced caps',
+    category: 'lower-third',
+    content: 'Priya Nair',
+    style: {
+      font: 'Montserrat',
+      weight: 700,
+      size: 48,
+      uppercase: true,
+      letterSpacing: 0.2,
+      shadow: { color: '#000000', blur: 14, x: 0, y: 3 },
+    },
+    animation: { in: anim('fade', 500_000), out: anim('fade', 400_000) },
+    placement: 'lower-third',
+    duration: 4_000_000,
+  },
+  {
+    id: 'lt-poster',
+    name: 'Poster name',
+    category: 'lower-third',
+    content: 'TARA LINDQVIST',
+    style: { font: 'Anton', weight: 400, size: 96, uppercase: true, lineHeight: 1, shadow: { color: '#000000', blur: 14, x: 0, y: 4 } },
+    animation: { in: anim('slide', 450_000), out: anim('fade', 300_000) },
+    placement: 'lower-third',
+    duration: 4_000_000,
+  },
 ];
 
 export function textPreset(id: string): TextPreset | undefined {
   return TEXT_PRESETS.find((p) => p.id === id);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Headlines
+// ---------------------------------------------------------------------------------------------
+
+/** A headline (a card with up to three lines in their own sizes) as it comes in the Text tab. */
+export interface HeadlinePreset {
+  id: string;
+  name: string;
+  data: Record<string, CardValue>;
+  animation: Partial<TextAnimation>;
+  duration: Micros;
+}
+
+export const HEADLINE_PRESETS: readonly HeadlinePreset[] = [
+  {
+    id: 'headline-editorial',
+    name: 'Editorial',
+    data: { variant: 'editorial', line1: 'The', line2: 'beauty', line3: 'of slowing down', color: '#ffffff' },
+    animation: { in: anim('fade', 600_000), out: anim('fade', 350_000) },
+    duration: 3_500_000,
+  },
+  {
+    id: 'headline-statement',
+    name: 'Statement',
+    data: { variant: 'statement', line1: 'Stop waiting.', line2: 'Start\ncreating.', line3: '', color: '#ffffff' },
+    animation: { in: anim('slide', 450_000), out: anim('fade', 300_000) },
+    duration: 3_500_000,
+  },
+  {
+    id: 'headline-classic',
+    name: 'Classic',
+    data: { variant: 'classic', line1: '', line2: 'Can this turn the fight around?', line3: '', color: '#ffffff', accent: '#ff3d8b' },
+    animation: { in: anim('pop', 350_000), out: anim('fade', 300_000) },
+    duration: 3_500_000,
+  },
+  {
+    id: 'headline-stack',
+    name: 'Stack',
+    data: {
+      variant: 'stack',
+      line1: 'New episode',
+      line2: 'Big ideas',
+      line3: 'every Thursday at nine',
+      color: '#ffffff',
+      accent: '#ffd400',
+    },
+    animation: { in: anim('zoom-slam', 320_000), out: anim('fade', 300_000) },
+    duration: 3_500_000,
+  },
+  {
+    id: 'headline-script',
+    name: 'Script and bold',
+    data: { variant: 'script', line1: 'meet the', line2: 'dreamers', line3: '', color: '#ffffff', accent: '#ffb36b' },
+    animation: { in: anim('scale-up', 450_000), out: anim('fade', 300_000) },
+    duration: 3_500_000,
+  },
+  {
+    id: 'headline-boxed',
+    name: 'Boxed',
+    data: { variant: 'boxed', line1: 'The rule', line2: 'Do less, but do it well.', line3: '', color: '#101114', accent: '#ff3d8b' },
+    animation: { in: anim('slide', 450_000), out: anim('fade', 300_000) },
+    duration: 3_500_000,
+  },
+];
+
+/** A new headline item for the short's frame, in the upper part of the picture. */
+export function headlineItem(preset: HeadlinePreset, options: { start: Micros; canvas: Pick<Canvas, 'width' | 'height'> }): TextItem {
+  const { x, y } = placementFor('upper-third', options.canvas);
+  return newTextItem({
+    start: options.start,
+    duration: preset.duration,
+    content: preset.name,
+    card: { kind: 'headline', data: { ...defaultCardData('headline'), ...preset.data } },
+    animation: TextAnimationSchema.parse(preset.animation),
+    transform: { x, y, scale: 1, rotation: 0, opacity: 1, flipH: false, flipV: false },
+  });
 }
 
 /** A new text item from a library preset (or a saved style), placed for the short's frame. */

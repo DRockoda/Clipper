@@ -477,6 +477,61 @@ export const BUILTIN_TEXT_ANIMATIONS: TextAnimationDef[] = [
     },
     loop: (phase, i, count) => st({ dy: -0.12 * Math.sin(TAU * (phase - i / Math.max(8, count / 2))) }),
   },
+  {
+    type: 'zoom-slam',
+    name: 'Zoom slam',
+    slots: ['in', 'out'],
+    unit: 'block',
+    defaultDuration: 300_000,
+    state: (p) => {
+      const q = clamp01(p);
+      return st({ scale: 1 + 1.2 * (1 - easeOut(q)), opacity: clamp01(q * 4) });
+    },
+  },
+  {
+    type: 'rise',
+    name: 'Rise',
+    slots: ['in', 'out'],
+    unit: 'char',
+    defaultDuration: 700_000,
+    state: (p, i, count) => {
+      const q = stagger(p, i, count, 5);
+      return st({ dy: (1 - easeOut(q)) * 0.5, opacity: clamp01(q * 1.5) });
+    },
+  },
+  {
+    type: 'cascade',
+    name: 'Cascade',
+    slots: ['in', 'out'],
+    unit: 'word',
+    defaultDuration: 800_000,
+    state: (p, i, count) => {
+      const q = stagger(p, i, count, 1.5);
+      return st({ dy: (1 - easeOut(q)) * 0.7, opacity: clamp01(q * 2) });
+    },
+  },
+  {
+    type: 'drop',
+    name: 'Drop',
+    slots: ['in', 'out'],
+    unit: 'block',
+    defaultDuration: 500_000,
+    state: (p) => {
+      const q = clamp01(p);
+      return st({ dy: -(1 - bounceOut(q)) * 1.2, opacity: clamp01(q * 5) });
+    },
+  },
+  {
+    type: 'squeeze',
+    name: 'Squeeze',
+    slots: ['in', 'out'],
+    unit: 'block',
+    defaultDuration: 500_000,
+    state: (p) => {
+      const q = clamp01(p);
+      return st({ scale: 1.35 - 0.35 * easeOut(q), opacity: easeOut(q) });
+    },
+  },
 ];
 
 let registered = false;

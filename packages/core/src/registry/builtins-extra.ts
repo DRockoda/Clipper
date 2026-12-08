@@ -454,4 +454,57 @@ export const EXTRA_TRANSITIONS: TransitionDef[] = [
     defaultDuration: 500_000,
     params: [dirs('up')],
   },
+  {
+    type: 'wink',
+    name: 'Wink',
+    kind: 'video',
+    description: 'The picture closes like an eyelid and opens on the next clip.',
+    defaultDuration: 700_000,
+    params: [],
+  },
+  {
+    type: 'stretch',
+    name: 'Stretch',
+    kind: 'video',
+    description: 'The picture is pulled out into a smear, and the next clip snaps back in.',
+    defaultDuration: 500_000,
+    params: [
+      select(
+        'axis',
+        'Stretches',
+        [
+          ['horizontal', 'Sideways'],
+          ['vertical', 'Up and down'],
+        ],
+        'horizontal',
+      ),
+      n('strength', 'Strength', 0, 1, 0.5, pct),
+    ],
+  },
+  {
+    type: 'flip',
+    name: 'Flip',
+    kind: 'video',
+    description: 'The clip turns like a card to show the next one on its back.',
+    defaultDuration: 700_000,
+    params: [
+      select(
+        'direction',
+        'Turns toward',
+        [
+          ['left', 'Left'],
+          ['right', 'Right'],
+        ],
+        'left',
+      ),
+    ],
+  },
+  {
+    type: 'film-burn',
+    name: 'Film burn',
+    kind: 'video',
+    description: 'A warm light leak burns across the cut, like old film.',
+    defaultDuration: 700_000,
+    params: [n('amount', 'Strength', 0, 1, 0.8, pct)],
+  },
 ];

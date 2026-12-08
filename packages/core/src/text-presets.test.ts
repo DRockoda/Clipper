@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createShort, newTextItem, newVideoItem } from './project';
 import { registerBuiltins, textAnimationDef } from './registry';
+import { cardDef, defaultCardData } from './cards';
+import { GRAPHIC_GROUPS, GRAPHIC_PRESETS, graphicItem } from './graphics';
 import {
+  headlineItem,
+  HEADLINE_PRESETS,
   insertText,
   placementFor,
   PresetsFileSchema,
@@ -88,5 +92,57 @@ describe('presets file', () => {
     });
     expect(ok.effects[0]!.effects[0]!.enabled).toBe(true);
     expect(() => PresetsFileSchema.parse({ effects: [{ id: 'p', name: '', effects: [] }] })).toThrow();
+  });
+});
+
+describe('headlines', () => {
+  it('comes in several looks that each make a card text item', () => {
+    expect(HEADLINE_PRESETS.length).toBeGreaterThanOrEqual(6);
+    for (const h of HEADLINE_PRESETS) {
+      const item = headlineItem(h, { start: 0, canvas: { width: 1080, height: 1920 } });
+      expect(item.card?.kind).toBe('headline');
+      expect(item.card?.data['variant']).toBe(h.data['variant']);
+      expect(item.duration).toBeGreaterThan(0);
+    }
+    expect(new Set(HEADLINE_PRESETS.map((h) => h.id)).size).toBe(HEADLINE_PRESETS.length);
+  });
+});
+
+describe('graphics', () => {
+  it('has a card for every graphic, with its own look, and puts it on the timeline as one item', () => {
+    expect(GRAPHIC_PRESETS.length).toBeGreaterThanOrEqual(15);
+    expect(new Set(GRAPHIC_PRESETS.map((g) => g.id)).size).toBe(GRAPHIC_PRESETS.length);
+    for (const g of GRAPHIC_PRESETS) {
+      expect(cardDef(g.kind)).toBeDefined();
+      expect(GRAPHIC_GROUPS.some((x) => x.id === g.group)).toBe(true);
+      const item = graphicItem(g, { start: 0, canvas: { width: 1080, height: 1920 } });
+      expect(item.card?.kind).toBe(g.kind);
+      expect(item.duration).toBe(g.duration);
+    }
+  });
+
+  it('gives each graphic of one kind a different look, so no two tiles are the same picture', () => {
+    const looks = GRAPHIC_PRESETS.map((g) => JSON.stringify([g.kind, { ...defaultCardData(g.kind), ...g.data }]));
+    expect(new Set(looks).size).toBe(looks.length);
+  });
+
+  it('keeps the text styles distinct: no two share a font, weight, size, colour and animation', () => {
+    const seen = new Set<string>();
+    for (const p of TEXT_PRESETS) {
+      const s = p.style;
+      const key = JSON.stringify([
+        s.font,
+        s.weight,
+        s.size,
+        s.color,
+        s.uppercase,
+        s.italic,
+        !!s.box,
+        s.strokes?.length ?? 0,
+        p.animation?.in?.type,
+      ]);
+      expect(seen.has(key)).toBe(false);
+      seen.add(key);
+    }
   });
 });
