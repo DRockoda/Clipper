@@ -93,7 +93,7 @@ describe('speaker layouts', () => {
     expect(win.dst.x + win.dst.width).toBeLessThan(1);
     expect(win.dst.y + win.dst.height).toBeLessThan(1);
     expect(win.dst.x).toBeGreaterThan(0.5);
-    expect(win.radius).toBeGreaterThan(0);
+    expect(win.radius).toBe(0);
     expect(win.border).not.toBeNull();
     const tl = rearrange({ ...l, params: { ...l.params, pipCorner: 'top-left' } }, canvas, wide).regions[1]!;
     expect(tl.dst.x).toBeLessThan(0.1);
@@ -586,5 +586,20 @@ describe('resizing a rectangle by its handles', () => {
   it('never gets smaller than the minimum', () => {
     const tiny = resizeRect(r0, 'w', { x: 0.9, y: 0.3 });
     expect(tiny.width).toBeGreaterThanOrEqual(0.04 - 1e-9);
+  });
+});
+
+describe('the small window of a picture in picture', () => {
+  it('starts with square corners and its frame in the corner of the source, not where a speaker was', () => {
+    const stack = buildLayout('stack', canvas, wide);
+    const pip = buildLayout('pip', canvas, wide, stack);
+    expect(pip.regions[1]!.radius).toBe(0);
+    const small = pip.regions[1]!.src;
+    expect(small.x + small.width).toBeGreaterThan(0.9);
+    expect(small.y + small.height).toBeGreaterThan(0.9);
+    // Going on from a picture in picture keeps the frame the user placed.
+    const moved = { ...pip, regions: pip.regions.map((r, i) => (i === 1 ? { ...r, src: { ...r.src, x: 0.3, y: 0.2 } } : r)) };
+    const again = buildLayout('pip', canvas, wide, moved);
+    expect(again.regions[1]!.src.x).toBeCloseTo(0.3, 3);
   });
 });

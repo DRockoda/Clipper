@@ -114,14 +114,10 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
   const layout = item.layout;
   const canvas = short.canvas;
 
-  // A margin around the source frame keeps the handles of a frame that touches its edge fully in view.
-  const g = layerGeometry({ width: width - 2 * EDGE_ROOM, height: height - 2 * EDGE_ROOM }, source, {
-    transform: { ...DEFAULT_TRANSFORM },
-    crop: { ...DEFAULT_CROP },
-    fit: 'fit',
-  });
-  const left = EDGE_ROOM + g.cx - g.width / 2;
-  const top = EDGE_ROOM + g.cy - g.height / 2;
+  // The picture is drawn under this overlay exactly like this, so a frame lies right over what it frames.
+  const g = layerGeometry({ width, height }, source, { transform: { ...DEFAULT_TRANSFORM }, crop: { ...DEFAULT_CROP }, fit: 'fit' });
+  const left = g.cx - g.width / 2;
+  const top = g.cy - g.height / 2;
   const toScreen = (r: UvRect): UvRect => ({
     x: left + r.x * g.width,
     y: top + r.y * g.height,
@@ -247,14 +243,7 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
   };
 
   return (
-    <div
-      ref={rootRef}
-      className="absolute inset-0 overflow-hidden"
-      data-source-rects
-      onPointerMove={onMove}
-      onPointerUp={onUp}
-      onPointerCancel={onUp}
-    >
+    <div ref={rootRef} className="absolute inset-0" data-source-rects onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
       <div className="pointer-events-none absolute inset-0 bg-black/45" />
       <div
         className="pointer-events-none absolute"
@@ -354,9 +343,6 @@ type WindowDrag =
   | { kind: 'pan'; region: string; x0: number; y0: number; src: UvRect; dst: UvRect; item: VideoItem; local: Micros }
   | { kind: 'zoom'; region: string; src: UvRect; cx: number; cy: number; d0: number; item: VideoItem; local: Micros }
   | { kind: 'divider'; item: VideoItem };
-
-/** Screen pixels left around the source frame on the draw-speakers screen, so the handles on its edge can be grabbed. */
-const EDGE_ROOM = 12;
 
 /** Screen pixels within which a window snaps to the frame's centre and edges. */
 const SNAP = 6;

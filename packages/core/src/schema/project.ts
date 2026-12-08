@@ -305,7 +305,7 @@ export const LayoutParamsSchema = z.object({
   pipY: z.number().nullable().default(null),
   /** Distance from the canvas edge, pixels on a 1080-wide canvas. */
   pipMargin: z.number().nonnegative().default(40),
-  pipRadius: z.number().nonnegative().default(28),
+  pipRadius: z.number().nonnegative().default(0),
   pipBorder: z.number().nonnegative().default(6),
   pipShadow: z.boolean().default(true),
 });

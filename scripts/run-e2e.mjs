@@ -388,8 +388,8 @@ function checkFrames() {
       m.start.p.pipX === null &&
       m.start.p.pipAspect === 1 &&
       Math.abs(m.start.w - m.start.h) < 1 &&
-      m.start.shape === 'rounded',
-    'frames: a picture-in-picture window starts square in its corner',
+      m.start.shape === 'square',
+    'frames: a picture-in-picture window starts as a square with square corners in its corner',
   );
   check(
     m.handles?.handles === 8 && m.handles.radius === 0,
@@ -427,7 +427,7 @@ function checkFrames() {
       m.reset.movedBefore === true &&
       m.reset.pipX === null &&
       Math.abs(m.reset.pipSize - 0.38) < 1e-6 &&
-      m.reset.radius === 28 &&
+      m.reset.radius === 0 &&
       m.reset.mode === 'pip',
     'frames: "Reset" puts a moved and rounded picture-in-picture window back in its corner with its default look',
   );

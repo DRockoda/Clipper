@@ -381,7 +381,15 @@ export function buildLayout(mode: LayoutMode, canvas: Size, source: Size, previo
     return {
       id: old?.id ?? `r${i + 1}`,
       name: regionName(mode, i, slots.length),
-      src: bestSrc(mode, i, slots.length, dstPixels(slot.dst, canvas), source, old?.src),
+      // A face camera is a small part of the picture, in a corner: it starts there, not where another layout had a speaker.
+      src: bestSrc(
+        mode,
+        i,
+        slots.length,
+        dstPixels(slot.dst, canvas),
+        source,
+        mode === 'pip' && i > 0 && (previous ? baseOf(previous) : undefined) !== 'pip' ? undefined : old?.src,
+      ),
       dst: slot.dst,
       radius: slot.radius,
       border: slot.border,
