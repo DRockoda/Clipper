@@ -30,7 +30,18 @@ import type { CSSProperties, ReactNode } from 'react';
  * and the bar along the bottom, drawn with the icons and sample words so it is easy to judge where text can go. There
  * are no plain shaded boxes: a zone the app has no stand-in for shows nothing (and is not offered, see `hasSafeZoneLook`).
  */
-export function SafeZones({ zone, width }: { zone: SafeZone; width: number; height?: number }) {
+/**
+ * `screen` lays the stand-in out on a whole phone screen of any height (the preview window): the icons keep their size,
+ * the top rows sit under the status bar and the bottom bar above the gesture area, all in the same pixels as `width`.
+ */
+export interface PhoneScreen {
+  width: number;
+  height: number;
+  top: number;
+  bottom: number;
+}
+
+export function SafeZones({ zone, width, screen }: { zone: SafeZone; width: number; height?: number; screen?: PhoneScreen }) {
   const mock = zoneLook(zone);
   if (!mock) return null;
   return (
@@ -39,7 +50,7 @@ export function SafeZones({ zone, width }: { zone: SafeZone; width: number; heig
       data-safe-zone={zone.id}
       data-safe-zone-mock={mock ? zone.id : undefined}
     >
-      <Mock zone={zone} width={width} look={mock} />
+      <Mock zone={zone} width={width} look={mock} screen={screen} />
     </div>
   );
 }
@@ -73,7 +84,7 @@ interface Unit {
 
 const SHADOW: CSSProperties = { filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.55))' };
 
-function Mock({ zone, width, look }: { zone: SafeZone; width: number; look: Look }) {
+function Mock({ zone, width, look, screen }: { zone: SafeZone; width: number; look: Look; screen?: PhoneScreen }) {
   const [topR, railR, capR, navR] = zone.regions as [Region, Region, Region, Region];
   const pc = (v: number): string => `${v * 100}%`;
   const px = width / 100;
@@ -84,30 +95,55 @@ function Mock({ zone, width, look }: { zone: SafeZone; width: number; look: Look
     ),
   };
   const box = (r: Region): CSSProperties => ({ left: pc(r.x), top: pc(r.y), width: pc(r.w), height: pc(r.h) });
+  // On a phone screen the rows keep the size they have on a 9:16 frame of that width and hug the top or the bottom.
+  const ref = screen ? (screen.width * 16) / 9 : 0;
+  const place = (r: Region, edge: 'top' | 'bottom'): CSSProperties =>
+    !screen
+      ? box(r)
+      : {
+          left: r.x * screen.width,
+          width: r.w * screen.width,
+          height: r.h * ref,
+          ...(edge === 'top' ? { top: screen.top + r.y * ref } : { bottom: screen.bottom + (1 - r.y - r.h) * ref }),
+        };
+  const navBox: CSSProperties = screen
+    ? { left: 0, width: screen.width, bottom: 0, height: navR.h * ref + screen.bottom, paddingBottom: screen.bottom }
+    : box(navR);
   return (
     <div className="absolute inset-0 text-white" style={{ fontSize: Math.max(7, px * 3.1), lineHeight: 1.25 }}>
       {/* The feed darkens a little behind the writing, as the real apps do. */}
       <div
         className="absolute inset-x-0 bottom-0"
-        style={{ top: pc(capR.y - 0.08), background: 'linear-gradient(transparent, rgba(0,0,0,0.5))' }}
+        style={
+          screen
+            ? {
+                top: 'auto',
+                height: screen.bottom + (1 - capR.y + 0.08) * ref,
+                background: 'linear-gradient(transparent, rgba(0,0,0,0.5))',
+              }
+            : { top: pc(capR.y - 0.08), background: 'linear-gradient(transparent, rgba(0,0,0,0.5))' }
+        }
       />
       <div
         className="absolute inset-x-0 top-0"
-        style={{ height: pc(topR.h + 0.06), background: 'linear-gradient(rgba(0,0,0,0.32), transparent)' }}
+        style={{
+          height: screen ? screen.top + (topR.y + topR.h + 0.06) * ref : pc(topR.h + 0.06),
+          background: 'linear-gradient(rgba(0,0,0,0.32), transparent)',
+        }}
       />
-      <div className="absolute flex items-center justify-center" style={{ ...box(topR), ...SHADOW }}>
+      <div className="absolute flex items-center justify-center" style={{ ...place(topR, 'top'), ...SHADOW }}>
         {look.top(u)}
       </div>
-      <div className="absolute flex flex-col items-center justify-end" style={{ ...box(railR), gap: px * 2.4, ...SHADOW }}>
+      <div className="absolute flex flex-col items-center justify-end" style={{ ...place(railR, 'bottom'), gap: px * 2.4, ...SHADOW }}>
         {look.rail(u)}
       </div>
       <div
         className="absolute flex flex-col justify-end"
-        style={{ ...box(capR), padding: `0 ${px * 3}px ${px * 1.5}px`, gap: px * 1, ...SHADOW }}
+        style={{ ...place(capR, 'bottom'), padding: `0 ${px * 3}px ${px * 1.5}px`, gap: px * 1, ...SHADOW }}
       >
         {look.caption(u)}
       </div>
-      <div className="absolute flex items-center justify-around bg-black/75" style={box(navR)}>
+      <div className="absolute flex items-center justify-around bg-black/75" style={navBox}>
         {look.nav(u)}
       </div>
     </div>

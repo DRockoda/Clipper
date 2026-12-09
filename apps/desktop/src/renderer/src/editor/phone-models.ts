@@ -26,6 +26,8 @@ export interface PhoneModel {
   status: StatusBar;
   /** The phone's body colour. */
   body: string;
+  /** What the system keeps for itself on the screen: the status bar on top and the gesture area below. */
+  inset: { top: number; bottom: number };
   /** A home button under the screen (the iPhone SE). */
   homeButton?: boolean;
   /** A gesture bar under the picture (every phone without a home button). */
@@ -44,6 +46,7 @@ export const PHONES: ReadonlyArray<PhoneModel> = [
     bezel: { side: 5, top: 5, bottom: 5 },
     cutout: 'island',
     cutoutSize: { w: 120, h: 35, top: 11 },
+    inset: { top: 59, bottom: 34 },
     status: 'ios-island',
     body: '#3a3b40',
     gestureBar: 'ios',
@@ -59,6 +62,7 @@ export const PHONES: ReadonlyArray<PhoneModel> = [
     bezel: { side: 5, top: 5, bottom: 5 },
     cutout: 'island',
     cutoutSize: { w: 124, h: 36, top: 11 },
+    inset: { top: 59, bottom: 34 },
     status: 'ios-island',
     body: '#5b5750',
     gestureBar: 'ios',
@@ -73,6 +77,7 @@ export const PHONES: ReadonlyArray<PhoneModel> = [
     radius: 0,
     bezel: { side: 16, top: 70, bottom: 76 },
     cutout: 'none',
+    inset: { top: 20, bottom: 0 },
     status: 'ios-classic',
     body: '#16161a',
     homeButton: true,
@@ -88,6 +93,7 @@ export const PHONES: ReadonlyArray<PhoneModel> = [
     bezel: { side: 4, top: 4, bottom: 4 },
     cutout: 'punch',
     cutoutSize: { w: 15, h: 15, top: 12 },
+    inset: { top: 34, bottom: 24 },
     status: 'android',
     body: '#55585e',
     gestureBar: 'android',
@@ -103,6 +109,7 @@ export const PHONES: ReadonlyArray<PhoneModel> = [
     bezel: { side: 5, top: 5, bottom: 5 },
     cutout: 'punch',
     cutoutSize: { w: 16, h: 16, top: 13 },
+    inset: { top: 36, bottom: 24 },
     status: 'android',
     body: '#2b2d30',
     gestureBar: 'android',
@@ -118,6 +125,7 @@ export const PHONES: ReadonlyArray<PhoneModel> = [
     bezel: { side: 8, top: 11, bottom: 20 },
     cutout: 'drop',
     cutoutSize: { w: 34, h: 15, top: 0 },
+    inset: { top: 30, bottom: 24 },
     status: 'android',
     body: '#1a1c20',
     gestureBar: 'android',

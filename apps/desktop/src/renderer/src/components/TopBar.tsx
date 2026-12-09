@@ -1,5 +1,5 @@
-import { Badge, Button, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from '@clipper/ui';
-import { ChevronDown, Download, FlaskConical, RefreshCw, Scissors, Share } from 'lucide-react';
+import { Badge, Button, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from '@clipper/ui';
+import { ChevronDown, Download, FlaskConical, Play, RefreshCw, Scissors, Share } from 'lucide-react';
 import { queueSummary } from '../editor/ExportQueue';
 import {
   closeProject,
@@ -15,6 +15,7 @@ import {
   useEditor,
 } from '../state/editor';
 import { useExports } from '../state/exports';
+import { setPhonePreview } from '../state/phone-preview';
 import { applyProfile, openProfileManager, setActiveProfile, useActiveProfile, useProfiles } from '../state/profiles';
 import { useApp } from '../store';
 
@@ -44,6 +45,7 @@ export function TopBar() {
 
       <div className="no-drag flex items-center gap-1">
         <ProfileSwitcher />
+        <PreviewButton />
         <ExportButton />
         <UpdateChip />
       </div>
@@ -221,6 +223,16 @@ function ProfileSwitcher() {
         </MenuItem>
       </MenuContent>
     </Menu>
+  );
+}
+
+/** Opens the Preview window: the short on a phone. */
+function PreviewButton() {
+  const ready = useEditor((s) => !!s.doc?.project.shorts.some((sh) => sh.tracks.some((t) => t.items.length > 0)));
+  return (
+    <IconButton label="Preview on a phone" disabled={!ready} onClick={() => setPhonePreview({ open: true })}>
+      <Play size={16} fill="currentColor" />
+    </IconButton>
   );
 }
 

@@ -1,11 +1,11 @@
 import { create } from 'zustand';
 
-/** The "preview on a phone" panel: whether it is open, which phone, and whether the picture fills the screen. */
+/** The "preview on a phone" window: whether it is open, which phone, and whether the picture fills the screen. */
 interface PhonePreviewState {
   open: boolean;
   deviceId: string;
-  /** Fill the screen like a feed does (the sides are cropped) instead of fitting the whole frame. */
-  fill: boolean;
+  /** What Play covers: the part between the anchors, or the whole short. */
+  scope: 'region' | 'all';
 }
 
 const KEY = 'clipper.phonePreview';
@@ -13,9 +13,13 @@ const KEY = 'clipper.phonePreview';
 function read(): PhonePreviewState {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<PhonePreviewState>;
-    return { open: v.open === true, deviceId: typeof v.deviceId === 'string' ? v.deviceId : 'iphone-18-pro-max', fill: v.fill !== false };
+    return {
+      open: false,
+      deviceId: typeof v.deviceId === 'string' ? v.deviceId : 'iphone-18-pro-max',
+      scope: v.scope === 'all' ? 'all' : 'region',
+    };
   } catch {
-    return { open: false, deviceId: 'iphone-18-pro-max', fill: true };
+    return { open: false, deviceId: 'iphone-18-pro-max', scope: 'region' };
   }
 }
 

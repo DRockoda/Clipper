@@ -1405,8 +1405,13 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
         i.focus();
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(value)});
         i.dispatchEvent(new Event('input', { bubbles: true }));
-        i.blur();
       })()`);
+      // Let React take the typed text before the field loses focus (the value is committed on blur).
+      await sleep(120);
+      // (focusout, as typeInto does: a window without focus fires no blur of its own)
+      await exec(
+        `(() => { const l = [...document.querySelectorAll('label')].find((x) => x.querySelector('span')?.textContent.trim() === ${JSON.stringify(label)}); l?.querySelector('input')?.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); })()`,
+      );
       await sleep(300);
     };
     const counter = (): Promise<Record<string, unknown>> =>
@@ -1419,7 +1424,15 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await typeNumber('Decimals', '1');
     await typeNumber('Number', '36.5');
     const typedDecimal = await counter();
-    out['bigNumber'] = { typedWhole, typedDecimal };
+    out['bigNumber'] = {
+      typedWhole,
+      typedDecimal,
+      shown: await exec(
+        `[...document.querySelectorAll('label')].filter((x) => x.querySelector('span')?.textContent.trim() === 'Number').map((l) => l.querySelector('input')?.value)`,
+      ),
+      selected: await exec(`${T}.state().selection.length`),
+    };
+    await shot('24r-bignumber-typed');
     // Undo it all, so what follows starts as it did.
     for (let i = 0; i < 12; i++) {
       if (!(await exec<boolean>(`${T}.editor.activeShort().tracks.some((t) => t.items.some((i) => i.type === 'text'))`))) break;
@@ -1427,27 +1440,77 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       await sleep(150);
     }
 
-    // The phone preview: a phone with the real screen shape shows the picture, for every model.
+    // The Preview window: a phone with the real screen shape shows the picture, for every model.
     await exec(`${T}.editor.setMode('timeline')`);
     await sleep(300);
     await exec(`document.querySelector('button[aria-label="Preview on a phone"]').click()`);
-    await waitFor('phone panel', `document.querySelector('[data-phone-preview] canvas')`, 10_000);
+    await waitFor('phone window', `document.querySelector('[data-phone-preview] canvas')`, 10_000);
     const phoneDrawn = (): Promise<boolean> =>
       exec<boolean>(
         `(() => { const k = document.querySelector('[data-phone-canvas]'); if (!k || !k.width) return false; const d = k.getContext('2d').getImageData(0, 0, k.width, k.height).data; let lit = 0; for (let i = 0; i < d.length; i += 64) if (d[i] + d[i + 1] + d[i + 2] > 60) lit++; return lit > 200; })()`,
       );
-    const phones: Record<string, unknown> = {};
-    const models = await exec<string[]>(`[...document.querySelectorAll('[data-phone-preview] select option')].map((o) => o.value)`);
-    for (const id of models) {
-      await exec(
-        `(() => { const s = document.querySelector('[data-phone-preview] select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(id)}); s.dispatchEvent(new Event('change', { bubbles: true })); })()`,
+    const pick = (label: string, value: string): Promise<unknown> =>
+      exec(
+        `(() => { const s = document.querySelector('select[aria-label=${JSON.stringify(label)}]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(value)}); s.dispatchEvent(new Event('change', { bubbles: true })); })()`,
       );
+    const phones: Record<string, unknown> = {};
+    const models = await exec<string[]>(`[...document.querySelectorAll('select[aria-label="Phone"] option')].map((o) => o.value)`);
+    for (const id of models) {
+      await pick('Phone', id);
       await sleep(700);
       phones[id] = await phoneDrawn();
       if (id === 'iphone-18-pro-max' || id === 'iphone-se' || id === 'galaxy-a16') await shot(`24p-phone-${id}`);
     }
     out['phones'] = phones;
-    await exec(`document.querySelector('button[aria-label="Close the phone preview"]').click()`);
+    // The whole frame shows on a taller phone: bars above and below, the picture across the full width.
+    await pick('Phone', 'galaxy-a16');
+    await sleep(700);
+    out['phoneFit'] = await exec(
+      `(() => { const k = document.querySelector('[data-phone-canvas]'); const c = k.getContext('2d'); const px = (x, y) => { const d = c.getImageData(x, y, 1, 1).data; return d[0] + d[1] + d[2]; }; const w = k.width, h = k.height; return { topBar: px(Math.floor(w / 2), 2), bottomBar: px(Math.floor(w / 2), h - 3), left: px(1, Math.floor(h / 2)), right: px(w - 2, Math.floor(h / 2)), middle: px(Math.floor(w / 2), Math.floor(h / 2)), w, h }; })()`,
+    );
+
+    // Safe zones inside the window: on, they are laid over the phone's picture.
+    await pick('Phone', 'iphone-18-pro-max');
+    await clickButton('On', '[data-phone-preview]');
+    await sleep(600);
+    out['phoneSafeZones'] = await exec<boolean>(`!!document.querySelector('[data-phone-preview] [data-safe-zone]')`);
+    await shot('24q-phone-safe-zones');
+    for (const id of ['iphone-se', 'galaxy-a16', 'pixel-9-pro']) {
+      await pick('Phone', id);
+      await sleep(700);
+      await shot(`24q-phone-safe-zones-${id}`);
+    }
+    await pick('Phone', 'iphone-18-pro-max');
+    await sleep(300);
+    await clickButton('Off', '[data-phone-preview]');
+
+    // Play: with anchors the region is offered and plays between them; "Whole short" runs past them.
+    const dur = await exec<number>(`${T}.core.shortDuration(${T}.editor.activeShort())`);
+    const anchors = { start: Math.round(dur * 0.25), end: Math.round(dur * 0.5) };
+    await exec(`document.querySelector('button[aria-label="Close the preview (Esc)"]').click()`);
+    await sleep(300);
+    await exec(
+      `${T}.editor.updateShort(${T}.editor.activeShort().id, 'Move the anchors', (s) => ${T}.core.withRange(s, ${anchors.start}, ${anchors.end}))`,
+    );
+    await sleep(300);
+    await exec(`document.querySelector('button[aria-label="Preview on a phone"]').click()`);
+    await waitFor('phone window again', `document.querySelector('[data-phone-play]')`, 10_000);
+    // The choice is remembered between runs: ask for the region.
+    await clickButton('Region', '[data-phone-preview]');
+    await sleep(300);
+    const regionBtn = await exec<string>(`document.querySelector('[data-phone-play]').textContent`);
+    const where = (): Promise<{ time: number; playing: boolean }> =>
+      exec(`(() => { const s = ${T}.playback.usePlayback.getState(); return { time: s.time, playing: s.playing }; })()`);
+    await exec(`document.querySelector('[data-phone-play]').click()`);
+    await sleep(3200);
+    const regionEnd = await where();
+    await clickButton('Whole short', '[data-phone-preview]');
+    await sleep(300);
+    await exec(`document.querySelector('[data-phone-play]').click()`);
+    await sleep(4800);
+    const wholeEnd = await where();
+    out['phonePlay'] = { regionBtn, anchors, dur, regionEnd, wholeEnd };
+    await exec(`document.querySelector('button[aria-label="Close the preview (Esc)"]').click()`);
     await sleep(300);
     return out;
   };

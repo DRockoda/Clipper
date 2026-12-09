@@ -725,6 +725,21 @@ function checkUi() {
     Object.keys(ph).length >= 6 && 'iphone-18-pro-max' in ph && Object.values(ph).every((v) => v === true),
     `ui: the phone preview draws the picture on every phone model (${Object.keys(ph).length}: ${JSON.stringify(ph)})`,
   );
+  const pf = u.phoneFit ?? {};
+  check(
+    pf.topBar < 30 && pf.bottomBar < 30 && pf.left > 60 && pf.right > 60 && pf.middle > 60,
+    `ui: the whole frame shows on a tall phone: black bars above and below, the picture across the full width (${JSON.stringify(pf)})`,
+  );
+  const pp = u.phonePlay ?? {};
+  check(u.phoneSafeZones === true, 'ui: the safe zones can be laid over the picture in the phone window');
+  check(
+    typeof pp.regionBtn === 'string' &&
+      pp.regionBtn.includes('selected region') &&
+      pp.regionEnd?.playing === false &&
+      Math.abs(pp.regionEnd.time - pp.anchors.end) < 80_000 &&
+      pp.wholeEnd?.time > pp.anchors.end + 0.3 * (pp.dur - pp.anchors.end),
+    `ui: Play in the phone window runs the selected region, and the whole short when asked (${JSON.stringify(pp)})`,
+  );
   const bn = u.bigNumber ?? {};
   check(
     bn.typedWhole?.kind === 'bignumber' && bn.typedWhole.value === 9250 && bn.typedDecimal?.value === 36.5,

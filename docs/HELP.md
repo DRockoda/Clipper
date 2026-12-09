@@ -92,7 +92,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Safe zones.** The grid button above the preview lays a stand-in of the app on top of your video: for TikTok, Instagram Reels or YouTube Shorts you see the tabs along the top, the like, comment and share buttons down the right, the name, caption and sound at the bottom left, and the bar along the bottom, drawn with the real kind of icons and sample words. Keep your text and faces clear of those. Pick which app to show next to the button, or right-click the preview.
 
-**Phone preview.** The phone button above the preview opens a panel beside it that shows your short on a phone, with the real shape of the screen, its camera cutout, status bar and bezel, playing along with the preview. Pick the phone from the list: iPhone 18 Pro Max (shown with the 17 Pro Max screen until Apple publishes its own), iPhone 16 Pro, iPhone SE, Galaxy S25 Ultra, Galaxy A16 and Pixel 9 Pro. **Fill** crops the sides of a tall phone like a feed does; **Fit** shows the whole frame with bars. It is only a view: edit in the preview as usual.
+**Preview.** The play-icon button next to **Export** in the top bar opens a window that shows your short on a phone, with the real shape of the screen, its camera cutout, status bar and bezel. Pick the phone from the list: iPhone 18 Pro Max (shown with the 17 Pro Max screen until Apple publishes its own), iPhone 16 Pro, iPhone SE, Galaxy S25 Ultra, Galaxy A16 and Pixel 9 Pro. The whole frame always shows (it fits the phone's width, with bars above and below on a taller screen). **Play** plays the **Region** (the part between the start and end anchors on the timeline, offered once you have moved them) or the **Whole short**; the bar under the phone moves through it. **Safe zones** can be turned on there and set to TikTok, Instagram Reels or YouTube Shorts: the app's tabs, buttons, caption and bar are laid over the whole phone screen, under that phone's status bar and above its gesture bar or home button, with icons at the size a phone shows them, so a narrow phone looks more crowded than a wide one. `Space` plays and pauses, `Esc` closes. It is only a view: edit in the preview as usual.
 
 **Play and pause.** The play controls (start, previous frame, play / pause, next frame, end, and the time) sit centred right under the preview. `Space` works anywhere. Undo and redo, and in Source mode the In / Out buttons, are in the bar above the timeline.
 
@@ -144,7 +144,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 - **A track label (V1, A1…):** Lock, Hide or Mute, add a track, and delete the track (with its clips; one Undo brings it back).
 - **A file in Media:** Open in Source, Add to the short at the playhead, Make a new short from it, Show in folder, Relink, and Remove from the project.
 - **A short in the Shorts tab:** Open in the timeline, Rename, Duplicate, Export and Delete.
-- **The preview:** Play, back to the start, the phone preview, safe zones on or off and for which app, and the playback resolution.
+- **The preview:** Play, back to the start, safe zones on or off and for which app, and the playback resolution.
 - **A text style in the Text tab:** Add at the playhead, and Delete for your own styles.
 
 ---

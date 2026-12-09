@@ -67,6 +67,7 @@ export class TimelinePlayer {
   private readonly planner = new AudioPlanner();
   private tickNo = 0;
   private disposed = false;
+  private wholeShort = false;
   private lastEmitted = -1;
   private sync = { frames: 0, sumLag: 0, maxLag: 0, late: 0 };
   onTime?: (micros: number, playing: boolean) => void;
@@ -98,6 +99,11 @@ export class TimelinePlayer {
       if (this.playingState) this.startAudio(this.now(), 0.03);
     };
     this.raf = requestAnimationFrame(this.tick);
+  }
+
+  /** Plays the whole short instead of the part between the anchors (the phone window's choice). */
+  setWholeShort(whole: boolean): void {
+    this.wholeShort = whole;
   }
 
   /** Draws the current frame again on the next tick (the phone panel opened and wants a picture). */
@@ -149,6 +155,7 @@ export class TimelinePlayer {
   /** Where playback starts and stops, seconds: the part between the anchors (the whole short without them). */
   private bounds(): { start: number; end: number } {
     if (!this.short) return { start: 0, end: 0 };
+    if (this.wholeShort) return { start: 0, end: shortDuration(this.short) / 1e6 };
     const r = shortRange(this.short);
     return { start: r.start / 1e6, end: r.end / 1e6 };
   }

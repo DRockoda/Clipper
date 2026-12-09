@@ -1,26 +1,69 @@
-import type { Short } from '@clipper/core';
-import { IconButton } from '@clipper/ui';
-import { BatteryFull, Signal, Wifi, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
+import { formatTimecode, frameShape, hasRange, shortDuration, shortRange, type Short } from '@clipper/core';
+import { Button, IconButton } from '@clipper/ui';
+import { BatteryFull, Pause, Play, Signal, Wifi, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useContent } from '../state/content';
+import { getPlayer, pause, seek, setSafeZoneId, setSafeZones, togglePlay, usePlayback } from '../state/playback';
 import { phoneBridge, setPhonePreview, usePhonePreview } from '../state/phone-preview';
 import { Segmented, useElementSize } from './common';
 import { PHONES, phoneModel, type PhoneModel } from './phone-models';
+import { hasSafeZoneLook, SafeZones } from './SafeZones';
 
 const MAKERS = ['Apple', 'Samsung', 'Google'] as const;
 
+/** The width an app's icons are sized for, in points: the same on every phone. */
+const APP_WIDTH = 412;
+
 /**
- * The short on a phone: the picture the preview draws, shown on a screen with the real proportions of
- * the chosen phone, its cutout, status bar and bezel. It only shows: editing happens in the preview.
+ * The Preview window: the short on a phone with the real proportions of the chosen phone, its cutout,
+ * status bar and bezel, a choice of what Play covers (the part between the anchors or the whole short)
+ * and the safe zones laid over the picture. It only shows: editing happens in the preview.
  */
 export function PhonePreview({ short }: { short: Short | null }) {
   const deviceId = usePhonePreview((s) => s.deviceId);
-  const fill = usePhonePreview((s) => s.fill);
+  const scopeSetting = usePhonePreview((s) => s.scope);
+  const time = usePlayback((s) => s.time);
+  const playing = usePlayback((s) => s.playing);
+  const safeZones = usePlayback((s) => s.safeZones);
+  const safeZoneId = usePlayback((s) => s.safeZoneId);
+  const allZones = useContent((s) => s.library.safeZones);
   const phone = phoneModel(deviceId);
   const boxRef = useRef<HTMLDivElement>(null);
   const box = useElementSize(boxRef);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const portrait = !!short && short.canvas.height > short.canvas.width;
-  const crop = fill && portrait;
+  const ranged = !!short && hasRange(short);
+  const scope = ranged ? scopeSetting : 'all';
+  const duration = short ? shortDuration(short) : 0;
+  const bounds = short && scope === 'region' ? shortRange(short) : { start: 0, end: duration };
+  const zones = short && portrait ? allZones.filter((z) => z.aspect === frameShape(short.canvas) && hasSafeZoneLook(z)) : [];
+  const zone = zones.find((z) => z.id === safeZoneId) ?? zones[0] ?? null;
+  const fps = short?.canvas.fps ?? { num: 30, den: 1 };
+
+  const close = useCallback((): void => {
+    pause();
+    setPhonePreview({ open: false });
+  }, []);
+
+  // What Play covers while the window is open; the preview behind it goes back to the anchors afterwards.
+  useEffect(() => {
+    const player = getPlayer();
+    player?.setWholeShort(scope === 'all');
+    return () => player?.setWholeShort(false);
+  }, [scope]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') close();
+      else if (e.key === ' ' && !(e.target as HTMLElement | null)?.closest('input, select, button')) {
+        e.preventDefault();
+        e.stopPropagation();
+        togglePlay();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [close]);
 
   // Points to pixels: the whole phone fits the box.
   const totalW = phone.width + phone.bezel.side * 2;
@@ -45,14 +88,14 @@ export function PhonePreview({ short }: { short: Short | null }) {
       ctx.fillRect(0, 0, w, h);
       const sa = src.width / src.height;
       const da = w / h;
-      // Fill covers the screen (the sides are cropped); fit shows the whole frame with bars.
-      const matchHeight = sa > da === crop;
+      // The whole frame always shows: it fits the screen's width (or its height, for a wide short), with bars where it does not reach.
+      const matchHeight = sa <= da;
       const dh = matchHeight ? h : w / sa;
       const dw = matchHeight ? h * sa : w;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
     },
-    [k, phone.width, phone.height, crop],
+    [k, phone.width, phone.height],
   );
 
   useEffect(() => {
@@ -63,59 +106,166 @@ export function PhonePreview({ short }: { short: Short | null }) {
     };
   }, [draw]);
 
+  // The app's screen (tabs, buttons, caption, bar) fills the whole phone screen, under the status bar and above the gesture area.
+  // Its icons keep the size they have on a phone (the same on every model: a narrow phone is simply more crowded).
+  const screenW = phone.width * k;
+  const screenH = phone.height * k;
+  const overlay: ReactNode =
+    safeZones && zone && portrait ? (
+      <SafeZones
+        zone={zone}
+        width={APP_WIDTH * k}
+        screen={{ width: screenW, height: screenH, top: phone.inset.top * k, bottom: phone.inset.bottom * k }}
+      />
+    ) : null;
+
+  const play = (): void => {
+    const end = bounds.end;
+    // From the start when the position is outside the part to play (or at its end).
+    if (time < bounds.start - 1000 || time >= end - 10_000) seek(bounds.start);
+    togglePlay();
+  };
+
   return (
-    <aside
-      className="flex w-[250px] shrink-0 flex-col gap-2 border-l border-border py-3 pr-3 pl-3"
-      aria-label="Preview on a phone"
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Preview"
       data-phone-preview
     >
-      <div className="flex items-center gap-1">
-        <select
-          className="h-7 min-w-0 flex-1 rounded-md border border-border bg-surface-2 px-1.5 text-xs text-text outline-none"
-          value={phone.id}
-          onChange={(e) => setPhonePreview({ deviceId: e.target.value })}
-          aria-label="Phone"
-        >
-          {MAKERS.map((maker) => (
-            <optgroup key={maker} label={maker === 'Apple' ? 'Apple' : maker === 'Samsung' ? 'Samsung (Android)' : 'Google (Android)'}>
-              {PHONES.filter((p) => p.maker === maker).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-        <IconButton label="Close the phone preview" size="sm" onClick={() => setPhonePreview({ open: false })}>
-          <X size={14} />
-        </IconButton>
+      <div className="flex h-[min(92vh,860px)] w-[min(820px,96vw)] flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-panel">
+        <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+          <h2 className="text-sm font-semibold">Preview</h2>
+          <IconButton label="Close the preview (Esc)" size="sm" onClick={close}>
+            <X size={15} />
+          </IconButton>
+        </div>
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col bg-canvas/60">
+            <div ref={boxRef} className="relative flex min-h-0 flex-1 items-center justify-center p-3" data-phone-box>
+              {k > 0 && <Phone phone={phone} k={k} canvasRef={canvasRef} overlay={overlay} />}
+            </div>
+            <div className="flex items-center gap-3 border-t border-border bg-surface px-4 py-2.5">
+              <Button
+                size="sm"
+                variant="primary"
+                icon={playing ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
+                disabled={!short || duration === 0}
+                onClick={play}
+                aria-label={playing ? 'Pause' : 'Play'}
+                data-phone-play
+              >
+                {playing ? 'Pause' : scope === 'region' ? 'Play selected region' : 'Play'}
+              </Button>
+              <input
+                type="range"
+                className="min-w-0 flex-1 accent-[var(--color-accent)]"
+                aria-label="Position"
+                min={bounds.start}
+                max={Math.max(bounds.start + 1, bounds.end)}
+                step={1000}
+                value={Math.min(Math.max(time, bounds.start), bounds.end)}
+                onChange={(e) => seek(Number(e.target.value))}
+              />
+              <span className="tabular font-mono text-xs whitespace-nowrap text-muted">
+                {formatTimecode(Math.max(0, time - bounds.start), fps)} / {formatTimecode(Math.max(0, bounds.end - bounds.start), fps)}
+              </span>
+            </div>
+          </div>
+          <div className="flex w-[240px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-border p-4 text-xs">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold tracking-wider text-subtle uppercase">Phone</span>
+              <select
+                className="h-8 w-full rounded-md border border-border bg-surface-2 px-1.5 text-[13px] text-text outline-none"
+                value={phone.id}
+                onChange={(e) => setPhonePreview({ deviceId: e.target.value })}
+                aria-label="Phone"
+              >
+                {MAKERS.map((maker) => (
+                  <optgroup
+                    key={maker}
+                    label={maker === 'Apple' ? 'Apple' : maker === 'Samsung' ? 'Samsung (Android)' : 'Google (Android)'}
+                  >
+                    {PHONES.filter((p) => p.maker === maker).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <span className="block text-[11px] text-subtle">
+                {phone.inches}″ · {phone.width} × {phone.height}
+                {phone.maker === 'Apple' ? ' pt' : ' dp'}
+                {phone.id === 'iphone-18-pro-max' ? ' (17 Pro Max screen: not out yet)' : ''}
+              </span>
+            </label>
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold tracking-wider text-subtle uppercase">Play</span>
+              <Segmented<'region' | 'all'>
+                value={scope}
+                onChange={(v) => setPhonePreview({ scope: v })}
+                options={[
+                  { value: 'region', label: 'Region', title: 'Only the part between the start and end anchors', disabled: !ranged },
+                  { value: 'all', label: 'Whole short', title: 'From the very start to the very end' },
+                ]}
+              />
+              <span className="block text-[11px] text-subtle">
+                {ranged
+                  ? 'Region is the part between the anchors on the timeline.'
+                  : 'Move the anchors on the timeline ruler to play only a region.'}
+              </span>
+            </div>
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold tracking-wider text-subtle uppercase">Safe zones</span>
+              {portrait && zones.length > 0 ? (
+                <>
+                  <Segmented<'on' | 'off'>
+                    value={safeZones ? 'on' : 'off'}
+                    onChange={(v) => setSafeZones(v === 'on')}
+                    options={[
+                      { value: 'off', label: 'Off' },
+                      { value: 'on', label: 'On', title: 'Lay the app buttons and captions over the picture' },
+                    ]}
+                  />
+                  {zones.length > 1 && zone && (
+                    <select
+                      className="h-8 w-full rounded-md border border-border bg-surface-2 px-1.5 text-[13px] text-text outline-none"
+                      value={zone.id}
+                      onChange={(e) => setSafeZoneId(e.target.value)}
+                      aria-label="Safe zones for"
+                    >
+                      {zones.map((z) => (
+                        <option key={z.id} value={z.id}>
+                          {z.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </>
+              ) : (
+                <span className="block text-[11px] text-subtle">Safe zones are for tall (portrait) shorts.</span>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
-      <Segmented<'fill' | 'fit'>
-        value={crop ? 'fill' : 'fit'}
-        onChange={(v) => setPhonePreview({ fill: v === 'fill' })}
-        options={[
-          {
-            value: 'fill',
-            label: 'Fill',
-            title: 'Fill the screen like a feed does: the sides of a tall phone crop the picture',
-            disabled: !portrait,
-          },
-          { value: 'fit', label: 'Fit', title: 'Show the whole frame, with bars where it does not reach' },
-        ]}
-      />
-      <div ref={boxRef} className="relative flex min-h-0 flex-1 items-center justify-center" data-phone-box>
-        {k > 0 && <Phone phone={phone} k={k} canvasRef={canvasRef} />}
-      </div>
-      <p className="text-center text-[11px] text-subtle">
-        {phone.inches}″ · {phone.width} × {phone.height}
-        {phone.maker === 'Apple' ? ' pt' : ' dp'}
-        {phone.id === 'iphone-18-pro-max' ? ' (17 Pro Max screen)' : ''}
-      </p>
-    </aside>
+    </div>
   );
 }
 
-function Phone({ phone, k, canvasRef }: { phone: PhoneModel; k: number; canvasRef: React.RefObject<HTMLCanvasElement | null> }) {
+function Phone({
+  phone,
+  k,
+  canvasRef,
+  overlay,
+}: {
+  phone: PhoneModel;
+  k: number;
+  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  overlay?: ReactNode;
+}) {
   const { bezel } = phone;
   const px = (v: number): number => Math.round(v * k * 100) / 100;
   const bodyRadius = phone.radius + Math.min(bezel.side, 14) + (phone.radius === 0 ? 44 : 0);
@@ -157,6 +307,7 @@ function Phone({ phone, k, canvasRef }: { phone: PhoneModel; k: number; canvasRe
         }}
       >
         <canvas ref={canvasRef} className="absolute inset-0 size-full" data-phone-canvas />
+        {overlay}
         {/* Status bar */}
         <div
           className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between text-white"
