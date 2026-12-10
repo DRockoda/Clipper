@@ -101,7 +101,10 @@ export function useFavourites(): string[] {
 
 export function toggleFavourite(id: string): Promise<void> {
   const now = settings().favouriteTemplates;
-  return updateSettings({ favouriteTemplates: now.includes(id) ? now.filter((x) => x !== id) : [...now, id] });
+  // A look's light and dark versions are one tile, so they are one favourite.
+  const look = (x: string): string => x.replace(/-(light|dark)$/, '');
+  const others = now.filter((x) => look(x) !== look(id));
+  return updateSettings({ favouriteTemplates: others.length < now.length ? others : [...now, id] });
 }
 
 /** Lengths and sizes of the files in the open project, as templates look them up. */

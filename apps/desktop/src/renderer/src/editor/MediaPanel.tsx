@@ -24,6 +24,9 @@ import { DownloadRow, useVisibleDownloads } from './Downloads';
 import { SITE_NAME } from './LinkImportDialog';
 
 export const MEDIA_DRAG_TYPE = 'application/x-clipper-media';
+/** Added to a media drag so the timeline knows what it holds before the drop (the data itself can't be read until then). */
+export const MEDIA_HAS_PICTURE_TYPE = 'application/x-clipper-has-picture';
+export const MEDIA_HAS_SOUND_TYPE = 'application/x-clipper-has-sound';
 
 const STAGE_LABEL: Record<string, string> = {
   queued: 'Waiting',
@@ -171,6 +174,8 @@ function MediaRow({ media, runtime, selected }: { media: MediaAsset; runtime: Me
       draggable={ready}
       onDragStart={(e) => {
         e.dataTransfer.setData(MEDIA_DRAG_TYPE, media.id);
+        if (media.hasVideo || media.kind === 'image') e.dataTransfer.setData(MEDIA_HAS_PICTURE_TYPE, '1');
+        if (media.hasAudio) e.dataTransfer.setData(MEDIA_HAS_SOUND_TYPE, '1');
         e.dataTransfer.effectAllowed = 'copy';
       }}
       onClick={() => selectMedia(media.id)}

@@ -316,6 +316,9 @@ function withMedia(item: Item, v: { mediaId: string; sourceIn: number }): Item {
 function applyTarget(item: Item, target: SlotTarget, value: SlotValue): Item {
   if (target.path === 'media') return isMediaValue(value) ? withMedia(item, value) : item;
   if (target.path === '@present') return item;
+  // A slot's handle can sit on a picture and on its sound; an effect's setting only goes to the item that has that effect.
+  const effect = /^effects\.(\d+)\./.exec(target.path);
+  if (effect && !item.effects[Number(effect[1])]) return item;
   let v: unknown = value;
   if (typeof value === 'number') v = value * (target.mul ?? 1) + (target.add ?? 0);
   let next = setPath(item, target.path, v);

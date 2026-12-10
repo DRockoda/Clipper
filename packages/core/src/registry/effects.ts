@@ -1,5 +1,5 @@
 import { evalKeyframes } from '../keyframes';
-import type { Effect, Item, ParamValue } from '../schema/project';
+import type { AudioItem, Effect, Item, ParamValue } from '../schema/project';
 import type { Micros } from '../time';
 import { resolveStatic, type ParamDef } from './params';
 
@@ -16,8 +16,9 @@ import { resolveStatic, type ParamDef } from './params';
  * or outside of the masks (`Effect.scope`).
  */
 
-export type EffectCategory = 'blur' | 'color' | 'motion' | 'stylize' | 'distort' | 'fade' | 'key';
-export type EffectKind = 'pixel' | 'geometry' | 'opacity';
+export type EffectCategory = 'blur' | 'color' | 'motion' | 'stylize' | 'distort' | 'fade' | 'key' | 'voice' | 'space' | 'wobble' | 'tone';
+/** 'audio' effects shape the sound; the others change the picture. */
+export type EffectKind = 'pixel' | 'geometry' | 'opacity' | 'audio';
 
 export interface EffectDef {
   type: string;
@@ -27,7 +28,7 @@ export interface EffectDef {
   description: string;
   params: readonly ParamDef[];
   /** Item types it can be added to. */
-  appliesTo: ReadonlyArray<'video' | 'text'>;
+  appliesTo: ReadonlyArray<'video' | 'text' | 'audio'>;
   /** 'post-mask': runs after the masks have cut the picture (it needs the shape's edge). */
   stage?: 'post-mask';
 }
@@ -54,6 +55,10 @@ export const EFFECT_CATEGORIES: ReadonlyArray<{ id: EffectCategory; label: strin
   { id: 'stylize', label: 'Stylize' },
   { id: 'distort', label: 'Distort' },
   { id: 'key', label: 'Keying' },
+  { id: 'voice', label: 'Voice' },
+  { id: 'space', label: 'Echo and space' },
+  { id: 'wobble', label: 'Wobble' },
+  { id: 'tone', label: 'Tone' },
 ];
 
 /** An effect's parameter values at item-local time `local`: defaults, stored values, then keyframes. */
@@ -71,7 +76,15 @@ export function effectValues(effect: Effect, item: Item, local: Micros): Record<
   return out;
 }
 
-/** Enabled effects of an item that the registry knows. */
+/** The sound effects switched on for an audio clip, in order, with their settings. */
+export function audioEffects(item: AudioItem): Array<{ type: string; params: Record<string, ParamValue> }> {
+  return item.effects.flatMap((e) => {
+    const def = effects.get(e.type);
+    return e.enabled && def?.kind === 'audio' ? [{ type: e.type, params: resolveStatic(def.params, e.params) }] : [];
+  });
+}
+
+/** Enabled picture effects of an item that the registry knows. */
 export function activeEffects(item: Item): Array<{ effect: Effect; def: EffectDef }> {
   if (item.type === 'audio') return [];
   const out: Array<{ effect: Effect; def: EffectDef }> = [];

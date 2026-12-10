@@ -45,6 +45,24 @@ const LOOKS: Record<string, (c: Rgb) => Rgb> = {
   },
   vivid: (c) => contrast(saturate(c, 1.38), 0.25),
   faded: (c) => contrast(saturate(lift(c, 0.12, 0.95), 0.85), -0.2),
+  clean: (c) => contrast(saturate(lift([c[0] * 1.02, c[1] * 1.03, c[2] * 1.06], 0.03, 1.02), 1.04), 0.08),
+  fresh: (c) => contrast(saturate([c[0] * 0.98 + 0.02, c[1] * 1.08 + 0.02, c[2] * 1.05 + 0.02], 1.2), 0.08),
+  cream: (c) => contrast(saturate(lift([c[0] * 1.04 + 0.03, c[1] * 1.01 + 0.025, c[2] * 0.93 + 0.02], 0.07, 0.97), 0.85), -0.1),
+  film: (c) => contrast(splitTone(saturate(lift(c, 0.035, 0.96), 0.9), [0.4, 0.56, 0.46], [0.66, 0.55, 0.38], 0.4), 0.28),
+  'game-pop': (c) => contrast(saturate(c.map((v) => v + 0.22 * v * (1 - v) * (1 - v) * 2) as Rgb, 1.3), 0.42),
+  neon: (c) => contrast(splitTone(saturate(c, 1.25), [0.42, 0.28, 0.82], [0.82, 0.4, 0.72], 0.6), 0.22),
+  sunset: (c) => contrast(splitTone(saturate(c, 1.1), [0.55, 0.36, 0.66], [0.84, 0.54, 0.3], 0.55), 0.12),
+  bleach: (c) => {
+    // Bleach bypass: the picture with its own black and white laid over it.
+    const l = luma(c);
+    const over = (v: number): number => (l < 0.5 ? 2 * v * l : 1 - 2 * (1 - v) * (1 - l));
+    return saturate([mix(c[0], over(c[0]), 0.8), mix(c[1], over(c[1]), 0.8), mix(c[2], over(c[2]), 0.8)], 0.5);
+  },
+  noir: (c) => {
+    const l = curve(curve(0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2], 0.5), 0.45);
+    const v = clamp(l * 1.04 - 0.03);
+    return [v, v, v];
+  },
 };
 
 export function lookNames(): string[] {

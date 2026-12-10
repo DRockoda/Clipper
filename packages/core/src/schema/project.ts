@@ -434,6 +434,8 @@ export const AudioItemSchema = ItemBaseSchema.extend({
   /** Noise reduction: plays from a cleaned copy made in the background. */
   denoise: z.enum(['off', 'light', 'strong']).default('off'),
   duck: DuckSchema.prefault({}),
+  /** Sound effects and the sound filter, applied in order. */
+  effects: z.array(EffectSchema).default([]),
   keyframes: KeyframesSchema.default({}),
 });
 

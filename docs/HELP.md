@@ -121,7 +121,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Insert or overwrite.** The mode switch in the timeline toolbar decides whether a new clip pushes the rest along (insert) or replaces what is under it (overwrite). A video dragged from the library onto the timeline always lands at the beginning of the track you drop it on (to put a different video in a window, just add it to the timeline; there is no Replace media).
 
-**Layers.** Pictures and sound live on separate rows, and a row only ever holds one kind: video on V1, V2, V3… (the higher the row, the more it is on top) and sound on A1, A2… (two sounds can share a row when they do not overlap in time). While you drag a video from the library over the timeline, an empty **New layer** row appears above the video rows and a **New audio** row below the sound rows. Let go on **New layer** to put the clip on its own new layer, with its sound on the first sound row that is free (or a new one), so three videos can sit in three layers that all start at the beginning. Let go on **New audio** to add just the clip's sound on a new row. Let go on an existing row to put it there, as before. The rows go away when you drop or cancel the drag.
+**Layers.** Pictures and sound live on separate rows, and a row only ever holds one kind: video on V1, V2, V3… (the higher the row, the more it is on top) and sound on A1, A2… (two sounds can share a row when they do not overlap in time). While you drag media from the library over the timeline, one empty **New layer** row appears at the top. Point at it and the app shows where each part will go: a video with sound gets its new layer at the top and a **New audio** row below the sound rows; a picture or a silent video only needs the layer, and a sound file only the audio row. Let go and the clip lands on those new rows, so three videos can sit in three layers that all start at the beginning. Let go on an existing row to put it there, as before. The rows go away when you drop or cancel the drag.
 
 **Markers.** `M` adds a marker at the playhead. Name them to find places again. `Shift+M` and `Ctrl+Shift+M` jump to the next and previous marker.
 
@@ -214,7 +214,11 @@ Templates that frame your whole video (a post with your video inside, a split sc
 
 ## 8. Effects
 
-Open the **Effects** tab for the library, or use the **+** in the Inspector's Effects section. Drag an effect onto a clip, or select a clip and click the effect. The **search box** at the top of the tab finds effects by name, group or what they do (try "glow", "retro" or "blur"); `Esc` clears it.
+**Video or Audio.** The **Filters**, **Effects** and **Transitions** tabs each have a **Video** and an **Audio** switch at the top. Video tiles show the result on gameplay footage; audio tiles show a waveform of a made-up sample voice run through the same processing your export uses. Hover a video tile to watch it, or an audio tile to hear it.
+
+**Filters.** Under **Video**, the **Filters** tab holds the colour looks, each as a tile: **None**, Cinematic, Teal & orange, Warm, Cool, B&W, Vintage, Vivid, Faded, Clean, Fresh, Cream, Film stock, Game pop, Neon night, Sunset, Silver and Noir, plus any a content pack brings. Hover a tile to see the picture without the filter and then with it. Click a tile to put it on the selected clip (or, with nothing selected, the clip at the playhead), or drag it onto a clip. A clip has one filter at a time, so picking another replaces it, and **None** takes it off. Set how strong it is in the Inspector (**Intensity**).
+
+Open the **Effects** tab for the library, or use the **+** in the Inspector's Effects section. Hover a tile to watch the effect; drag it onto a clip, or select a clip and click the tile. Starter presets and your own presets have tiles too. The **search box** at the top of the tab finds effects by name, group or what they do (try "glow", "retro" or "blur"); `Esc` clears it.
 
 | Group | Effects |
 | --- | --- |
@@ -234,11 +238,25 @@ Open the **Effects** tab for the library, or use the **+** in the Inspector's Ef
 
 Notes: Outline and Drop shadow follow the shape of a mask, so they need a mask (or a layout window) to have an edge to draw around. They are clipped at the edge of the clip's own picture.
 
+### Sound effects and sound filters
+
+Switch the **Effects** or **Filters** tab to **Audio**. Click a tile to put it on the selected sound (selecting a video clip selects its own sound) or, with nothing selected, on the sound at the playhead; or drag it onto an audio clip, or onto a video clip that has sound.
+
+| Group | Sound effects |
+| --- | --- |
+| Voice | Chipmunk, Deep voice, Robot, Megaphone |
+| Echo and space | Echo, Reverb, Underwater, 8D audio (circles between your ears; use headphones) |
+| Wobble | Chorus, Tremolo, Vibrato |
+
+**Sound filters** change the tone: Voice clarity, Bass boost, Bright, Warm, Punchy, Muffled, Phone call, Old radio and Lo-fi. A clip has one at a time, and **None** takes it off.
+
+A sound clip's effects are listed in the Inspector under **Sound effects**, with the same switches, order arrows and settings as picture effects. Echo and reverb ring on for a moment after the clip ends.
+
 ---
 
 ## 9. Transitions
 
-Open the **Transitions** tab, or put the playhead on a cut and press:
+Open the **Transitions** tab (under **Video**, hover a tile to watch the transition from one gameplay clip to another; click it to use the cut nearest the playhead, or drag it onto a cut), or put the playhead on a cut and press:
 
 - `Ctrl+D` for a **cross dissolve** on the picture.
 - `Ctrl+Shift+D` for an audio **cross-fade**.
@@ -246,13 +264,22 @@ Open the **Transitions** tab, or put the playhead on a cut and press:
 
 Available: Cross dissolve, Dip to colour, Slide / push, Slide and fade, Wipe, Diagonal wipe, Clock wipe, Iris, Barn door, Blinds, Checkerboard, Pixelate, Zoom, Cross zoom, Whip pan, Spin, Swirl, Ripple, Light fade, Blur dissolve, Glitch, Flash, **Wink** (a lid closes and opens on the next clip), **Stretch** (the picture is pulled into a smear), **Flip** (the clip turns like a card) and **Film burn** (a warm light leak across the cut). The **search box** at the top of the tab narrows the list. Drop one on a cut, or click the transition on the timeline to change its length and settings in the Inspector.
 
+**Sound transitions** are under **Audio**; hover one to hear it, then click it or drag it onto a cut between two sounds:
+
+- **Cross-fade:** one sound fades into the other at an even loudness.
+- **Straight fade:** a plain linear cross-fade; dips slightly in the middle.
+- **Smooth fade:** a slow start and a quick finish on each side.
+- **Fade out, fade in:** the first sound ends before the next begins.
+- **Muffle sweep:** the first sound goes dull as it leaves, and the next opens up.
+- **Echo out:** the first sound echoes away while the next comes in.
+
 **At the start or end of a clip.** A transition does not need a second clip. Drop one on the **start** or the **end** of a clip (or put the playhead near it and press `Ctrl+D`) and the picture comes in from nothing, or goes out to nothing: a dissolve is a fade in or fade out, a wipe or slide reveals or hides the clip, and on a clip above another track whatever lies under it shows through. The same goes for sound: a cross-fade at the start of an audio clip is a fade in, at the end a fade out. Such a transition sits inside the clip (at its start it begins with the clip, at its end it finishes with it), and you change its length by dragging its inner edge or in the Inspector; the clip's own edge can still be trimmed. It goes away if another clip is put against that edge, because it is then a cut.
 
 ---
 
 ## 10. Audio
 
-Select a clip with sound and use the Inspector's **Audio** section:
+Select a clip with sound and use the Inspector's **Audio** section (for voice changers, echo and tone filters see [Sound effects and sound filters](#sound-effects-and-sound-filters)):
 
 - **Volume** (dB) and **pan**, both keyframeable.
 - **Fade in** and **fade out**.
@@ -282,7 +309,7 @@ Most trending songs are for listening only: the artist has not allowed anyone to
 
 ## 11. Layouts: one or two speakers
 
-For a podcast or reaction video, open the **Layouts** tab in the library on the left. It has two halves, **Presets** and **Layouts**, and only one of them is on at a time: choosing a layout takes a preset off, and choosing a preset takes the layout off.
+For a podcast or reaction video, open the **Layouts** tab in the library on the left. It has two halves, **Layouts** (shown first) and **Presets**, and only one of them is on at a time: choosing a layout takes a preset off, and choosing a preset takes the layout off.
 
 In the **Layouts** half, click a tile to put it on your video (on the clips you have selected, or on all of them):
 
@@ -290,8 +317,11 @@ In the **Layouts** half, click a tile to put it on your video (on the clips you 
 | --- | --- |
 | Normal | The picture as it is |
 | 2 stacked | Two people, one above the other |
+| Face cam + screen | A streamer or screen recording: your camera on top (it starts on the bottom right corner of the picture), the game or screen below |
 | 2 side by side | Two people next to each other |
 | 3 stacked | Three people, one above the other |
+| 1 big + 2 | One person large on top, two below |
+| 4 grid | Four people in a 2 × 2 grid |
 | Picture in picture | A small window over the main picture |
 | Custom | Windows you add, move and shape yourself |
 
@@ -317,7 +347,7 @@ A layout needs a video to go on. A **preset** does not: choose it on a short wit
 
 **Portrait, landscape and square.** Changing the format (the buttons, or your own width and height) keeps the arrangement and its proportions: it is fitted into the new canvas, bottom aligned, and the layout's background (blur or a colour you choose in the Inspector) fills the rest. Change back and the original arrangement is exactly as it was. **Redraw frames** (or picking the layout again) makes it fill the new canvas. The phone-app **safe zones** (TikTok and the others) are drawn only on a portrait canvas; in landscape and square there is nothing on top of the preview.
 
-**Presets in light or dark.** The **Light / Dark** switch at the top of the Presets half shows the light or the dark version of every look (X, LinkedIn, Threads, the hook, podcast, news, quote, phone, glow, terminal, YouTube and comment looks), and the tiles redraw. Switching while a look is on your short swaps it for its twin and keeps your words.
+**Presets in light or dark.** Every look (X, LinkedIn, Threads, the hook, podcast, news, quote, phone, glow, terminal, YouTube and comment looks) comes in light and dark. The tiles show the light version. Put one on your short and the **Theme** switch at the top of the Inspector swaps it to dark and back, keeping your words.
 
 **Looks.** The Layout section in the Inspector sets gaps, corner radius, border, shadow, and the **background**: whatever the windows don't cover is filled with a blurred copy of the video, a colour or a gradient.
 
@@ -408,7 +438,7 @@ A **canvas** (what used to be called a template) is a finished look for your vid
 
 **Using one on your video.** Open the **Layouts** tab (its **Presets** half), open the short you want, and click a preset. There is nothing else to press: it **re-frames the short you are editing** and shows in the preview at once, and it takes any layout off. Your clip moves into the preset's window (the video area of a post, the top half of a split and so on) and the card, background and extras are added around it. Nothing is made as a new short and nothing of your clips is lost. The first tile, **None**, is the plain canvas (your video as it is); clicking it takes any preset or layout off and puts the short back as it was. Clicking another preset swaps it.
 
-**The preset in the Inspector.** When nothing is selected (click an empty part of the preview or the timeline), the Inspector shows the canvas. With a canvas on, you can change its words, **font**, **text size**, the **margin** round the picture, the **space for the text (lines)**, the **profile picture**, the theme and colours. With **None** you choose what fills the frame round your video: **Gaussian blur** (a blurred copy of the video), **Solid colour** (pick the colour) or **Crop** (the video is enlarged to cover the frame).
+**The preset in the Inspector.** When nothing is selected (click an empty part of the preview or the timeline), the Inspector shows the canvas. With a canvas on, you can change its words, **font**, **text size**, the **margin** round the picture, the **space for the text (lines)**, the **profile picture**, the **Theme** (light or dark) and colours. With **None** you choose what fills the frame round your video: **Gaussian blur** (a blurred copy of the video), **Solid colour** (pick the colour) or **Crop** (the video is enlarged to cover the frame).
 
 **Portrait, landscape and square.** Above the preview, three buttons set the frame of the short: **Portrait** (9:16), **Landscape** (16:9) and **Square** (1:1). The short is exported in that shape, and a canvas is fitted to it: its card and video window are made smaller (never larger) so everything fits with a margin all round and is centred, with the background filling the rest. Switch back anytime.
 
@@ -425,7 +455,7 @@ A **canvas** (what used to be called a template) is a finished look for your vid
 - **Room for the text (lines)**: moves the video down for longer text.
 - **Theme**, **colours** and a **background** picture or colour, where the look has them.
 
-- *Social posts:* **Twitter / X (Light)**, **Twitter / X (Dark)**, **LinkedIn Post (Pro)**, **Threads Minimalist** and **YouTube Shorts Banner**. The Theme field switches light and dark.
+- *Social posts:* **Twitter / X (Light)**, **Twitter / X (Dark)**, **LinkedIn Post (Pro)**, **Threads Minimalist** and **YouTube Shorts Banner**. The **Theme** switch in the Inspector changes light and dark.
 - *Viral hooks:* **Viral TikTok / Reel Hook** (badge, handle and a punchy question) and **Viral Comment Spotlight** (a pinned comment above your video).
 - *Podcasts:* **Podcast / Studio Show** (show, episode and hosts).
 - *Broadcast:* **Breaking News Broadcast** (a news bar and a ticker under the video).

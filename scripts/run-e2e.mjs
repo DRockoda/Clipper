@@ -464,18 +464,16 @@ function checkFrames() {
   const nl = m.newLayer;
   check(
     nl &&
-      nl.shown.video &&
-      nl.shown.audio &&
-      nl.afterVideo.video === nl.before.video + 1 &&
-      nl.afterVideo.topItems === 1 &&
-      nl.afterVideo.audio >= nl.before.audio &&
+      nl.shown.layer &&
+      !nl.shown.sound &&
+      nl.onRow.sound &&
+      nl.after.video === nl.before.video + 1 &&
+      nl.after.audio === nl.before.audio + 1 &&
+      nl.after.topItems === 1 &&
+      nl.after.lastAudioItems === 1 &&
       nl.ghostGone &&
-      nl.afterAudio.video === nl.afterVideo.video &&
-      nl.afterAudio.audio === nl.afterVideo.audio + 1 &&
-      nl.afterAudio.lastAudioItems === 1 &&
-      !nl.afterVideo.mixed &&
-      !nl.afterAudio.mixed,
-    `frames: dragging media over the timeline shows new empty rows; dropping on them makes a new layer or a new audio row, and picture and sound never share a row (${JSON.stringify(nl)})`,
+      !nl.after.mixed,
+    `frames: dragging media shows one new-layer row; on it the sound's own row appears, and the drop fills both without mixing picture and sound (${JSON.stringify(nl)})`,
   );
   const sc = m.sourceCircle;
   check(
@@ -677,6 +675,47 @@ function checkUi() {
     !!st && st.all >= 20 && st.found.length >= 3 && st.found.every((n) => /wipe/i.test(n)) && st.none === 0 && st.back === st.all,
     `ui: the Transitions tab has a search box (${st?.all} transitions; "wipe" finds ${st?.found.join(', ')})`,
   );
+  for (const [name, least] of [
+    ['Filters', 20],
+    ['Effects', 35],
+    ['Transitions', 20],
+    ['Filters (sound)', 10],
+    ['Effects (sound)', 11],
+    ['Transitions (sound)', 6],
+  ]) {
+    const tl = u.tiles?.[name];
+    check(
+      !!tl && tl.tiles >= least && tl.blank === 0 && tl.different >= tl.tiles - 1 && tl.moved >= 2 && tl.rested,
+      `ui: every tile in ${name} shows its own picture, plays while hovered and comes to rest again (${JSON.stringify(tl)})`,
+    );
+  }
+  check(
+    JSON.stringify(u.filterClicks) === '[["noir"],["sunset"],[]]',
+    `ui: a click on a filter puts it on the clip at the playhead in place of the last one, and "None" takes it off (${JSON.stringify(u.filterClicks)})`,
+  );
+  check(
+    JSON.stringify(u.filterDrop) === '["vivid"]',
+    `ui: a filter dragged onto a clip on the timeline is put on it (${JSON.stringify(u.filterDrop)})`,
+  );
+  check(
+    JSON.stringify(u.soundClicks) === '[["echo"],["echo","bass"],["echo","lofi"],["echo","phone"]]' ||
+      JSON.stringify(u.soundClicks) === '[["echo"],["echo","bass"],["echo","lofi"],["echo","telephone"]]',
+    `ui: a sound effect and a sound filter go on the clip's sound, one filter at a time, and can be dragged onto the clip (${JSON.stringify(u.soundClicks)})`,
+  );
+  const sc = Object.entries(u.soundChanges ?? {});
+  check(
+    sc.length >= 26 && sc.every(([, v]) => v >= 0.01),
+    `ui: every sound effect, filter and transition changes the export mix (${sc.map(([k, v]) => `${k} ${v}`).join(', ')})`,
+  );
+  check(
+    /Echo/.test(u.soundStack ?? '') && /Sound filter/i.test(u.soundStack ?? ''),
+    `ui: the Inspector lists a clip's sound effects and filter under Sound effects (${u.soundStack})`,
+  );
+  const loud = Object.entries(u.soundLoudness ?? {});
+  check(
+    loud.length >= 20 && loud.every(([, [level, peak]]) => level >= 0.4 && level <= 1.5 && peak <= 1),
+    `ui: no sound effect or filter makes a voice much louder or quieter, or clips it (${loud.map(([k, [l, p]]) => `${k} ${l}/${p}`).join(', ')})`,
+  );
   const an = u.anchors;
   check(
     !!an && an.flag.w >= 24 && an.flag.h >= 20 && an.p1 > an.p0 + 400_000,
@@ -754,11 +793,11 @@ function checkUi() {
   check(
     !!ly &&
       ly.presetOn?.framed === true &&
-      ly.presetOn.tiles === 6 &&
+      ly.presetOn.tiles === 9 &&
       ly.presetOn.custom === true &&
       ly.presetOn.pressed.length === 0 &&
       ly.presetOn.zones === true,
-    `ui: the Layouts half has Normal, 2 stacked, 2 side by side, 3 stacked, Picture in picture and Custom, none is on while a preset is, and a portrait canvas shows the safe zones (${ly?.presetOn?.tiles} tiles)`,
+    `ui: the Layouts half has Normal, 2 stacked, face cam + screen, 2 side by side, 3 stacked, 1 big + 2, 4 grid, Picture in picture and Custom, none is on while a preset is, and a portrait canvas shows the safe zones (${ly?.presetOn?.tiles} tiles)`,
   );
   check(
     !!ly &&
@@ -770,6 +809,17 @@ function checkUi() {
       ly.stack3.count === 3 &&
       ly.pip?.mode === 'pip',
     `ui: choosing a layout takes the preset off and puts the layout on the video (${ly?.stack?.mode}, ${ly?.stack3?.mode}, ${ly?.pip?.mode})`,
+  );
+  check(
+    !!ly &&
+      ly['new-facecam']?.mode === 'stack' &&
+      ly['new-facecam'].count === 2 &&
+      ly['new-facecam'].pressed.join() === 'facecam' &&
+      ly['new-grid3']?.count === 3 &&
+      ly['new-grid4']?.count === 4 &&
+      ly['new-grid4'].inside &&
+      ly['new-stack']?.pressed.join() === 'stack',
+    `ui: face cam + screen, 1 big + 2 and 4 grid each put their windows on the video (${['new-facecam', 'new-grid3', 'new-grid4', 'new-stack'].map((k) => ly?.[k]?.pressed?.join()).join(' / ')})`,
   );
   check(
     !!ly &&
@@ -1009,16 +1059,26 @@ function checkTemplates() {
     gallery?.cards === 12 && gallery.blank.length === 0,
     `templates: ${gallery?.cards} templates in the gallery, every thumbnail drawn${gallery?.blank?.length ? `; blank: ${gallery.blank.join(', ')}` : ''}`,
   );
+  const lh = t.libraryHalves ?? {};
+  check(
+    lh.layoutsOpen === true && (lh.first ?? []).join() === 'Layouts,Presets',
+    `templates: the Layouts tab opens on the window layouts, listed before the presets (${JSON.stringify(lh)})`,
+  );
+  const lp = t.layoutPhotos ?? {};
+  check(
+    lp.tiles === 9 && lp.windows === 21 && lp.loaded === 21 && lp.different === 21,
+    `templates: every layout tile shows its own photos (${JSON.stringify(lp)})`,
+  );
   const gl = t.galleryLight;
   check(
     gl?.cards === 12 && gl.light === 12 && gl.bright >= 6,
-    `templates: the Light switch shows the light version of all twelve looks, drawn bright (${JSON.stringify(gl)})`,
+    `templates: every tile shows the light version of its look, all twelve, drawn bright (${JSON.stringify(gl)})`,
   );
   check(
     t.gallerySearch === 0 && t.galleryButtons === 0 && t.noneFirst === true,
     `templates: the canvas gallery has no search box and no buttons on the tiles, and "None" comes first (${t.gallerySearch} search boxes, ${t.galleryButtons} buttons)`,
   );
-  check(t.favourites?.includes('dev-terminal'), `templates: a starred template is remembered (${t.favourites?.join(', ')})`);
+  check(t.favourites?.includes('dev-terminal-light'), `templates: a starred template is remembered (${t.favourites?.join(', ')})`);
   check(t.fillTitleDefault === 'Made with The Clipper', `profile: the fill form starts with the profile's text ("${t.fillTitleDefault}")`);
   const shorts = t.shorts ?? [];
   check(

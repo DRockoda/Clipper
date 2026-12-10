@@ -1,6 +1,8 @@
 import {
+  type AudioItem,
   addDefaultTransitions,
   addEffect,
+  updateEffect,
   addMarker,
   addTransition,
   applyEffectStack,
@@ -575,6 +577,85 @@ function selectedVisualIds(type: string | null): Set<string> {
     for (const i of t.items)
       if (sel.has(i.id) && i.type !== 'audio' && !t.locked && (!def || def.appliesTo.includes(i.type))) out.add(i.id);
   return out;
+}
+
+/**
+ * Puts a colour filter on the picture clips picked (or the one dropped on, or the footage at `at`), in place of the filter they
+ * had. Null takes the filter off.
+ */
+export function applyLook(look: string | null, at: number, itemId?: string): void {
+  const short = activeShort();
+  if (!short) return;
+  let ids = itemId ? new Set([itemId]) : selectedVisualIds('filter');
+  if (!ids.size) {
+    // Nothing picked: the footage under the playhead (the lowest video track that has a clip there).
+    const under = short.tracks
+      .filter((t) => t.kind === 'video' && !t.locked && !t.hidden)
+      .flatMap((t) => t.items.filter((i) => i.type === 'video' && at >= i.start && at < i.start + i.duration))[0];
+    ids = new Set(under ? [under.id] : []);
+  }
+  if (!ids.size) {
+    notify('Put a video on the timeline first, then pick a filter.');
+    return;
+  }
+  const def = effectDef('filter')!;
+  commitShort(look ? 'Add filter' : 'Remove filter', (s) =>
+    mapItems(s, (i) => {
+      if (!ids.has(i.id) || i.type !== 'video') return i;
+      if (!look) return { ...i, effects: i.effects.filter((e) => e.type !== 'filter') };
+      const had = i.effects.find((e) => e.type === 'filter');
+      if (!had) return addEffect(i, newEffect('filter', { ...defaultParams(def.params), preset: look }));
+      return {
+        ...i,
+        effects: i.effects.map((e) => (e.id === had.id ? { ...e, enabled: true, params: { ...e.params, preset: look } } : e)),
+      };
+    }),
+  );
+}
+
+/**
+ * The sound clips a sound effect goes on: the one dropped on, or those picked (a picked picture brings its own sound), or else
+ * the sound at `at`.
+ */
+function soundTargets(at: number, itemId?: string): Set<string> {
+  const short = activeShort();
+  if (!short) return new Set();
+  const picked = new Set(itemId ? [itemId] : get().selection);
+  const open = short.tracks.filter((t) => !t.locked);
+  const all = open.flatMap((t) => t.items);
+  const linked = new Set(all.flatMap((i) => (picked.has(i.id) && i.linkGroupId ? [i.linkGroupId] : [])));
+  let sound = all.filter((i) => i.type === 'audio' && (picked.has(i.id) || (!!i.linkGroupId && linked.has(i.linkGroupId))));
+  if (!sound.length && !itemId) {
+    const under = open
+      .filter((t) => t.kind === 'audio' && !t.muted)
+      .flatMap((t) => t.items.filter((i) => at >= i.start && at < i.start + i.duration));
+    sound = under.slice(0, 1);
+  }
+  return new Set(sound.map((i) => i.id));
+}
+
+function changeSound(label: string, at: number, itemId: string | undefined, change: (item: AudioItem) => AudioItem): void {
+  const ids = soundTargets(at, itemId);
+  if (!ids.size) {
+    notify('Put a clip with sound on the timeline first.');
+    return;
+  }
+  commitShort(label, (s) => mapItems(s, (i) => (ids.has(i.id) && i.type === 'audio' ? change(i) : i)));
+}
+
+/** Adds a sound effect (echo, robot voice…). */
+export function addSoundEffect(type: string, at: number, itemId?: string): void {
+  changeSound(`Add ${effectDef(type)?.name ?? 'sound effect'}`, at, itemId, (i) => addEffect(i, newEffect(type)));
+}
+
+/** Puts a tone filter on the sound, in place of the one it had; null takes it off. */
+export function applySoundFilter(preset: string | null, at: number, itemId?: string): void {
+  changeSound(preset ? 'Add sound filter' : 'Remove sound filter', at, itemId, (i) => {
+    if (!preset) return { ...i, effects: i.effects.filter((e) => e.type !== 'audio-filter') };
+    const had = i.effects.find((e) => e.type === 'audio-filter');
+    if (!had) return addEffect(i, newEffect('audio-filter', { preset }));
+    return updateEffect(i, had.id, (e) => ({ ...e, enabled: true, params: { ...e.params, preset } }));
+  });
 }
 
 /** Adds an effect to one clip (dropped on it) or to every selected picture clip. */

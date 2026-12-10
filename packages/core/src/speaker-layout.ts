@@ -29,7 +29,7 @@ export const LAYOUT_MODES: readonly LayoutModeInfo[] = [
   { mode: 'stack3', label: '3 stacked', regions: 3, hint: 'Three people, one above the other' },
   { mode: 'side', label: '2 side by side', regions: 2, hint: 'Two people next to each other' },
   { mode: 'pip', label: 'Picture in picture', regions: 2, hint: 'A small window over the main picture' },
-  { mode: 'grid3', label: '3 grid', regions: 3, hint: 'Three people' },
+  { mode: 'grid3', label: '1 big + 2', regions: 3, hint: 'One person large on top, two below' },
   { mode: 'grid4', label: '4 grid', regions: 4, hint: 'Four people in a 2 × 2 grid' },
   { mode: 'custom', label: 'Custom', regions: 0, hint: 'Place every window yourself' },
 ];
@@ -37,7 +37,7 @@ export const LAYOUT_MODES: readonly LayoutModeInfo[] = [
 export const MAX_REGIONS = 8;
 
 /** The layouts offered in the library: no layout is "Normal". The other modes still work in projects that have them. */
-export const LAYOUT_CHOICES: readonly LayoutMode[] = ['stack', 'side', 'stack3', 'pip', 'custom'];
+export const LAYOUT_CHOICES: readonly LayoutMode[] = ['stack', 'side', 'stack3', 'grid3', 'grid4', 'pip', 'custom'];
 
 export function layoutModeInfo(mode: LayoutMode): LayoutModeInfo {
   return LAYOUT_MODES.find((m) => m.mode === mode) ?? LAYOUT_MODES[0]!;
@@ -557,10 +557,57 @@ function withoutRegionKeyframes<T extends VideoItem>(item: T, kind?: RegionRectK
 
 /** Gives a clip a layout in `mode`, keeping what was drawn before. A new layout is built on the whole source. */
 export function setLayoutMode(item: VideoItem, mode: LayoutMode, canvas: Size, source: Size): VideoItem {
+  // Leaving "face cam + screen": its uneven split and its frames are its own, the next layout starts afresh.
+  const facecam = isFacecam(item.layout);
+  const from = facecam ? withoutRegionKeyframes(item) : item;
+  const previous =
+    from.layout && facecam
+      ? { ...from.layout, area: undefined, params: { ...from.layout.params, split: 0.5 }, regions: [] }
+      : from.layout
+        ? { ...from.layout, area: undefined }
+        : null;
   // A layout chosen from the library fills the canvas (a smaller arrangement area is left behind).
-  const layout = buildLayout(mode, canvas, source, item.layout ? { ...item.layout, area: undefined } : null);
+  const layout = buildLayout(mode, canvas, source, previous);
   // Windows move to the preset's places: keyframes on where they sit no longer apply.
-  return { ...withoutRegionKeyframes(item, 'dst'), layout };
+  return { ...withoutRegionKeyframes(from, 'dst'), layout };
+}
+
+/** How much of the height the face camera takes above the screen. */
+export const FACECAM_SPLIT = 0.36;
+const FACECAM_NAME = 'Face cam';
+/** Where each window of the face-cam arrangement starts on the picture: the camera's corner, then all of it. */
+const FACECAM_STARTS: ReadonlyArray<UvRect> = [
+  { x: 0.7, y: 0.64, width: 0.28, height: 0.34 },
+  { x: 0, y: 0, width: 1, height: 1 },
+];
+
+/** True for the "face cam + screen" arrangement (also once its windows were moved by hand): two stacked, the top one the camera. */
+export function isFacecam(layout: Pick<Layout, 'mode' | 'base' | 'regions'> | null | undefined): boolean {
+  return !!layout && (layout.mode === 'stack' || layout.base === 'stack') && layout.regions[0]?.name === FACECAM_NAME;
+}
+
+/** What a layout is called: its mode, or the arrangement a hand-edited one came from. */
+export function layoutLabel(layout: Pick<Layout, 'mode' | 'base' | 'regions'>): string {
+  const name = isFacecam(layout)
+    ? 'Face cam + screen'
+    : layoutModeInfo(layout.mode === 'custom' ? (layout.base ?? 'custom') : layout.mode).label;
+  return layout.mode === 'custom' && layout.base ? `${name} (edited)` : name;
+}
+
+/**
+ * A face camera above the screen, as streams and screen recordings are cut: the top window starts on the corner of the
+ * picture where the camera usually is, the lower one on the whole picture. Both frames can be drawn again.
+ */
+export function setFacecamLayout(item: VideoItem, canvas: Size, source: Size): VideoItem {
+  const params = { ...(item.layout?.params ?? LayoutParamsSchema.parse({})), split: FACECAM_SPLIT };
+  const background: LayoutBackground = item.layout?.background ?? { type: 'blur', dim: 0.25, amount: 0.5, zoom: 1 };
+  const base = buildLayout('stack', canvas, source, { mode: 'stack', regions: [], background, params });
+  const regions = base.regions.map((region, i) => ({
+    ...region,
+    name: i === 0 ? FACECAM_NAME : 'Screen',
+    src: fitSrcToDst(FACECAM_STARTS[i]!, dstPixels(region.dst, canvas), source),
+  }));
+  return { ...withoutRegionKeyframes(item), layout: { ...base, regions } };
 }
 
 /** Back to a plain clip. */
@@ -696,6 +743,12 @@ export function resetRegion(item: VideoItem, regionId: string, canvas: Size, sou
   const index = layout ? layout.regions.findIndex((r) => r.id === regionId) : -1;
   if (!layout || index < 0) return item;
   const preset = baseOf(layout);
+  if (isFacecam(layout) && FACECAM_STARTS[index]) {
+    const regions = layout.regions.map((r) =>
+      r.id === regionId ? { ...r, src: fitSrcToDst(FACECAM_STARTS[index]!, dstPixels(r.dst, canvas), source) } : r,
+    );
+    return { ...withoutKeyframesOf(item, regionId), layout: { ...layout, regions } };
+  }
   if (!preset || preset === 'custom') {
     const regions = layout.regions.map((r) =>
       r.id === regionId ? { ...r, src: fitSrcToDst({ x: 0, y: 0, width: 1, height: 1 }, dstPixels(r.dst, canvas), source), radius: 0 } : r,
@@ -735,6 +788,8 @@ export function resetLayout(item: VideoItem, canvas: Size, source: Size): VideoI
   const layout = item.layout;
   const preset = layout ? baseOf(layout) : undefined;
   if (!layout || !preset || preset === 'custom') return item;
+  if (isFacecam(layout))
+    return setFacecamLayout({ ...item, layout: { ...layout, area: undefined, params: LayoutParamsSchema.parse({}) } }, canvas, source);
   const fresh = buildLayout(preset, canvas, source, {
     ...layout,
     area: undefined,

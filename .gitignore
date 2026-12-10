@@ -32,3 +32,6 @@ Thumbs.db
 
 # Local Claude/IDE tool settings
 .claude/
+
+# Preview pictures of your own that must not be published with the app
+apps/desktop/src/renderer/src/assets/previews/mine/

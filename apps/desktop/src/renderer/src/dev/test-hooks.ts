@@ -1,4 +1,5 @@
-import { MediaPool } from '@clipper/playback';
+import { buildAudioFx, MediaPool } from '@clipper/playback';
+import { voice } from '../editor/previews/sound';
 import * as core from '@clipper/core';
 import { encodeWav, mixAudio, renderStill } from '../engine/short-exporter';
 import { exportResolver } from '../engine/source-short';
@@ -40,6 +41,109 @@ export function exposeTestHooks(): void {
     templates,
     app: useApp,
     state: () => editor.useEditor.getState(),
+    /**
+     * How much each sound effect, sound filter and sound transition changes the real export mix: the difference from the plain
+     * mix, as a share of the plain mix's level.
+     */
+    async soundChanges(shortId: string): Promise<Record<string, number>> {
+      const short = findShort(shortId);
+      const pool = new MediaPool();
+      const seconds = core.shortDuration(short) / 1e6;
+      const resolve = exportResolver(editor.useEditor.getState().media);
+      const render = async (s: typeof short): Promise<Float32Array> =>
+        (await mixAudio(s, resolve, pool, seconds))?.getChannelData(0) ?? new Float32Array(1);
+      const rms = (a: Float32Array, b?: Float32Array): number => {
+        let sum = 0;
+        for (let i = 0; i < a.length; i++) sum += (a[i]! - (b?.[i] ?? 0)) ** 2;
+        return Math.sqrt(sum / a.length);
+      };
+      const withSound = (effects: ReturnType<typeof core.newEffect>[]): typeof short => ({
+        ...short,
+        tracks: short.tracks.map((t) => ({ ...t, items: t.items.map((i) => (i.type === 'audio' ? { ...i, effects } : i)) })),
+      });
+      try {
+        const dry = await render(withSound([]));
+        const level = rms(dry) || 1;
+        const out: Record<string, number> = {};
+        const change = async (name: string, s: typeof short, from: Float32Array): Promise<void> => {
+          const mix = await render(s);
+          out[name] = mix.some((v) => !Number.isFinite(v)) ? -1 : Math.round((rms(mix, from) / level) * 100) / 100;
+        };
+        for (const d of core.listEffects().filter((x) => x.kind === 'audio' && x.type !== 'audio-filter'))
+          await change(d.type, withSound([core.newEffect(d.type)]), dry);
+        for (const [preset] of core.AUDIO_FILTERS) await change(preset, withSound([core.newEffect('audio-filter', { preset })]), dry);
+        // Two pieces of the sound meeting at the middle, then each transition on that cut against the plain cut.
+        const base = withSound([]);
+        const index = base.tracks.findIndex((t) => t.kind === 'audio' && t.items.length);
+        const item = base.tracks[index]!.items[0]!;
+        if (item.type !== 'audio') return out;
+        const half = Math.floor(item.duration / 2);
+        const cutShort = {
+          ...base,
+          tracks: base.tracks.map((t, i) =>
+            i === index
+              ? {
+                  ...t,
+                  transitions: [],
+                  items: [
+                    { ...item, duration: half, linkGroupId: undefined },
+                    {
+                      ...item,
+                      id: 'second-half',
+                      start: half,
+                      duration: item.duration - half,
+                      sourceIn: item.sourceIn + half + 2_300_000,
+                      linkGroupId: undefined,
+                    },
+                  ],
+                }
+              : t,
+          ),
+        };
+        const plain = await render(cutShort);
+        const cut = core.nearestCut(cutShort, index, half, 2_000_000)!;
+        for (const d of core.listTransitions('audio'))
+          await change(d.type, core.addTransition(cutShort, cut, d.type, 1_000_000, { params: {} }).short, plain);
+        return out;
+      } finally {
+        pool.dispose();
+      }
+    },
+    /** How loud each sound effect and filter leaves a speaking voice: its level over the plain voice's, and its peak. */
+    async soundLoudness(): Promise<Record<string, [number, number]>> {
+      const render = async (effects: Parameters<typeof buildAudioFx>[1]): Promise<[number, number]> => {
+        const ctx = new OfflineAudioContext(2, 44_100 * 3, 44_100);
+        const fx = buildAudioFx(ctx, effects);
+        fx?.output.connect(ctx.destination);
+        const source = ctx.createBufferSource();
+        source.buffer = voice(ctx, 2.4, 150);
+        source.connect(fx?.input ?? ctx.destination);
+        source.start();
+        const out = await ctx.startRendering();
+        let sum = 0;
+        let peak = 0;
+        for (let c = 0; c < 2; c++)
+          for (const v of out.getChannelData(c)) {
+            sum += v * v;
+            peak = Math.max(peak, Math.abs(v));
+          }
+        return [Math.sqrt(sum), peak];
+      };
+      const [dry] = await render([]);
+      const all = [
+        ...core
+          .listEffects()
+          .filter((d) => d.kind === 'audio' && d.type !== 'audio-filter')
+          .map((d) => [d.type, core.newEffect(d.type)] as const),
+        ...core.AUDIO_FILTERS.map(([preset]) => [preset as string, core.newEffect('audio-filter', { preset })] as const),
+      ];
+      const out: Record<string, [number, number]> = {};
+      for (const [name, effect] of all) {
+        const [level, peak] = await render([effect]);
+        out[name] = [Math.round((level / dry) * 100) / 100, Math.round(peak * 100) / 100];
+      }
+      return out;
+    },
     /** Peak level (0..1) of the offline mix in 2 ms windows over its first `ms` milliseconds. */
     async mixStartPeaks(shortId: string, ms = 40): Promise<number[]> {
       const short = findShort(shortId);

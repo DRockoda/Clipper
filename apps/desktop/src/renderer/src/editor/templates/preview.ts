@@ -2,6 +2,7 @@ import {
   instantiateTemplate,
   isMediaSlot,
   isMediaValue,
+  mainSlotOf,
   shortDuration,
   slotDefaults,
   visualsAt,
@@ -13,6 +14,7 @@ import {
 } from '@clipper/core';
 import { ShortRenderer, type FrameSource } from '../../engine/short-renderer';
 import { loadFontsFor } from '../../fonts';
+import { previewPhoto } from './preview-photos';
 
 /**
  * Pictures of templates without any real media (gallery thumbnails and the preview in the fill
@@ -114,17 +116,47 @@ function stand(width: number, height: number, variant: number): Promise<ImageBit
   return hit;
 }
 
-async function picturesFor(short: Short, template: Template): Promise<Map<string, ImageBitmap>> {
+/** A photo cut to cover the size of the stand-in media; null when it can't be read. */
+async function photo(url: string, width: number, height: number): Promise<ImageBitmap | null> {
+  const key = `${url}@${width}x${height}`;
+  let hit = pictures.get(key);
+  if (!hit) {
+    // An <img> and not fetch(): the packaged app loads its files from disk, where fetch is refused.
+    const img = new Image();
+    img.src = url;
+    hit = img.decode().then(() => {
+      const c = new OffscreenCanvas(width, height);
+      const scale = Math.max(width / img.naturalWidth, height / img.naturalHeight);
+      const w = img.naturalWidth * scale;
+      const h = img.naturalHeight * scale;
+      c.getContext('2d')!.drawImage(img, (width - w) / 2, (height - h) / 2, w, h);
+      return createImageBitmap(c);
+    });
+    pictures.set(key, hit);
+  }
+  return hit.catch(() => {
+    pictures.delete(key);
+    return null;
+  });
+}
+
+async function picturesFor(short: Short, template: Template): Promise<{ frames: Map<string, ImageBitmap>; complete: boolean }> {
   const out = new Map<string, ImageBitmap>();
+  let complete = true;
   const lookup = lookupFor(template);
   let n = 0;
   for (const item of short.tracks.flatMap((t) => t.items)) {
     if (item.type !== 'video' || !item.mediaId.startsWith(PREVIEW_PREFIX)) continue;
     const info = lookup(item.mediaId);
     if (!info || info.kind === 'audio') continue;
-    out.set(item.id, await stand(info.width / 2, info.height / 2, n++));
+    // The video of a preset is its own photo (the light and dark version share it).
+    const main = slotOfPreview(item.mediaId) === mainSlotOf(template)?.id;
+    const url = main ? previewPhoto(`preset-${template.id.replace(/-(light|dark)$/, '')}`) : null;
+    const picture = url ? await photo(url, info.width / 2, info.height / 2) : null;
+    if (url && !picture) complete = false;
+    out.set(item.id, picture ?? (await stand(info.width / 2, info.height / 2, n++)));
   }
-  return out;
+  return { frames: out, complete };
 }
 
 // -------------------------------------------------------------------------------------------
@@ -135,12 +167,14 @@ export interface PreviewScene {
   short: Short;
   frames: Map<string, ImageBitmap>;
   duration: number;
+  /** False when a photo could not be read and a drawn stand-in took its place. */
+  complete: boolean;
 }
 
 export async function buildScene(template: Template, values?: SlotValues, fillOptional = true): Promise<PreviewScene> {
   const short = previewShort(template, values, fillOptional);
   await loadFontsFor(short);
-  return { short, frames: await picturesFor(short, template), duration: Math.max(1, shortDuration(short)) };
+  return { short, ...(await picturesFor(short, template)), duration: Math.max(1, shortDuration(short)) };
 }
 
 const renderers = new Map<string, ShortRenderer>();
@@ -214,16 +248,23 @@ let queue: Promise<unknown> = Promise.resolve();
 
 /** A picture (object URL) of the template at its chosen moment. */
 export function templateStill(template: Template, plain = false): Promise<string> {
-  const key = `${template.id}@${template.version}:${JSON.stringify(template.short).length}${plain ? ':plain' : ''}`;
+  const picture = previewPhoto(`preset-${template.id.replace(/-(light|dark)$/, '')}`) ?? '';
+  const key = `${template.id}@${template.version}:${JSON.stringify(template.short).length}${plain ? ':plain' : ''}:${picture}`;
   const hit = stills.get(key);
   if (hit) return hit;
   const made = queue.then(async () => {
-    const scene = await buildScene(template, undefined, !plain);
+    let scene = await buildScene(template, undefined, !plain);
+    // A photo that failed to load gets one more go, so the tile doesn't show the stand-in until it is hovered.
+    if (!scene.complete) {
+      releaseScene(scene);
+      scene = await buildScene(template, undefined, !plain);
+    }
     const size = thumbSize(scene.short);
     const c = new OffscreenCanvas(size.width, size.height);
     const ctx = c.getContext('2d')!;
     drawScene(scene, template.thumbnailAt, ctx, size);
     releaseScene(scene);
+    if (!scene.complete) stills.delete(key);
     return URL.createObjectURL(await c.convertToBlob({ type: 'image/jpeg', quality: 0.86 }));
   });
   queue = made.catch(() => undefined);

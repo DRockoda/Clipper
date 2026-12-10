@@ -1,6 +1,8 @@
 import { mainSlotOf, type Short, type SlotValue, type SlotValues, type Template } from '@clipper/core';
 import { Button } from '@clipper/ui';
+import { Moon, Sun } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { swapPresetTheme, themeOfTemplate, type PresetTheme } from '../../state/preset-theme';
 import { updateShort, useEditor } from '../../state/editor';
 import {
   canvasBlurOf,
@@ -102,7 +104,12 @@ function CanvasOptions({ short, template }: { short: Short; template: Template }
   const timer = useRef<number | undefined>(undefined);
   const main = mainSlotOf(template)?.id;
   // The video and the music are not the canvas's: they have their own places.
-  const slots = useMemo(() => template.slots.filter((s) => s.id !== main && s.id !== 'music'), [template, main]);
+  // A preset with a light and a dark version has its switch above: the card's own theme field would be a second one.
+  const twinned = themeOfTemplate(template) !== null;
+  const slots = useMemo(
+    () => template.slots.filter((s) => s.id !== main && s.id !== 'music' && !(twinned && s.id === 'theme')),
+    [template, main, twinned],
+  );
   const [margin, setMargin] = useState(short.templateRef?.margin ?? 40);
   const marginTimer = useRef<number | undefined>(undefined);
   const storedMargin = short.templateRef?.margin;
@@ -134,8 +141,37 @@ function CanvasOptions({ short, template }: { short: Short; template: Template }
     }, 250);
   };
 
+  const theme = themeOfTemplate(template);
+
   return (
     <div className="space-y-4">
+      {theme && (
+        <div data-preset-theme>
+          <div className="mb-1 text-[11px] text-muted">Theme</div>
+          <Segmented<PresetTheme>
+            value={theme}
+            onChange={swapPresetTheme}
+            options={[
+              {
+                value: 'light',
+                label: (
+                  <>
+                    <Sun size={12} /> Light
+                  </>
+                ),
+              },
+              {
+                value: 'dark',
+                label: (
+                  <>
+                    <Moon size={12} /> Dark
+                  </>
+                ),
+              },
+            ]}
+          />
+        </div>
+      )}
       <NumberField
         label="Margin"
         value={margin}

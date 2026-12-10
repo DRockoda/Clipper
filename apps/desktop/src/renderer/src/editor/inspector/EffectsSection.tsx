@@ -9,8 +9,8 @@ import {
   resolveStatic,
   updateEffect,
   type Effect,
+  type EffectsItem,
   type EffectScope,
-  type VisualItem,
 } from '@clipper/core';
 import { cn, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Toggle } from '@clipper/ui';
 import { ArrowDown, ArrowUp, BookmarkPlus, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
@@ -26,8 +26,9 @@ import { NamePrompt } from './NamePrompt';
  * The clip's effect stack, applied top to bottom: add from the menu (or drag from the library),
  * switch each on/off, reorder, remove, and save the whole stack as a preset.
  */
-export function EffectsSection({ item }: { item: VisualItem }) {
-  const edit = useItemEdit<VisualItem>(item.id);
+export function EffectsSection({ item, title = 'Effects' }: { item: EffectsItem; title?: string }) {
+  const edit = useItemEdit<EffectsItem>(item.id);
+  const sound = item.type === 'audio';
   const presets = usePresets((s) => s.effects);
   const starters = useContent((s) => s.library.effectPresets);
   useContent((s) => s.revision);
@@ -40,19 +41,19 @@ export function EffectsSection({ item }: { item: VisualItem }) {
       <SectionTitle
         action={
           <span className="flex items-center">
-            {item.effects.length > 0 && (
+            {!sound && item.effects.length > 0 && (
               <IconButton label="Save this stack as a preset" size="sm" onClick={() => setNaming(true)}>
                 <BookmarkPlus size={13} />
               </IconButton>
             )}
             <Menu>
               <MenuTrigger asChild>
-                <IconButton label="Add effect" size="sm">
+                <IconButton label={sound ? 'Add sound effect' : 'Add effect'} size="sm">
                   <Plus size={14} />
                 </IconButton>
               </MenuTrigger>
               <MenuContent align="end" className="max-h-96 overflow-y-auto">
-                {presets.length > 0 && (
+                {!sound && presets.length > 0 && (
                   <>
                     <MenuLabel>My presets</MenuLabel>
                     {presets.map((p) => (
@@ -63,7 +64,7 @@ export function EffectsSection({ item }: { item: VisualItem }) {
                     <MenuSeparator />
                   </>
                 )}
-                {starters.length > 0 && (
+                {!sound && starters.length > 0 && (
                   <>
                     <MenuLabel>Starter presets</MenuLabel>
                     {starters.map((p) => (
@@ -96,7 +97,7 @@ export function EffectsSection({ item }: { item: VisualItem }) {
           </span>
         }
       >
-        Effects
+        {title}
       </SectionTitle>
       {naming && (
         <NamePrompt
@@ -112,7 +113,11 @@ export function EffectsSection({ item }: { item: VisualItem }) {
         />
       )}
       {item.effects.length === 0 && (
-        <p className="text-[11px] text-subtle">No effects. Add one with +, or drag one from Effects in the library.</p>
+        <p className="text-[11px] text-subtle">
+          {sound
+            ? 'No sound effects. Add one with +, or from Effects and Filters, under Audio.'
+            : 'No effects. Add one with +, or drag one from Effects in the library.'}
+        </p>
       )}
       <ul className="space-y-1">
         {item.effects.map((effect, index) => (
@@ -137,13 +142,13 @@ function EffectRow({
   open,
   onToggleOpen,
 }: {
-  item: VisualItem;
+  item: EffectsItem;
   effect: Effect;
   index: number;
   open: boolean;
   onToggleOpen: () => void;
 }) {
-  const edit = useItemEdit<VisualItem>(item.id);
+  const edit = useItemEdit<EffectsItem>(item.id);
   const def = effectDef(effect.type);
   const values = def ? resolveStatic(def.params, effect.params) : effect.params;
   const count = item.effects.length;

@@ -7,6 +7,7 @@ import {
   refitLayout,
   resetLayout,
   resetRegion,
+  setFacecamLayout,
   setLayoutMode,
   unframeTemplate,
   updateItem,
@@ -63,7 +64,7 @@ export function selectRegion(regionId: string | null): void {
 /** The two halves of the Layouts tab of the library: the looks that frame the whole video, and the arrangements of its windows. */
 export type LibraryHalf = 'presets' | 'layouts';
 
-export const useLibraryHalf = create<{ half: LibraryHalf }>(() => ({ half: 'presets' }));
+export const useLibraryHalf = create<{ half: LibraryHalf }>(() => ({ half: 'layouts' }));
 
 export function showLibraryHalf(half: LibraryHalf): void {
   useLibraryHalf.setState({ half });
@@ -99,7 +100,8 @@ export function layoutModeOf(targets: readonly VideoItem[]): LayoutMode | null {
  * Puts a layout on the clips (or takes it off with 'normal'). A preset on the short is taken off first: a preset frames the
  * whole video and a layout splits it into windows, so only one of them is on at a time.
  */
-export function applyShortLayout(mode: LayoutMode | 'normal'): void {
+export function applyShortLayout(choice: LayoutMode | 'normal' | 'facecam'): void {
+  const mode = choice === 'facecam' ? 'stack' : choice;
   const state = useEditor.getState();
   const short = activeShort(state);
   if (!short) return;
@@ -117,7 +119,9 @@ export function applyShortLayout(mode: LayoutMode | 'normal'): void {
         picked.push(it.id);
         if (mode === 'normal') return clearLayout(it);
         // A clip that has a layout keeps its source rectangles; a plain one starts on the whole picture.
-        return setLayoutMode(it, mode, base.canvas, sourceOf(it));
+        return choice === 'facecam'
+          ? setFacecamLayout(it, base.canvas, sourceOf(it))
+          : setLayoutMode(it, mode as LayoutMode, base.canvas, sourceOf(it));
       }),
     }));
     const next: Short = { ...base, tracks };

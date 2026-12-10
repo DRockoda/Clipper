@@ -1,5 +1,5 @@
 import { dbToGain } from '@clipper/playback';
-import { keyframeTimes, layoutModeInfo, type Item, type MediaAsset } from '@clipper/core';
+import { keyframeTimes, layoutLabel, type Item, type MediaAsset } from '@clipper/core';
 import { cn } from '@clipper/ui';
 import { Link2, Music, Snowflake, Type } from 'lucide-react';
 import { memo, useEffect, useRef } from 'react';
@@ -138,7 +138,7 @@ export const TimelineItemView = memo(function TimelineItemView({
 function clipBadges(item: Item): string[] {
   const out: string[] = [];
   if (item.type !== 'text') {
-    if (item.type === 'video' && item.layout) out.push(layoutModeInfo(item.layout.mode).label);
+    if (item.type === 'video' && item.layout) out.push(layoutLabel(item.layout));
     if (item.type === 'video' && item.masks.some((m) => m.enabled)) out.push('Mask');
     if (item.type === 'video' && item.freeze) out.push('Freeze');
     else if (item.speed !== 1) out.push(`${Math.round(item.speed * 100) / 100}×`);

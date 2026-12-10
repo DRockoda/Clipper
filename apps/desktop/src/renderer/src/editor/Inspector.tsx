@@ -92,6 +92,7 @@ export function Inspector({ title = 'Inspector' }: { title?: ReactNode }) {
         {visual && <EffectsSection key={`e-${visual.id}`} item={visual} />}
         {(video ?? audio) && !text && <TimeSection key={`s-${(video ?? audio)!.id}`} item={(video ?? audio)!} />}
         {audio && !text && <AudioSection key={`a-${audio.id}`} item={audio} />}
+        {audio && !text && <EffectsSection key={`ae-${audio.id}`} item={audio} title="Sound effects" />}
         {transitionId && short && <TransitionSection key={transitionId} short={short} id={transitionId} />}
         {refs.length === 0 && !transitionId && short && <CanvasSection key={`c-${short.id}`} short={short} />}
         {refs.length === 0 && !transitionId && short && <ShortSection short={short} />}

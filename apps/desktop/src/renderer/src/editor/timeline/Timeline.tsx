@@ -58,6 +58,9 @@ import {
   beginGesture,
   cancelGesture,
   addEffectTo,
+  applyLook,
+  addSoundEffect,
+  applySoundFilter,
   applyEffectPresetTo,
   closeAllGaps,
   commitShort,
@@ -77,10 +80,17 @@ import {
 } from '../../state/editor';
 import { setPosition, shortTime, usePlayback } from '../../state/playback';
 import { MarkerEditor } from './MarkerEditor';
-import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, TRANSITION_DRAG_TYPE } from '../drag-types';
+import {
+  EFFECT_DRAG_TYPE,
+  EFFECT_PRESET_DRAG_TYPE,
+  FILTER_DRAG_TYPE,
+  SOUND_EFFECT_DRAG_TYPE,
+  SOUND_FILTER_DRAG_TYPE,
+  TRANSITION_DRAG_TYPE,
+} from '../drag-types';
 import { useContent } from '../../state/content';
 import { usePresets } from '../../state/presets';
-import { MEDIA_DRAG_TYPE } from '../MediaPanel';
+import { MEDIA_DRAG_TYPE, MEDIA_HAS_PICTURE_TYPE, MEDIA_HAS_SOUND_TYPE } from '../MediaPanel';
 import { openContextMenu } from '../ContextMenu';
 import { clipMenu, laneMenu, trackMenu } from './menus';
 import { popOutMaskArea, useMaskUi } from '../../state/masks';
@@ -113,9 +123,15 @@ interface Lane {
   laneOfKind: number;
   top: number;
   height: number;
-  /** An empty row shown while media is dragged over the timeline: dropping on it starts a new video layer or a new sound row. */
-  ghost?: 'video' | 'audio';
+  /**
+   * An empty row shown while media is dragged over the timeline: `layer` is the one at the top that takes the drop, `sound` shows
+   * where its sound will go while the pointer is on it.
+   */
+  ghost?: 'layer' | 'sound';
 }
+
+/** What the dragged media holds. */
+type DraggedMedia = 'both' | 'picture' | 'sound';
 
 /** Stand-ins for the empty rows (nothing in them, never saved). */
 const ghostTrack = (kind: Track['kind']): Track => ({
@@ -221,17 +237,17 @@ function TimelineBody({ short }: { short: Short }) {
   const [dropCut, setDropCut] = useState<{ trackIndex: number; time: number } | null>(null);
   const [editingMarker, setEditingMarker] = useState<string | null>(null);
   const [dropClip, setDropClip] = useState<string | null>(null);
-  /** Media is being dragged over the timeline: empty rows show where a new layer would go. */
-  const [mediaDrag, setMediaDrag] = useState(false);
-  const [overGhost, setOverGhost] = useState<'video' | 'audio' | null>(null);
+  /** Media being dragged over the timeline: a row at the top takes it as a new layer. */
+  const [mediaDrag, setMediaDrag] = useState<DraggedMedia | null>(null);
+  const [overGhost, setOverGhost] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
   const [anchorDrag, setAnchorDrag] = useState<AnchorDrag | null>(null);
   const selectedMarkerId = useEditor((s) => s.selectedMarkerId);
   // A drag that ends anywhere (dropped elsewhere, cancelled with Escape) takes the empty rows away.
   useEffect(() => {
     const stop = (): void => {
-      setMediaDrag(false);
-      setOverGhost(null);
+      setMediaDrag(null);
+      setOverGhost(false);
     };
     window.addEventListener('dragend', stop);
     window.addEventListener('drop', stop);
@@ -254,7 +270,7 @@ function TimelineBody({ short }: { short: Short }) {
     let top = 0;
     const video = tracksOfKind(short, 'video');
     if (mediaDrag) {
-      out.push({ track: ghostTrack('video'), index: -1, laneOfKind: video.length, top, height: VIDEO_LANE_H, ghost: 'video' });
+      out.push({ track: ghostTrack('video'), index: -1, laneOfKind: video.length, top, height: VIDEO_LANE_H, ghost: 'layer' });
       top += VIDEO_LANE_H;
     }
     for (let i = video.length - 1; i >= 0; i--) {
@@ -265,12 +281,13 @@ function TimelineBody({ short }: { short: Short }) {
       out.push({ track, index, laneOfKind: i, top, height: AUDIO_LANE_H });
       top += AUDIO_LANE_H;
     });
-    if (mediaDrag) {
+    // On the new-layer row, media with sound also shows the new audio row its sound will go on.
+    if (mediaDrag && mediaDrag !== 'picture' && overGhost) {
       const audioCount = tracksOfKind(short, 'audio').length;
-      out.push({ track: ghostTrack('audio'), index: -1, laneOfKind: audioCount, top, height: AUDIO_LANE_H, ghost: 'audio' });
+      out.push({ track: ghostTrack('audio'), index: -1, laneOfKind: audioCount, top, height: AUDIO_LANE_H, ghost: 'sound' });
     }
     return out;
-  }, [short, mediaDrag]);
+  }, [short, mediaDrag, overGhost]);
   const lanesHeight = lanes.reduce((h, l) => h + l.height, 0);
 
   // A short fits its length the first time it's shown with content; after that it keeps its zoom.
@@ -666,8 +683,27 @@ function TimelineBody({ short }: { short: Short }) {
     return ref && ref.item.type !== 'audio' && !ref.track.locked ? ref.item.id : null;
   };
 
+  /** For a sound effect: a sound clip, or a picture clip that has its sound beside it. */
+  const clipForSound = (e: React.DragEvent): string | null => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-item-id]');
+    const ref = el?.dataset.itemId ? findItem(short, el.dataset.itemId) : undefined;
+    if (!ref || ref.track.locked) return null;
+    if (ref.item.type === 'audio') return ref.item.id;
+    const group = ref.item.linkGroupId;
+    return group && short.tracks.some((t) => t.items.some((i) => i.type === 'audio' && i.linkGroupId === group)) ? ref.item.id : null;
+  };
+
   const onDragOver = (e: React.DragEvent): void => {
-    if (e.dataTransfer.types.includes(EFFECT_DRAG_TYPE) || e.dataTransfer.types.includes(EFFECT_PRESET_DRAG_TYPE)) {
+    if ([SOUND_EFFECT_DRAG_TYPE, SOUND_FILTER_DRAG_TYPE].some((type) => e.dataTransfer.types.includes(type))) {
+      const id = clipForSound(e);
+      setDropClip(id);
+      if (id) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }
+      return;
+    }
+    if ([EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, FILTER_DRAG_TYPE].some((type) => e.dataTransfer.types.includes(type))) {
       const id = clipForEffect(e);
       setDropClip(id);
       if (id) {
@@ -688,25 +724,46 @@ function TimelineBody({ short }: { short: Short }) {
     if (!e.dataTransfer.types.includes(MEDIA_DRAG_TYPE)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
-    setMediaDrag(true);
+    const picture = e.dataTransfer.types.includes(MEDIA_HAS_PICTURE_TYPE);
+    const sound = e.dataTransfer.types.includes(MEDIA_HAS_SOUND_TYPE);
+    setMediaDrag(sound ? (picture ? 'both' : 'sound') : 'picture');
     setDropX(toContent(e).x);
-    setOverGhost(laneAt(toContent(e).y)?.ghost ?? null);
+    setOverGhost(onNewRow(e));
   };
 
+  /** The pointer is on one of the new rows (the sound one sticks to the bottom edge, so ask the element, not the position). */
+  const onNewRow = (e: React.DragEvent): boolean =>
+    !!(e.target as HTMLElement).closest('[data-ghost-row]') || !!laneAt(toContent(e).y)?.ghost;
+
   const onDrop = (e: React.DragEvent): void => {
-    setMediaDrag(false);
-    setOverGhost(null);
+    const toNewRows = onNewRow(e);
+    setMediaDrag(null);
+    setOverGhost(false);
     setDropX(null);
     setDropCut(null);
     setDropClip(null);
+    const soundFx = e.dataTransfer.getData(SOUND_EFFECT_DRAG_TYPE);
+    const soundFilter = e.dataTransfer.getData(SOUND_FILTER_DRAG_TYPE);
+    if (soundFx || soundFilter) {
+      const id = clipForSound(e);
+      if (!id) return;
+      e.preventDefault();
+      setMode('timeline');
+      if (soundFx) addSoundEffect(soundFx, 0, id);
+      else applySoundFilter(soundFilter, 0, id);
+      select([id]);
+      return;
+    }
     const fx = e.dataTransfer.getData(EFFECT_DRAG_TYPE);
     const fxPreset = e.dataTransfer.getData(EFFECT_PRESET_DRAG_TYPE);
-    if (fx || fxPreset) {
+    const look = e.dataTransfer.getData(FILTER_DRAG_TYPE);
+    if (fx || fxPreset || look) {
       const id = clipForEffect(e);
       if (!id) return;
       e.preventDefault();
       setMode('timeline');
-      if (fx) addEffectTo(fx, id);
+      if (look) applyLook(look, 0, id);
+      else if (fx) addEffectTo(fx, id);
       else {
         const preset =
           usePresets.getState().effects.find((p) => p.id === fxPreset) ??
@@ -754,13 +811,9 @@ function TimelineBody({ short }: { short: Short }) {
     let videoTrackIndex: TrackTarget | undefined = (lane?.track.kind === 'video' ? lane.index : video[laneN]?.index) ?? video[0]?.index;
     // Sound goes to the sound row beside the layer it was dropped on; with no such row it takes the first free one, or a new one.
     let audioTrackIndex: TrackTarget | undefined = lane?.track.kind === 'audio' ? lane.index : (audio[laneN]?.index ?? 'free');
-    if (lane?.ghost === 'video') {
-      // A new layer on top; its sound goes to a free sound row (a new one if they are all in the way).
+    if (toNewRows) {
+      // The picture gets a new layer on top and the sound a new audio row; media without one of them makes only the other.
       videoTrackIndex = 'new';
-      audioTrackIndex = 'free';
-    } else if (lane?.ghost === 'audio') {
-      // A new sound row: only the sound of the clip goes there.
-      videoTrackIndex = 'none';
       audioTrackIndex = 'new';
     }
     setMode('timeline');
@@ -855,8 +908,8 @@ function TimelineBody({ short }: { short: Short }) {
           setDropX(null);
           setDropCut(null);
           setDropClip(null);
-          setMediaDrag(false);
-          setOverGhost(null);
+          setMediaDrag(null);
+          setOverGhost(false);
         }}
         onDrop={onDrop}
         onContextMenu={onContextMenu}
@@ -975,7 +1028,7 @@ function TimelineBody({ short }: { short: Short }) {
           {/* Lanes */}
           {lanes.map((lane) =>
             lane.ghost ? (
-              <GhostRow key={lane.track.id} lane={lane} active={overGhost === lane.ghost} />
+              <GhostRow key={lane.track.id} lane={lane} media={mediaDrag ?? 'both'} active={overGhost} />
             ) : (
               <div key={lane.track.id} className="flex" style={{ height: lane.height }}>
                 <TrackHeader short={short} lane={lane} />
@@ -1105,17 +1158,28 @@ function TimelineBody({ short }: { short: Short }) {
   );
 }
 
-/** The empty row that shows while media is dragged: let go on it to start a new layer (or a new sound row). */
-function GhostRow({ lane, active }: { lane: Lane; active: boolean }) {
-  const video = lane.ghost === 'video';
+/** The empty rows that show while media is dragged: let go on them to put it on rows of its own. */
+function GhostRow({ lane, media, active }: { lane: Lane; media: DraggedMedia; active: boolean }) {
+  const layer = lane.ghost === 'layer';
+  const text = !layer
+    ? media === 'both'
+      ? 'Its sound goes here, on a new audio row'
+      : 'The sound goes here, on a new audio row'
+    : !active
+      ? 'Drop here to add it on a new layer'
+      : media === 'both'
+        ? 'The video goes here, on a new layer, and its sound on the new audio row below'
+        : media === 'picture'
+          ? 'It goes here, on a new layer above the others'
+          : 'Sound only: it goes on the new audio row below';
   return (
-    <div className="flex" style={{ height: lane.height }} data-ghost-row={lane.ghost}>
+    <div className={cn('flex bg-surface', !layer && 'sticky bottom-0 z-10')} style={{ height: lane.height }} data-ghost-row={lane.ghost}>
       <div
         className="sticky left-0 z-10 flex shrink-0 items-center gap-1 border-r border-b border-border bg-surface px-2 text-[10px] font-semibold text-accent-text"
         style={{ width: HEADER_W }}
       >
         <Plus size={12} />
-        {video ? 'New layer' : 'New audio'}
+        {layer ? 'New layer' : 'New audio'}
       </div>
       <div
         className={cn(
@@ -1123,7 +1187,7 @@ function GhostRow({ lane, active }: { lane: Lane; active: boolean }) {
           active ? 'border-accent bg-accent-soft text-text' : 'border-accent/50 bg-accent/5 text-muted',
         )}
       >
-        {video ? 'Drop here to put it on its own new layer, above the others' : 'Drop here to add only its sound on a new audio row'}
+        {text}
       </div>
     </div>
   );

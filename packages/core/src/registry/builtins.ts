@@ -1,4 +1,5 @@
 import { registerEffect, type EffectDef } from './effects';
+import { AUDIO_EFFECTS, AUDIO_TRANSITIONS } from './builtins-audio';
 import { EXTRA_EFFECTS, EXTRA_TRANSITIONS } from './builtins-extra';
 import { color, DIRECTIONS, n, seconds, select } from './helpers';
 import { clamp01, IDENTITY_STATE, registerTextAnimation, stagger, type TextAnimationDef, type UnitState } from './text-animations';
@@ -15,6 +16,15 @@ export const FILTER_PRESETS: Array<[string, string]> = [
   ['vintage', 'Vintage'],
   ['vivid', 'Vivid'],
   ['faded', 'Faded'],
+  ['clean', 'Clean'],
+  ['fresh', 'Fresh'],
+  ['cream', 'Cream'],
+  ['film', 'Film stock'],
+  ['game-pop', 'Game pop'],
+  ['neon', 'Neon night'],
+  ['sunset', 'Sunset'],
+  ['bleach', 'Silver'],
+  ['noir', 'Noir'],
 ];
 
 export const BUILTIN_EFFECTS: EffectDef[] = [
@@ -540,8 +550,8 @@ let registered = false;
 export function registerBuiltins(): void {
   if (registered) return;
   registered = true;
-  for (const e of [...BUILTIN_EFFECTS, ...EXTRA_EFFECTS]) registerEffect(e);
-  for (const t of [...BUILTIN_TRANSITIONS, ...EXTRA_TRANSITIONS]) registerTransition(t);
+  for (const e of [...BUILTIN_EFFECTS, ...EXTRA_EFFECTS, ...AUDIO_EFFECTS]) registerEffect(e);
+  for (const t of [...BUILTIN_TRANSITIONS, ...EXTRA_TRANSITIONS, ...AUDIO_TRANSITIONS]) registerTransition(t);
   for (const a of BUILTIN_TEXT_ANIMATIONS) registerTextAnimation(a);
 }
 

@@ -1,7 +1,7 @@
 import {
   addRegion,
   frameDurationMicros,
-  layoutModeInfo,
+  layoutLabel,
   makeCustom,
   moveRegion,
   regionPath,
@@ -84,7 +84,7 @@ export function LayoutSection({ item }: { item: VideoItem }) {
           )
         }
       >
-        {layout ? `Layout: ${layoutName(layout)}` : 'Layout'}
+        {layout ? `Layout: ${layoutLabel(layout)}` : 'Layout'}
       </SectionTitle>
 
       {!layout && (
@@ -669,13 +669,7 @@ function ColorRow({ label, value, onChange }: { label: string; value: string; on
 
 /** What a window is called in the list: the first is the main window, the others speakers or sections. */
 export function windowLabel(name: string, index: number): string {
-  if (index === 0) return 'Main window';
+  if (index === 0) return name === 'Face cam' ? name : 'Main window';
   if (!name || name === 'Window') return index === 1 ? 'Small window' : `Section ${index + 1}`;
   return name;
-}
-
-/** The name of a layout for the title: a preset, or the preset a hand-edited layout came from. */
-function layoutName(layout: NonNullable<VideoItem['layout']>): string {
-  if (layout.mode === 'custom' && layout.base) return `${layoutModeInfo(layout.base).label} (edited)`;
-  return layoutModeInfo(layout.mode).label;
 }

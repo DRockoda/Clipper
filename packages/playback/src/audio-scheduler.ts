@@ -1,4 +1,5 @@
 import { AudioBufferSink, type InputAudioTrack, type WrappedAudioBuffer } from 'mediabunny';
+import { buildAudioFx, buildEchoSend, FX_TAIL_SEC, type AudioFx, type FxChain } from './audio-fx';
 
 /**
  * Plays timeline audio through Web Audio. The same code schedules the live preview (AudioContext)
@@ -26,6 +27,12 @@ export interface AudioClip {
   /** Gain over time (volume keyframes, fades, cross-fades, ducking), sampled from `start`. */
   gainCurve?: AutomationCurve;
   panCurve?: AutomationCurve;
+  /** Sound effects and the sound filter, in order. */
+  fx?: readonly AudioFx[];
+  /** A low-pass filter's frequency over time (the muffle sweep). */
+  sweepCurve?: AutomationCurve;
+  /** How much is fed into an echo over time ("echo out"); the echo rings on after the clip has faded. */
+  echoCurve?: AutomationCurve;
   /** Changes whenever the curves change, so the clip is rescheduled. */
   key?: string;
 }
@@ -99,9 +106,12 @@ export function dbToGain(db: number): number {
 
 interface ClipStream {
   clip: AudioClip;
-  /** First node of the clip's chain (edge fades → curve gain → panner → destination). */
+  /** First node of the clip's chain (edge fades → curve gain → sweep → effects → panner → destination). */
   gain: GainNode;
   chain: AudioNode[];
+  fx: FxChain | null;
+  /** Seconds the stream's sound may ring on after the clip has ended. */
+  tail: number;
   iterator: AsyncGenerator<WrappedAudioBuffer, void, unknown> | null;
   /** Timeline time scheduled so far. */
   scheduledUntil: number;
@@ -166,7 +176,10 @@ export class AudioScheduler {
     // Forget streams that finished and whose sound has played out.
     const playhead = this.anchor.timeline + (this.ctx.currentTime - this.anchor.ctx);
     for (const [id, s] of this.streams) {
-      if (s.done && s.nodes.size === 0 && s.clip.end < playhead) this.streams.delete(id);
+      if (s.done && s.nodes.size === 0 && s.clip.end + s.tail < playhead) {
+        if (s.tail) this.dropStream(s);
+        this.streams.delete(id);
+      }
     }
   }
 
@@ -215,15 +228,39 @@ export class AudioScheduler {
       this.applyCurve(env.gain, clip.gainCurve, from, clip.end);
       chain.push(env);
     }
+    if (clip.sweepCurve) {
+      const low = this.ctx.createBiquadFilter();
+      low.type = 'lowpass';
+      this.applyCurve(low.frequency, clip.sweepCurve, from, clip.end);
+      chain.push(low);
+    }
+    const fx = clip.fx?.length ? buildAudioFx(this.ctx, clip.fx) : null;
+    // The effects sit between what has been set up so far and the panner.
+    const beforeFx = chain.length;
+    let panner: StereoPannerNode | null = null;
     if (clip.panCurve || (clip.pan ?? 0) !== 0) {
-      const panner = this.ctx.createStereoPanner();
+      panner = this.ctx.createStereoPanner();
       if (clip.panCurve) this.applyCurve(panner.pan, clip.panCurve, from, clip.end);
       else panner.pan.value = clip.pan ?? 0;
-      chain.push(panner);
     }
-    for (let i = 0; i < chain.length - 1; i++) chain[i]!.connect(chain[i + 1]!);
-    chain[chain.length - 1]!.connect(this.destination);
-    return { clip, gain, chain, iterator: null, scheduledUntil: from, nodes: new Set(), pumping: null, done: false };
+    const end: AudioNode = panner ?? this.destination;
+    if (panner) panner.connect(this.destination);
+    for (let i = 0; i < beforeFx - 1; i++) chain[i]!.connect(chain[i + 1]!);
+    const last = chain[beforeFx - 1]!;
+    if (fx) {
+      last.connect(fx.input);
+      fx.output.connect(end);
+    } else last.connect(end);
+    if (panner) chain.push(panner);
+    if (clip.echoCurve) {
+      // Taken before the fade, so the echo keeps what the dry sound gives up.
+      const echo = buildEchoSend(this.ctx, end);
+      this.applyCurve(echo.send.gain, clip.echoCurve, from, clip.end);
+      gain.connect(echo.send);
+      chain.push(...echo.nodes);
+    }
+    const tail = fx || clip.echoCurve ? FX_TAIL_SEC : 0;
+    return { clip, gain, chain, fx, tail, iterator: null, scheduledUntil: from, nodes: new Set(), pumping: null, done: false };
   }
 
   /** Schedules the part of `curve` from timeline time `from` to `to` on a parameter. */
@@ -352,6 +389,7 @@ export class AudioScheduler {
     }
     s.nodes.clear();
     for (const node of s.chain) node.disconnect();
+    s.fx?.stop();
     s.done = true;
   }
 

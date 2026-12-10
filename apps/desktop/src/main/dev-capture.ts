@@ -654,11 +654,6 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
    * share the same structure; the profile exported to a .clipprofile file imports back identical;
    * Replace media keeps a clip's effects; a remapped shortcut works.
    */
-  /** Shows the light or dark half of the Presets list without swapping the look that is on the short. */
-  const showTheme = async (theme: 'light' | 'dark'): Promise<void> => {
-    await exec(`${T}.presetTheme.usePresetTheme.setState({ theme: '${theme}' })`);
-    await sleep(250);
-  };
   const templatesFlow = async (): Promise<Record<string, unknown>> => {
     const out: Record<string, unknown> = {};
     const find = (needle: string): string => `${T}.state().doc.project.media.find((a) => a.name.includes(${JSON.stringify(needle)}))`;
@@ -667,8 +662,24 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
 
     // 1. Gallery: every template has a picture that isn't blank.
     await tab('Layouts');
+    // The tab opens on the window layouts, which come first; there is no light / dark switch in the library.
+    await sleep(400);
+    out['libraryHalves'] = await exec(
+      `(() => ({ layoutsOpen: !!document.querySelector('[data-layouts-gallery]'), first: [...document.querySelectorAll('button')].filter((b) => ['Layouts', 'Presets'].includes(b.textContent) && b.getAttribute('role') !== 'tab').map((b) => b.textContent) }))()`,
+    );
+    // Every layout tile shows photos, a different one in each window.
+    await waitFor('layout photos', `[...document.querySelectorAll('[data-layout-photos] img')].every((i) => i.complete)`, 15_000);
+    out['layoutPhotos'] = await exec(
+      `(() => { const imgs = [...document.querySelectorAll('[data-layout-photos] img')]; return { tiles: document.querySelectorAll('[data-layout-photos]').length, windows: imgs.length, loaded: imgs.filter((i) => i.naturalWidth > 0).length, different: new Set(imgs.map((i) => i.src)).size }; })()`,
+    );
+    const scrollTo = (selector: string, index: number): Promise<unknown> =>
+      exec(`document.querySelectorAll(${JSON.stringify(selector)})[${index}]?.scrollIntoView({ block: 'start' })`);
+    for (const [n, index] of [0, 4, 8].entries()) {
+      await scrollTo('[data-layout-tile]', index);
+      await sleep(250);
+      await shot(`25g-layout-tiles-${n + 1}`);
+    }
     await exec(`${T}.layoutEdit.showLibraryHalf('presets')`);
-    await showTheme('dark');
     await waitFor('template cards', `document.querySelectorAll('button[aria-label^="Canvas "]').length >= 12`, 15_000);
     await waitFor(
       'template thumbnails',
@@ -677,6 +688,18 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     );
     await sleep(500);
     await shot('17a-templates-gallery-dark');
+    await exec(
+      `(() => { const box = document.createElement('div'); box.id = 'e2e-stills'; box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#222;display:grid;grid-template-columns:repeat(6,1fr);grid-auto-rows:50%;gap:6px;padding:6px'; for (const i of document.querySelectorAll('button[aria-label^="Canvas "] img')) { const c = i.cloneNode(); c.className = ''; c.style.cssText = 'width:100%;height:100%;min-height:0;object-fit:contain'; box.append(c); } document.body.append(box); })()`,
+    );
+    await sleep(400);
+    await shot('17f-preset-stills');
+    await exec(`document.getElementById('e2e-stills')?.remove()`);
+    for (const [n, index] of [4, 8, 12].entries()) {
+      await exec(`document.querySelectorAll('button[aria-label^="Canvas "]')[${index}]?.scrollIntoView({ block: 'start' })`);
+      await sleep(250);
+      await shot(`17a-templates-gallery-${n + 2}`);
+    }
+    await exec(`document.querySelector('button[aria-label^="Canvas "]')?.scrollIntoView({ block: 'end' })`);
     out['gallery'] = await exec(`(() => {
       const cards = [...document.querySelectorAll('button[aria-label^="Canvas "]')];
       const blank = [];
@@ -707,15 +730,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(
       `document.querySelector('button[aria-label^="Canvas "]').parentElement.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))`,
     );
-    // The Light switch shows the light version of every look, drawn.
-    await showTheme('light');
-    await waitFor(
-      'light thumbnails',
-      `(() => { const cards = document.querySelectorAll('button[aria-label^="Canvas "]'); const imgs = [...document.querySelectorAll('button[aria-label^="Canvas "] img')]; return imgs.length >= 12 && imgs.length === cards.length && imgs.every((i) => i.complete && i.naturalWidth > 0); })()`,
-      120_000,
-    );
-    await sleep(600);
-    await shot('17c-templates-gallery-light');
+    // Every tile is the light version of its look, drawn.
     out['galleryLight'] = await exec(`(() => {
       const cards = [...document.querySelectorAll('button[aria-label^="Canvas "]')];
       const names = cards.map((c) => c.getAttribute('aria-label'));
@@ -730,8 +745,6 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       }).length;
       return { cards: cards.length, light: names.filter((n) => n.includes('(Light)')).length, bright };
     })()`);
-    await showTheme('dark');
-    await waitFor('dark again', `document.querySelectorAll('button[aria-label^="Canvas "]').length >= 12`, 15_000);
     // No search box and no buttons on the tiles: a click is all it takes. "None" comes first.
     out['gallerySearch'] = await exec<number>(`document.querySelectorAll('input[aria-label="Search templates"]').length`);
     out['galleryButtons'] = await exec<number>(
@@ -740,7 +753,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     out['noneFirst'] = await exec<boolean>(
       `(() => { const n = document.querySelector('[data-canvas-none]'); const c = document.querySelector('button[aria-label^="Canvas "]'); return !!n && !!c && !!(n.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); })()`,
     );
-    await exec(`document.querySelector('button[aria-label^="Add Dev / Hacker Terminal (Dark) to favourites"]')?.click()`);
+    await exec(`document.querySelector('button[aria-label^="Add Dev / Hacker Terminal (Light) to favourites"]')?.click()`);
     await sleep(500);
     out['favourites'] = await exec<string[]>(`window.clipper.settings.get().then((s) => s.favouriteTemplates)`);
 
@@ -1127,12 +1140,10 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(1200);
     await tab('Layouts');
     await exec(`${T}.layoutEdit.showLibraryHalf('presets')`);
-    await showTheme('light');
     await waitFor('template cards', `document.querySelectorAll('button[aria-label^="Canvas "]').length >= 12`, 15_000);
     const shortOf = (): string =>
       `(() => { const s = ${T}.editor.activeShort(); const its = s.tracks.flatMap((t) => t.items); const clip = its.find((i) => i.type === 'video' && !i.slotId); const card = its.find((i) => i.card); return { shorts: ${T}.state().doc.project.shorts.length, tracks: s.tracks.length, bg: s.canvas.background, framed: !!s.templateRef?.applied, id: s.templateRef?.id ?? null, hasWindow: !!clip?.layout, card: card?.card?.kind ?? null, name: card?.card?.data?.name ?? null, cardLength: card?.duration ?? 0, clipLength: clip?.duration ?? 0 }; })()`;
     const before = await exec<Record<string, unknown>>(shortOf());
-    await showTheme('light');
     await exec(`document.querySelector('button[aria-label="Canvas Twitter / X (Light)"]').click()`);
     await sleep(900);
     const framedState = await exec<Record<string, unknown>>(shortOf());
@@ -1143,11 +1154,13 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(1000);
     const edited = await exec<Record<string, unknown>>(shortOf());
     // The Dark switch swaps the post for its dark twin and keeps the words that were typed.
-    await exec(`${T}.presetTheme.setPresetTheme('dark')`);
+    await clickButton('Dark', '[data-preset-theme]');
     await sleep(900);
     const swapped = await exec<Record<string, unknown>>(shortOf());
     await shot('24b0-template-swapped-dark');
-    await exec(`document.querySelector('button[aria-label="Canvas Threads Minimalist (Dark)"]').click()`);
+    await exec(`document.querySelector('button[aria-label="Canvas Threads Minimalist (Light)"]').click()`);
+    await sleep(900);
+    await clickButton('Dark', '[data-preset-theme]');
     await sleep(900);
     const changed = await exec<Record<string, unknown>>(shortOf());
     await shot('24b-template-changed-dark');
@@ -1158,7 +1171,6 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await shot('24c-template-off-dark');
     // Formats: the canvas is fitted to each frame shape; "None" has a fill.
     const formats: Record<string, unknown> = {};
-    await showTheme('light');
     await exec(`document.querySelector('button[aria-label="Canvas Twitter / X (Light)"]').click()`);
     await sleep(700);
     for (const [name, w, h] of [
@@ -1236,7 +1248,6 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(`${T}.playback.setSafeZones(true)`);
     await exec(`document.querySelector('[data-format=portrait]').click()`);
     await sleep(600);
-    await showTheme('light');
     await exec(`document.querySelector('button[aria-label="Canvas Twitter / X (Light)"]').click()`);
     await sleep(700);
     await half('layouts');
@@ -1247,6 +1258,11 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await tile('stack3');
     layouts['stack3'] = await layoutState();
     await shot('25b-layout-3-stacked-dark');
+    for (const id of ['facecam', 'grid3', 'grid4', 'stack']) {
+      await tile(id);
+      layouts[`new-${id}`] = await layoutState();
+      if (id !== 'stack') await shot(`25b-layout-${id}-dark`);
+    }
     await tile('pip');
     layouts['pip'] = await layoutState();
     for (const name of ['square', 'landscape', 'portrait'] as const) {
@@ -1263,7 +1279,6 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       layouts[`stack3-${name}`] = await layoutState();
     }
     await half('presets');
-    await showTheme('light');
     await exec(`document.querySelector('button[aria-label="Canvas Twitter / X (Light)"]').click()`);
     await sleep(800);
     layouts['presetAgain'] = await layoutState();
@@ -1277,7 +1292,6 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(`${T}.editor.addShort()`);
     await sleep(600);
     await half('presets');
-    await showTheme('light');
     await exec(`document.querySelector('button[aria-label="Canvas Twitter / X (Light)"]').click()`);
     await sleep(900);
     const emptyState = (): Promise<Record<string, unknown>> =>
@@ -1512,6 +1526,122 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     out['phonePlay'] = { regionBtn, anchors, dur, regionEnd, wholeEnd };
     await exec(`document.querySelector('button[aria-label="Close the preview (Esc)"]').click()`);
     await sleep(300);
+
+    // 10. Filter and transition tiles: each shows its own picture, plays while hovered, and a click applies it.
+    await exec(`${T}.editor.createShortFromSource(${JSON.stringify(videoId)})`);
+    await sleep(900);
+    const TILES = `[...document.querySelectorAll('button[aria-label^="Filter "], button[aria-label$="at the nearest cut"], button[aria-label="Remove the filter"], button[aria-label$="to the selected clips"], button[aria-label$="to the selected sound"], button[aria-label^="Sound filter "], button[aria-label="Remove the sound filter"]')].filter((b) => b.querySelector('canvas'))`;
+    const signature = `(c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0, sum = 0, sq = 0, n = 0; for (let i = 0; i < d.length; i += 4 * 7) { const v = (d[i] + d[i + 1] + d[i + 2]) / 3; sum += v; sq += v * v; n++; h = (h * 31 + d[i] + 3 * d[i + 1] + 7 * d[i + 2]) | 0; } return { h, spread: Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2)) }; }`;
+    const tiles: Record<string, unknown> = {};
+    const side = (which: 'Video' | 'Audio'): Promise<unknown> =>
+      exec(`[...document.querySelectorAll('[role=radio]')].find((r) => r.textContent === '${which}').click()`);
+    for (const [name, which, label] of [
+      ['Filters', 'Video', 'Filter Noir'],
+      ['Effects', 'Video', 'Add Gaussian blur to the selected clips'],
+      ['Transitions', 'Video', 'Add Wipe at the nearest cut'],
+      ['Filters', 'Audio', 'Sound filter Phone call'],
+      ['Effects', 'Audio', 'Add Echo to the selected sound'],
+      ['Transitions', 'Audio', 'Add Echo out at the nearest cut'],
+    ] as const) {
+      await tab(name);
+      await side(which);
+      await sleep(250);
+      const key = which === 'Video' ? name : `${name} (sound)`;
+      await waitFor(
+        `${name} tiles`,
+        `${TILES}.length > 5 && ${TILES}.every((b) => b.querySelector('canvas').dataset.drawn === 'still')`,
+        20_000,
+      );
+      await sleep(300);
+      const stills = await exec<Array<{ h: number; spread: number }>>(`${TILES}.map((b) => (${signature})(b.querySelector('canvas')))`);
+      await shot(`27a-${name.toLowerCase()}-${which.toLowerCase()}-tiles-dark`);
+      // All of them at once, to look over by eye.
+      await exec(
+        `(() => { const box = document.createElement('div'); box.id = 'e2e-stills'; box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#222;color:#fff;display:grid;grid-template-columns:repeat(6,1fr);align-content:start;gap:6px;padding:6px;font:11px sans-serif'; for (const b of ${TILES}) { const cell = document.createElement('div'); const img = new Image(); img.src = b.querySelector('canvas').toDataURL(); img.style.cssText = 'width:100%;display:block'; cell.append(img, b.textContent); box.append(cell); } document.body.append(box); })()`,
+      );
+      await sleep(500);
+      await shot(`27c-${name.toLowerCase()}-${which.toLowerCase()}-all-stills`);
+      await exec(`document.getElementById('e2e-stills')?.remove()`);
+      const one = `document.querySelector('button[aria-label="${label}"]')`;
+      await exec(`${one}.scrollIntoView({ block: 'center' })`);
+      await sleep(200);
+      const rest = await exec<number>(`(${signature})(${one}.querySelector('canvas')).h`);
+      await exec(`${one}.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))`);
+      const moving: number[] = [];
+      for (const wait of [250, 650, 700]) {
+        await sleep(wait);
+        moving.push(await exec<number>(`(${signature})(${one}.querySelector('canvas')).h`));
+        if (moving.length === 2) await shot(`27b-${name.toLowerCase()}-${which.toLowerCase()}-hover-dark`);
+      }
+      await exec(`${one}.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }))`);
+      await sleep(400);
+      const after = await exec<number>(`(${signature})(${one}.querySelector('canvas')).h`);
+      tiles[key] = {
+        tiles: stills.length,
+        blank: stills.filter((s) => s.spread < 3).length,
+        blankNames: await exec<string[]>(
+          `${TILES}.filter((b) => (${signature})(b.querySelector('canvas')).spread < 3).map((b) => b.textContent)`,
+        ),
+        different: new Set(stills.map((s) => s.h)).size,
+        moved: new Set(moving).size,
+        rested: after === rest,
+      };
+    }
+    out['tiles'] = tiles;
+    // Sound: a click on an effect and on a filter, then a filter dragged onto the picture clip (its sound takes it).
+    const soundNow = (): Promise<string[]> =>
+      exec<string[]>(
+        `${T}.editor.activeShort().tracks.flatMap((t) => t.items).filter((i) => i.type === 'audio').flatMap((i) => i.effects.map((e) => e.type === 'audio-filter' ? e.params.preset : e.type))`,
+      );
+    const heard: string[][] = [];
+    for (const [name, label] of [
+      ['Effects', 'Add Echo to the selected sound'],
+      ['Filters', 'Sound filter Bass boost'],
+      ['Filters', 'Sound filter Lo-fi'],
+    ] as const) {
+      await tab(name);
+      await sleep(200);
+      await exec(`document.querySelector('button[aria-label="${label}"]').click()`);
+      await sleep(350);
+      heard.push(await soundNow());
+    }
+    await exec(
+      `(() => { const dt = new DataTransfer(); const fire = (el, type) => { const r = el.getBoundingClientRect(); el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.x + 40, clientY: r.y + r.height / 2 })); }; fire(document.querySelector('button[aria-label="Remove the sound filter"]'), 'dragstart'); fire(document.querySelector('button[aria-label="Sound filter Phone call"]'), 'dragstart'); const clip = document.querySelector('[data-item-id]'); fire(clip, 'dragover'); fire(clip, 'drop'); })()`,
+    );
+    await sleep(400);
+    heard.push(await soundNow());
+    out['soundStack'] = await exec<string>(
+      `(() => { const head = [...document.querySelectorAll('*')].find((e) => !e.children.length && e.textContent.trim() === 'Sound effects'); if (!head) return ''; const box = head.closest('section') ?? head.parentElement.parentElement; box.scrollIntoView({ block: 'end' }); return box.textContent; })()`,
+    );
+    await sleep(200);
+    await shot('27d-sound-effects-inspector-dark');
+    out['soundClicks'] = heard;
+    out['soundLoudness'] = await exec(`${T}.soundLoudness()`);
+    out['soundChanges'] = await exec(`${T}.soundChanges(${T}.editor.activeShort().id)`);
+    for (const name of ['Filters', 'Effects', 'Transitions']) {
+      await tab(name);
+      await sleep(200);
+      await side('Video');
+    }
+    await tab('Filters');
+    await sleep(300);
+    const filtersNow = (): Promise<string[]> =>
+      exec<string[]>(
+        `${T}.editor.activeShort().tracks.flatMap((t) => t.items).filter((i) => i.type === 'video').flatMap((i) => i.effects.filter((e) => e.type === 'filter').map((e) => e.params.preset))`,
+      );
+    const applied: string[][] = [];
+    for (const label of ['Filter Noir', 'Filter Sunset', 'Remove the filter']) {
+      await exec(`document.querySelector('button[aria-label="${label}"]').click()`);
+      await sleep(350);
+      applied.push(await filtersNow());
+    }
+    out['filterClicks'] = applied;
+    // Dragged onto a clip on the timeline.
+    await exec(
+      `(() => { const dt = new DataTransfer(); const fire = (el, type) => { const r = el.getBoundingClientRect(); el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.x + 40, clientY: r.y + r.height / 2 })); }; fire(document.querySelector('button[aria-label="Filter Vivid"]'), 'dragstart'); const clip = document.querySelector('[data-item-id]'); fire(clip, 'dragover'); fire(clip, 'drop'); })()`,
+    );
+    await sleep(500);
+    out['filterDrop'] = await filtersNow();
     return out;
   };
 
@@ -1940,8 +2070,8 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(300);
     out['edgeTransitions'] = { ...edgeStart, edgeCount };
 
-    // 5a3. Dragging media over the timeline shows empty rows; dropping on one starts a new layer, or a new sound row. Picture and sound
-    // never share a row.
+    // 5a3. Dragging media over the timeline shows one empty row at the top. On it, media with sound also shows its new audio row;
+    // dropping puts the picture on a new layer and the sound on that row. Picture and sound never share a row.
     {
       const savedTracks = await exec<string>(`JSON.stringify(${T}.editor.activeShort().tracks)`);
       const counts = (): Promise<{ video: number; audio: number; mixed: boolean; topItems: number; lastAudioItems: number }> =>
@@ -1950,7 +2080,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
         );
       const dropAt = async (type: string, rowKind: string | null): Promise<void> => {
         await exec(
-          `(() => { try { const sc = document.querySelector('[data-timeline-scroller]'); const row = ${rowKind ? `document.querySelector('[data-ghost-row="${rowKind}"]')` : 'null'}; const r = (row ?? sc).getBoundingClientRect(); const dt = window.__mdt ?? (window.__mdt = new DataTransfer()); dt.setData('application/x-clipper-media', ${id}); (row ?? sc).dispatchEvent(new DragEvent('${type}', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.x + Math.max(160, r.width / 2), clientY: r.y + r.height / 2 })); return 'ok'; } catch (e) { return 'ERR ' + e.message; } })()`,
+          `(() => { try { const sc = document.querySelector('[data-timeline-scroller]'); const row = ${rowKind ? `document.querySelector('[data-ghost-row="${rowKind}"]')` : 'null'}; const r = (row ?? sc).getBoundingClientRect(); const dt = window.__mdt ?? (window.__mdt = new DataTransfer()); dt.setData('application/x-clipper-media', ${id}); dt.setData('application/x-clipper-has-picture', '1'); dt.setData('application/x-clipper-has-sound', '1'); (row ?? sc).dispatchEvent(new DragEvent('${type}', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.x + Math.max(160, r.width / 2), clientY: r.y + r.height / 2 })); return 'ok'; } catch (e) { return 'ERR ' + e.message; } })()`,
         ).then((r) => {
           if (r !== 'ok') log.error('dropAt', r);
         });
@@ -1958,24 +2088,24 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       };
       const before = await counts();
       await dropAt('dragover', null);
-      const shown = await exec<{ video: boolean; audio: boolean }>(
-        `({ video: !!document.querySelector('[data-ghost-row="video"]'), audio: !!document.querySelector('[data-ghost-row="audio"]') })`,
-      );
-      await dropAt('dragover', 'video');
-      await dropAt('drop', 'video');
-      const afterVideo = await counts();
+      const rows = (): Promise<{ layer: boolean; sound: boolean }> =>
+        exec(
+          `({ layer: !!document.querySelector('[data-ghost-row="layer"]'), sound: !!document.querySelector('[data-ghost-row="sound"]') })`,
+        );
+      const shown = await rows();
+      await dropAt('dragover', 'layer');
+      const onRow = await rows();
+      await shot('26b-new-layer-rows-dark');
+      await dropAt('drop', 'layer');
+      const after = await counts();
       const ghostGone = await exec<boolean>(`!document.querySelector('[data-ghost-row]')`);
-      await dropAt('dragover', null);
-      await dropAt('dragover', 'audio');
-      await dropAt('drop', 'audio');
-      const afterAudio = await counts();
       await exec(`window.dispatchEvent(new DragEvent('dragend'))`);
       await exec(`${T}.editor.commitShort('Restore tracks', (s) => ({ ...s, tracks: JSON.parse(${JSON.stringify(savedTracks)}) }))`);
       // The dropped clips were selected; put the selection back on the clip the rest of this flow works on.
       await exec(`${T}.editor.select([${cid}], { linked: false })`);
       await exec(`${T}.layoutEdit.selectRegion(${JSON.stringify(rid)})`);
       await sleep(300);
-      out['newLayer'] = { before, shown, afterVideo, ghostGone, afterAudio };
+      out['newLayer'] = { before, shown, onRow, after, ghostGone };
     }
 
     // 5b. Reset frame: made a circle and moved by hand, one click puts it back the way the layout has it.

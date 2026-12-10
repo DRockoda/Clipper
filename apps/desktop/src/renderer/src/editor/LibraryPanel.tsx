@@ -1,4 +1,6 @@
 import {
+  defaultParams,
+  type EffectStackPreset,
   defaultCardData,
   GRAPHIC_GROUPS,
   GRAPHIC_PRESETS,
@@ -20,7 +22,7 @@ import {
   type TextStyle,
   type TransitionDef,
 } from '@clipper/core';
-import { cn, IconButton, Tooltip } from '@clipper/ui';
+import { cn, IconButton } from '@clipper/ui';
 import { Plus, Search, Trash2, X } from 'lucide-react';
 import { rasterizeCard } from '@clipper/render';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
@@ -28,6 +30,7 @@ import { useContent } from '../state/content';
 import {
   activeShort,
   addEffectTo,
+  addSoundEffect,
   addGraphic,
   addHeadline,
   addTextFromPreset,
@@ -43,7 +46,12 @@ import { Segmented } from './common';
 import { openContextMenu } from './ContextMenu';
 import { CardThumb } from './templates/CardThumb';
 import { AnimatedTextCard, animationNames, type PreviewText } from './TextPreview';
-import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, TRANSITION_DRAG_TYPE } from './drag-types';
+import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, SOUND_EFFECT_DRAG_TYPE, TRANSITION_DRAG_TYPE } from './drag-types';
+import { SideSwitch, useLibrarySide } from './LibrarySide';
+import { effectSound, transitionSound, type SoundPicture } from './previews/sound';
+import { SoundTile } from './previews/SoundTile';
+import { effectPainter, transitionPainter } from './previews/painters';
+import { PreviewTile } from './previews/PreviewTile';
 
 function playhead(): number {
   const short = activeShort();
@@ -546,51 +554,55 @@ export function GraphicsLibrary() {
 
 // ------------------------------------------------------------------ effects
 
-function LibraryRow({
-  name,
-  description,
-  dragType,
-  dragValue,
-  onAdd,
-  addLabel,
-  extra,
-}: {
-  name: string;
-  description: string;
-  dragType: string;
-  dragValue: string;
-  onAdd: () => void;
-  addLabel: string;
-  extra?: ReactNode;
-}) {
+/** Kept per sound effect or transition, so a tile isn't redrawn every time its list renders. */
+const sounds = new Map<string, () => Promise<SoundPicture>>();
+
+function soundOf(key: string, make: () => Promise<SoundPicture>): () => Promise<SoundPicture> {
+  let hit = sounds.get(key);
+  if (!hit) sounds.set(key, (hit = make));
+  return hit;
+}
+
+/** A saved or starter stack of effects as a tile. */
+function PresetTile({ preset, onRemove }: { preset: EffectStackPreset; onRemove?: () => void }) {
   return (
-    <Tooltip content={description}>
-      <div
-        draggable
-        onDragStart={(e) => {
-          e.dataTransfer.setData(dragType, dragValue);
-          e.dataTransfer.effectAllowed = 'copy';
-        }}
-        className="group flex h-7 cursor-grab items-center gap-1 rounded-md px-1.5 text-xs hover:bg-surface-3"
-      >
-        <span className="min-w-0 flex-1 truncate">{name}</span>
-        {extra}
-        <IconButton label={addLabel} size="sm" className="opacity-60 group-hover:opacity-100" onClick={onAdd}>
-          <Plus size={13} />
+    <div className="group relative">
+      <PreviewTile
+        name={preset.name}
+        description={`${preset.effects.length} effect${preset.effects.length === 1 ? '' : 's'}`}
+        label={`Apply ${preset.name} to the selected clips`}
+        paint={effectPainter(preset.effects)}
+        dragType={EFFECT_PRESET_DRAG_TYPE}
+        dragValue={preset.id}
+        onAdd={() => applyEffectPresetTo(preset)}
+      />
+      {onRemove && (
+        <IconButton
+          label={`Delete ${preset.name}`}
+          size="sm"
+          className="absolute top-1 right-1 bg-black/55 text-white opacity-0 group-hover:opacity-100"
+          onClick={onRemove}
+        >
+          <Trash2 size={12} />
         </IconButton>
-      </div>
-    </Tooltip>
+      )}
+    </div>
   );
 }
 
+const TILE_GRID = 'grid grid-cols-2 gap-2';
+
 export function EffectsLibrary() {
+  const side = useLibrarySide('effects');
   const saved = usePresets((s) => s.effects);
   const starters = useContent((s) => s.library.effectPresets);
   useContent((s) => s.revision);
   const [query, setQuery] = useState('');
-  const all = listEffects();
-  const mySaved = saved.filter((p) => matches(query, p.name));
-  const myStarters = starters.filter((p) => matches(query, p.name));
+  const sound = side === 'audio';
+  // The colour filter and the sound filter have a tab of their own.
+  const all = listEffects().filter((d) => (d.kind === 'audio') === sound && d.type !== 'filter' && d.type !== 'audio-filter');
+  const mySaved = sound ? [] : saved.filter((p) => matches(query, p.name));
+  const myStarters = sound ? [] : starters.filter((p) => matches(query, p.name));
   const groups = EFFECT_CATEGORIES.map((c) => ({
     ...c,
     list: all.filter((d) => d.category === c.id && matches(query, d.name, d.description, c.label, d.type)),
@@ -598,64 +610,63 @@ export function EffectsLibrary() {
   const none = !mySaved.length && !myStarters.length && groups.every((g) => !g.list.length);
   return (
     <>
+      <SideSwitch list="effects" />
       <SearchBox label="Search effects" value={query} onChange={setQuery} />
-      <p className="mb-2 px-0.5 text-[11px] text-subtle">Drag onto a clip, or select clips and press +.</p>
+      <p className="mb-2 px-0.5 text-[11px] text-subtle">
+        {sound
+          ? 'Hover to listen. Click to add it to the selected sound, or drag it onto a clip.'
+          : 'Hover to watch. Click to add it to the selected clips, or drag it onto one.'}
+      </p>
       {none && <p className="px-0.5 py-4 text-center text-xs text-subtle">No effect matches “{query.trim()}”.</p>}
       {mySaved.length > 0 && (
         <Group title="My presets">
-          {mySaved.map((p) => (
-            <LibraryRow
-              key={p.id}
-              name={p.name}
-              description={`${p.effects.length} effect${p.effects.length === 1 ? '' : 's'}`}
-              dragType={EFFECT_PRESET_DRAG_TYPE}
-              dragValue={p.id}
-              addLabel={`Apply ${p.name} to the selected clips`}
-              onAdd={() => applyEffectPresetTo(p)}
-              extra={
-                <IconButton
-                  label={`Delete ${p.name}`}
-                  size="sm"
-                  className="opacity-0 group-hover:opacity-100"
-                  onClick={() => void removePreset('effects', p.id)}
-                >
-                  <Trash2 size={12} />
-                </IconButton>
-              }
-            />
-          ))}
+          <div className={TILE_GRID}>
+            {mySaved.map((p) => (
+              <PresetTile key={p.id} preset={p} onRemove={() => void removePreset('effects', p.id)} />
+            ))}
+          </div>
         </Group>
       )}
       {myStarters.length > 0 && (
         <Group title="Starter presets">
-          {myStarters.map((p) => (
-            <LibraryRow
-              key={p.id}
-              name={p.name}
-              description={`${p.effects.length} effect${p.effects.length === 1 ? '' : 's'}`}
-              dragType={EFFECT_PRESET_DRAG_TYPE}
-              dragValue={p.id}
-              addLabel={`Apply ${p.name} to the selected clips`}
-              onAdd={() => applyEffectPresetTo(p)}
-            />
-          ))}
+          <div className={TILE_GRID}>
+            {myStarters.map((p) => (
+              <PresetTile key={p.id} preset={p} />
+            ))}
+          </div>
         </Group>
       )}
       {groups
         .filter((g) => g.list.length)
         .map((g) => (
           <Group key={g.id} title={g.label}>
-            {g.list.map((d: EffectDef) => (
-              <LibraryRow
-                key={d.type}
-                name={d.name}
-                description={d.description}
-                dragType={EFFECT_DRAG_TYPE}
-                dragValue={d.type}
-                addLabel={`Add ${d.name} to the selected clips`}
-                onAdd={() => addEffectTo(d.type)}
-              />
-            ))}
+            <div className={TILE_GRID}>
+              {g.list.map((d: EffectDef) =>
+                sound ? (
+                  <SoundTile
+                    key={d.type}
+                    name={d.name}
+                    description={d.description}
+                    label={`Add ${d.name} to the selected sound`}
+                    sound={soundOf(`fx:${d.type}`, () => effectSound([{ type: d.type, params: defaultParams(d.params) }]))}
+                    dragType={SOUND_EFFECT_DRAG_TYPE}
+                    dragValue={d.type}
+                    onAdd={() => addSoundEffect(d.type, playhead())}
+                  />
+                ) : (
+                  <PreviewTile
+                    key={d.type}
+                    name={d.name}
+                    description={d.description}
+                    label={`Add ${d.name} to the selected clips`}
+                    paint={effectPainter([{ type: d.type, enabled: true, params: {} }])}
+                    dragType={EFFECT_DRAG_TYPE}
+                    dragValue={d.type}
+                    onAdd={() => addEffectTo(d.type)}
+                  />
+                ),
+              )}
+            </div>
           </Group>
         ))}
     </>
@@ -665,35 +676,46 @@ export function EffectsLibrary() {
 // ------------------------------------------------------------------ transitions
 
 export function TransitionsLibrary() {
+  const side = useLibrarySide('transitions');
   const [query, setQuery] = useState('');
-  const groups: Array<{ title: string; list: TransitionDef[] }> = [
-    { title: 'Video', list: listTransitions('video') },
-    { title: 'Audio', list: listTransitions('audio') },
-  ]
-    .map((g) => ({ ...g, list: g.list.filter((d) => matches(query, d.name, d.description, d.type, g.title)) }))
-    .filter((g) => g.list.length);
+  const list = listTransitions(side).filter((d) => matches(query, d.name, d.description, d.type));
   return (
     <>
+      <SideSwitch list="transitions" />
       <SearchBox label="Search transitions" value={query} onChange={setQuery} />
       <p className="mb-2 px-0.5 text-[11px] text-subtle">
-        Drag onto a cut between two clips, or press + to use the cut nearest the playhead. Ctrl+D adds a cross dissolve.
+        {side === 'audio'
+          ? 'Hover to listen. Click to use the cut nearest the playhead, or drag onto a cut between sounds. Ctrl+Shift+D adds a cross-fade.'
+          : 'Hover to watch. Click to use the cut nearest the playhead, or drag onto a cut. Ctrl+D adds a cross dissolve.'}
       </p>
-      {!groups.length && <p className="px-0.5 py-4 text-center text-xs text-subtle">No transition matches “{query.trim()}”.</p>}
-      {groups.map((g) => (
-        <Group key={g.title} title={g.title}>
-          {g.list.map((d) => (
-            <LibraryRow
+      {!list.length && <p className="px-0.5 py-4 text-center text-xs text-subtle">No transition matches “{query.trim()}”.</p>}
+      <div className={TILE_GRID}>
+        {list.map((d: TransitionDef) =>
+          side === 'audio' ? (
+            <SoundTile
               key={d.type}
               name={d.name}
               description={d.description}
+              label={`Add ${d.name} at the nearest cut`}
+              sound={soundOf(`transition:${d.type}`, () => transitionSound(d.type))}
               dragType={TRANSITION_DRAG_TYPE}
               dragValue={d.type}
-              addLabel={`Add ${d.name} at the nearest cut`}
               onAdd={() => addTransitionAt(playhead(), d.type)}
             />
-          ))}
-        </Group>
-      ))}
+          ) : (
+            <PreviewTile
+              key={d.type}
+              name={d.name}
+              description={d.description}
+              label={`Add ${d.name} at the nearest cut`}
+              paint={transitionPainter(d.type)}
+              dragType={TRANSITION_DRAG_TYPE}
+              dragValue={d.type}
+              onAdd={() => addTransitionAt(playhead(), d.type)}
+            />
+          ),
+        )}
+      </div>
     </>
   );
 }

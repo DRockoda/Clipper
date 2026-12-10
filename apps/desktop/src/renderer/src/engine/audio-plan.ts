@@ -1,6 +1,9 @@
 import {
+  audioEchoAt,
+  audioEffects,
   audioGainAt,
   audioPanAt,
+  audioSweepAt,
   audioPlan,
   audioSourceTime,
   duckCurve,
@@ -94,6 +97,21 @@ export class AudioPlanner {
       const values = sampleCurve((t) => audioPanAt(e, t), e.start, e.end, DUCK_STEP);
       clip.panCurve = { start: clip.start, step: CURVE_STEP_SEC, values };
       keys.push(`p${checksum(values)}`);
+    }
+    const fx = audioEffects(item);
+    if (fx.length) {
+      clip.fx = fx;
+      keys.push(`f${JSON.stringify(fx)}`);
+    }
+    if (e.xIn?.shape === 'muffle' || e.xOut?.shape === 'muffle') {
+      const values = sampleCurve((t) => audioSweepAt(e, t), e.start, e.end, DUCK_STEP);
+      clip.sweepCurve = { start: clip.start, step: CURVE_STEP_SEC, values };
+      keys.push(`s${checksum(values)}`);
+    }
+    if (e.xOut?.shape === 'echo') {
+      const values = sampleCurve((t) => audioEchoAt(e, t) * dbToGain(item.volumeDb), e.start, e.end, DUCK_STEP);
+      clip.echoCurve = { start: clip.start, step: CURVE_STEP_SEC, values };
+      keys.push(`e${checksum(values)}`);
     }
     if (keys.length) clip.key = keys.join('|');
     return clip;

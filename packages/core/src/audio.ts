@@ -1,9 +1,34 @@
 import { valueAt } from './keyframes';
 import { transitionValues } from './registry/transitions';
-import type { AudioItem, Short } from './schema/project';
+import type { AudioItem, Short, Transition } from './schema/project';
 import type { Micros } from './time';
 import { itemEnd } from './timeline';
 import { transitionWindow } from './transitions';
+
+/**
+ * How a sound transition changes the level: 'power' and 'linear' and 'exp' are cross-fades, 'through' fades the first sound out
+ * before the next comes in, 'muffle' dulls the first and opens the next, 'echo' lets the first echo away.
+ */
+export type FadeShape = 'power' | 'linear' | 'exp' | 'through' | 'muffle' | 'echo';
+
+export interface Fade {
+  start: Micros;
+  end: Micros;
+  shape: FadeShape;
+}
+
+const SHAPES: Record<string, FadeShape> = {
+  'fade-linear': 'linear',
+  'fade-exponential': 'exp',
+  'fade-through': 'through',
+  'muffle-sweep': 'muffle',
+  'echo-out': 'echo',
+};
+
+/** The shape of a sound transition type's fades, with its own settings. */
+export const fadeShapeOf = (type: string): FadeShape => SHAPES[type] ?? 'power';
+
+const shapeOf = (t: Transition): FadeShape => (transitionValues(t).curve === 'linear' ? 'linear' : fadeShapeOf(t.type));
 
 /**
  * What the sound does over a stretch of the timeline (SPEC §6.8): which clips play, over which
@@ -20,8 +45,8 @@ export interface AudioPlanEntry {
   /** Source time at `start`. */
   sourceIn: Micros;
   /** Cross-fade windows at the start and end (null when there's none). */
-  xIn: { start: Micros; end: Micros; equalPower: boolean } | null;
-  xOut: { start: Micros; end: Micros; equalPower: boolean } | null;
+  xIn: Fade | null;
+  xOut: Fade | null;
 }
 
 export function dbToLinear(db: number): number {
@@ -49,7 +74,7 @@ export function audioPlan(short: Short, from: Micros, to: Micros): AudioPlanEntr
         if (!e) continue;
         const at = t.edge === 'in' ? e.item.start : itemEnd(e.item);
         const w = transitionWindow(t, at);
-        const fade = { start: w.start, end: w.end, equalPower: transitionValues(t).curve !== 'linear' };
+        const fade = { start: w.start, end: w.end, shape: shapeOf(t) };
         if (t.edge === 'in') e.xIn = fade;
         else e.xOut = fade;
         continue;
@@ -58,14 +83,14 @@ export function audioPlan(short: Short, from: Micros, to: Micros): AudioPlanEntr
       const b = entries.get(t.toId);
       if (!a || !b || itemEnd(a.item) !== b.item.start) continue;
       const w = transitionWindow(t, b.item.start);
-      const equalPower = transitionValues(t).curve !== 'linear';
+      const shape = shapeOf(t);
       // The outgoing clip plays on into the window; the incoming one starts early (as far as its media allows).
       a.end = Math.max(a.end, w.end);
-      a.xOut = { start: w.start, end: w.end, equalPower };
+      a.xOut = { start: w.start, end: w.end, shape };
       const early = Math.min(b.item.start - w.start, Math.floor(b.item.sourceIn / b.item.speed));
       b.start = b.item.start - early;
       b.sourceIn = b.item.sourceIn - Math.round(early * b.item.speed);
-      b.xIn = { start: w.start, end: w.end, equalPower };
+      b.xIn = { start: w.start, end: w.end, shape };
     }
     for (const e of entries.values()) if (e.start < to && e.end > from) out.push(e);
   });
@@ -74,20 +99,45 @@ export function audioPlan(short: Short, from: Micros, to: Micros): AudioPlanEntr
 
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
 
+/** The level of one side of a transition, `x` of the way through it (0…1). */
+export function fadeLevel(shape: FadeShape, side: 'in' | 'out', x: number): number {
+  // The outgoing side is the incoming one played backwards.
+  const y = side === 'in' ? x : 1 - x;
+  if (shape === 'linear') return y;
+  if (shape === 'exp') return y * y * y;
+  if (shape === 'through') return y <= 0.5 ? 0 : Math.sin((y - 0.5) * Math.PI);
+  return Math.sin((y * Math.PI) / 2);
+}
+
+const OPEN_HZ = 20_000;
+const SHUT_HZ = 300;
+
+/** Where a muffle sweep's low-pass filter stands at timeline time `t` (Hz; 20 000 lets everything through). */
+export function audioSweepAt(e: AudioPlanEntry, t: Micros): number {
+  const closed = (f: Fade | null, side: 'in' | 'out'): number => {
+    if (f?.shape !== 'muffle') return 0;
+    const x = clamp01((t - f.start) / (f.end - f.start));
+    return side === 'out' ? x : 1 - x;
+  };
+  const shut = Math.max(closed(e.xIn, 'in'), closed(e.xOut, 'out'));
+  return OPEN_HZ * Math.pow(SHUT_HZ / OPEN_HZ, shut);
+}
+
+/** How much of the sound is fed into the echo of an "echo out" at timeline time `t` (0…1). */
+export function audioEchoAt(e: AudioPlanEntry, t: Micros): number {
+  const f = e.xOut;
+  if (f?.shape !== 'echo' || t < f.start || t > f.end) return 0;
+  return Math.sin(clamp01((t - f.start) / (f.end - f.start)) * Math.PI);
+}
+
 /** Linear gain of a planned clip at timeline time `t`: volume (keyframed), fades and cross-fades. Ducking is separate. */
 export function audioGainAt(e: AudioPlanEntry, t: Micros): number {
   const item = e.item;
   let g = dbToLinear(Math.min(12, valueAt(item, 'volumeDb', t - item.start, item.volumeDb)));
   if (item.fadeIn > 0) g *= clamp01((t - item.start) / item.fadeIn);
   if (item.fadeOut > 0) g *= clamp01((itemEnd(item) - t) / item.fadeOut);
-  if (e.xIn && t < e.xIn.end) {
-    const x = clamp01((t - e.xIn.start) / (e.xIn.end - e.xIn.start));
-    g *= e.xIn.equalPower ? Math.sin((x * Math.PI) / 2) : x;
-  }
-  if (e.xOut && t > e.xOut.start) {
-    const x = clamp01((t - e.xOut.start) / (e.xOut.end - e.xOut.start));
-    g *= e.xOut.equalPower ? Math.cos((x * Math.PI) / 2) : 1 - x;
-  }
+  if (e.xIn && t < e.xIn.end) g *= fadeLevel(e.xIn.shape, 'in', clamp01((t - e.xIn.start) / (e.xIn.end - e.xIn.start)));
+  if (e.xOut && t > e.xOut.start) g *= fadeLevel(e.xOut.shape, 'out', clamp01((t - e.xOut.start) / (e.xOut.end - e.xOut.start)));
   return g;
 }
 

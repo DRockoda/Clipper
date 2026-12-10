@@ -1,13 +1,25 @@
 import { cn, Panel } from '@clipper/ui';
-import { ArrowLeftRight, Clapperboard, FolderOpen, LayoutTemplate, Music, Shapes, Sparkles, Type, type LucideIcon } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Blend,
+  Clapperboard,
+  FolderOpen,
+  LayoutTemplate,
+  Music,
+  Shapes,
+  Sparkles,
+  Type,
+  type LucideIcon,
+} from 'lucide-react';
 import { create } from 'zustand';
+import { FiltersLibrary } from './FiltersLibrary';
 import { EffectsLibrary, GraphicsLibrary, TextLibrary, TransitionsLibrary } from './LibraryPanel';
 import { MediaPanel } from './MediaPanel';
 import { MusicPanel } from './MusicPanel';
 import { ShortsPanel } from './ShortsPanel';
 import { TemplatesPanel } from './TemplatesPanel';
 
-export type SideTab = 'media' | 'shorts' | 'templates' | 'text' | 'graphics' | 'effects' | 'transitions' | 'music';
+export type SideTab = 'media' | 'shorts' | 'templates' | 'text' | 'graphics' | 'filters' | 'effects' | 'transitions' | 'music';
 
 const TABS: Array<{ id: SideTab; label: string; icon: LucideIcon }> = [
   { id: 'media', label: 'Media', icon: FolderOpen },
@@ -15,6 +27,7 @@ const TABS: Array<{ id: SideTab; label: string; icon: LucideIcon }> = [
   { id: 'templates', label: 'Layouts', icon: LayoutTemplate },
   { id: 'text', label: 'Text', icon: Type },
   { id: 'graphics', label: 'Graphics', icon: Shapes },
+  { id: 'filters', label: 'Filters', icon: Blend },
   { id: 'effects', label: 'Effects', icon: Sparkles },
   { id: 'transitions', label: 'Transitions', icon: ArrowLeftRight },
   { id: 'music', label: 'Music', icon: Music },
@@ -38,7 +51,7 @@ export function openSideTab(tab: SideTab): void {
 export const RAIL_WIDTH = 68;
 
 /**
- * The library on the left: a rail of icons (media, shorts, templates, text, effects, transitions, music) and the
+ * The library on the left: a rail of icons (media, shorts, layouts, text, graphics, filters, effects, transitions, music) and the
  * chosen one beside it. The Inspector is not one of these: it has its own column on the right.
  */
 export function SidePanel() {
@@ -113,6 +126,7 @@ function content(tab: SideTab, label: string) {
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
             {tab === 'text' && <TextLibrary />}
             {tab === 'graphics' && <GraphicsLibrary />}
+            {tab === 'filters' && <FiltersLibrary />}
             {tab === 'effects' && <EffectsLibrary />}
             {tab === 'transitions' && <TransitionsLibrary />}
           </div>

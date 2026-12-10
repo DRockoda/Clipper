@@ -4,7 +4,7 @@ import { newVideoItem } from './project';
 import { effectDef } from './registry/effects';
 import { defaultParams } from './registry/params';
 import { DEFAULT_AUDIO_TRANSITION, DEFAULT_VIDEO_TRANSITION, transitionDef } from './registry/transitions';
-import type { Effect, Item, Marker, Params, Short, SourceItem, Track, VisualItem } from './schema/project';
+import type { AudioItem, Effect, Item, Marker, Params, Short, SourceItem, Track, VisualItem } from './schema/project';
 import type { Micros } from './time';
 import {
   allItems,
@@ -285,23 +285,26 @@ export function addDefaultTransitions(
 // Effect stacks
 // ---------------------------------------------------------------------------------------------
 
+/** An item that carries an effect stack. */
+export type EffectsItem = VisualItem | AudioItem;
+
 export function newEffect(type: string, params?: Params): Effect {
   const def = effectDef(type);
   return { id: createId('fx'), type, enabled: true, scope: 'all', params: { ...(def ? defaultParams(def.params) : {}), ...params } };
 }
 
-export function addEffect<T extends VisualItem>(item: T, effect: Effect, index?: number): T {
+export function addEffect<T extends EffectsItem>(item: T, effect: Effect, index?: number): T {
   const effects = [...item.effects];
   effects.splice(index ?? effects.length, 0, effect);
   return { ...item, effects };
 }
 
-export function removeEffect<T extends VisualItem>(item: T, effectId: string): T {
+export function removeEffect<T extends EffectsItem>(item: T, effectId: string): T {
   const effects = item.effects.filter((e) => e.id !== effectId);
   return { ...item, effects, keyframes: pruneEffectKeyframes(item.keyframes, new Set(effects.map((e) => e.id))) };
 }
 
-export function moveEffect<T extends VisualItem>(item: T, effectId: string, toIndex: number): T {
+export function moveEffect<T extends EffectsItem>(item: T, effectId: string, toIndex: number): T {
   const from = item.effects.findIndex((e) => e.id === effectId);
   if (from < 0) return item;
   const effects = [...item.effects];
@@ -310,12 +313,12 @@ export function moveEffect<T extends VisualItem>(item: T, effectId: string, toIn
   return { ...item, effects };
 }
 
-export function updateEffect<T extends VisualItem>(item: T, effectId: string, fn: (e: Effect) => Effect): T {
+export function updateEffect<T extends EffectsItem>(item: T, effectId: string, fn: (e: Effect) => Effect): T {
   return { ...item, effects: item.effects.map((e) => (e.id === effectId ? fn(e) : e)) };
 }
 
 /** Replaces an item's stack with copies of `effects` (applying a saved preset). Keyframes are not part of presets. */
-export function applyEffectStack<T extends VisualItem>(
+export function applyEffectStack<T extends EffectsItem>(
   item: T,
   effects: ReadonlyArray<Pick<Effect, 'type' | 'enabled' | 'params'> & Partial<Pick<Effect, 'scope'>>>,
   append = false,
@@ -331,6 +334,6 @@ export function applyEffectStack<T extends VisualItem>(
   return { ...base, effects: [...base.effects, ...copies] };
 }
 
-function removeAllEffects<T extends VisualItem>(item: T): T {
+function removeAllEffects<T extends EffectsItem>(item: T): T {
   return { ...item, effects: [], keyframes: pruneEffectKeyframes(item.keyframes, new Set()) };
 }

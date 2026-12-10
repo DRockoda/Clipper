@@ -17,6 +17,8 @@ import {
   mainRegionId,
   moveRegion,
   rearrange,
+  isFacecam,
+  setFacecamLayout,
   reflowLayout,
   regionPath,
   removeRegion,
@@ -87,6 +89,31 @@ describe('speaker layouts', () => {
     }
     expect(buildLayout('grid3', canvas, wide).regions).toHaveLength(3);
     expect(buildLayout('grid4', canvas, wide).regions).toHaveLength(4);
+  });
+
+  it('cuts a face cam above the screen, and the next layout starts afresh', () => {
+    const item = setFacecamLayout(newVideoItem({ mediaId: 'm', start: 0, duration: 4 * S, sourceIn: 0 }), canvas, wide);
+    const l = item.layout!;
+    expect(isFacecam(l)).toBe(true);
+    expect(l.mode).toBe('stack');
+    expect(l.regions.map((r) => r.name)).toEqual(['Face cam', 'Screen']);
+    expect(l.regions[0]!.dst.height).toBeLessThan(0.4);
+    // The camera starts on a corner of the picture, the screen below on its middle.
+    expect(l.regions[0]!.src.width).toBeLessThan(0.45);
+    expect(l.regions[0]!.src.x + l.regions[0]!.src.width / 2).toBeGreaterThan(0.7);
+    expect(l.regions[1]!.src.height).toBeCloseTo(1, 3);
+    for (const r of l.regions) expect(aspect(r.src, wide)).toBeCloseTo(aspect(r.dst, canvas), 3);
+    // Reset puts the camera back on its corner, not on an even half.
+    const moved = {
+      ...item,
+      layout: { ...l, regions: l.regions.map((r) => ({ ...r, src: { x: 0, y: 0, width: 0.3, height: 0.3 } })) },
+    };
+    expect(resetRegion(moved, l.regions[0]!.id, canvas, wide).layout!.regions[0]!.src).toEqual(l.regions[0]!.src);
+    expect(resetLayout(moved, canvas, wide).layout!.regions.map((r) => r.name)).toEqual(['Face cam', 'Screen']);
+    const next = setLayoutMode(item, 'side', canvas, wide).layout!;
+    expect(isFacecam(next)).toBe(false);
+    expect(next.params.split).toBe(0.5);
+    expect(next.regions[0]!.dst.width).toBeCloseTo(next.regions[1]!.dst.width, 2);
   });
 
   it('puts the picture-in-picture window in its corner', () => {
