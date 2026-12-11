@@ -4,7 +4,9 @@ import {
   addDefaultTransitionsAt,
   addMarkerAt,
   addSourceToShort,
+  copyEffects,
   copySelection,
+  pasteEffects,
   createShortFromSource,
   cutSelection,
   deleteSelection,
@@ -90,13 +92,14 @@ export function handleShortcut(pressed: KeyboardEvent): void {
         if (inTimeline) return act(e, selectAll);
         return;
       case 'KeyC':
-        if (inTimeline) return act(e, () => void copySelection());
+        // Ctrl+Alt+C copies the clip's effects and colour instead of the clip.
+        if (inTimeline) return act(e, () => void (e.altKey ? copyEffects() : copySelection()));
         return;
       case 'KeyX':
         if (inTimeline) return act(e, cutSelection);
         return;
       case 'KeyV':
-        if (inTimeline && short) return act(e, () => paste(shortTime(short.id)));
+        if (inTimeline && short) return act(e, () => (e.altKey ? pasteEffects() : paste(shortTime(short.id))));
         return;
       case 'KeyD':
         // Ctrl+D: video transition; Ctrl+Shift+D: audio cross-fade.

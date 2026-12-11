@@ -63,6 +63,8 @@ const RAW_GROUPS: readonly ShortcutGroup[] = [
       { keys: k('Ctrl+L'), label: 'Link / unlink video and sound' },
       { keys: k('Ctrl+A'), label: 'Select all' },
       { keys: k('Ctrl+C', 'Ctrl+X', 'Ctrl+V'), label: 'Copy, cut, paste' },
+      { keys: k('Ctrl+Alt+C'), label: 'Copy a clip’s effects and colour' },
+      { keys: k('Ctrl+Alt+V'), label: 'Paste effects and colour onto the selection' },
       { keys: k('Delete'), label: 'Delete' },
       { keys: k('Shift+Delete'), label: 'Ripple delete (close the gap)' },
       { keys: k('Esc'), label: 'Clear the selection' },

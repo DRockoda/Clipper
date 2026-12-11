@@ -2,7 +2,10 @@ import { createTrack, findItem, itemEnd, tracksOfKind, withTracks, type Short, t
 import {
   addDefaultTransitionsAt,
   addMarkerAt,
+  copyEffects,
   copySelection,
+  hasCopiedEffects,
+  pasteEffects,
   cutSelection,
   deleteSelection,
   hasClipboard,
@@ -35,6 +38,8 @@ export function clipMenu(short: Short, id: string, extra: ContextMenuItem[] = []
     { label: many ? 'Copy clips' : 'Copy', shortcut: 'Ctrl+C', separator: true, onSelect: () => void copySelection() },
     { label: many ? 'Cut clips' : 'Cut', shortcut: 'Ctrl+X', onSelect: cutSelection },
     { label: 'Paste at the playhead', shortcut: 'Ctrl+V', disabled: !hasClipboard(), onSelect: () => paste(at) },
+    { label: 'Copy effects and colour', shortcut: 'Ctrl+Alt+C', separator: true, onSelect: () => copyEffects() },
+    { label: 'Paste effects and colour', shortcut: 'Ctrl+Alt+V', disabled: !hasCopiedEffects(), onSelect: () => pasteEffects() },
     {
       label: linked ? 'Unlink video and sound' : 'Link selected clips',
       shortcut: 'Ctrl+L',

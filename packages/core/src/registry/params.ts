@@ -46,7 +46,13 @@ export interface BooleanParam extends ParamBase {
   default: boolean;
 }
 
-export type ParamDef = NumberParam | ColorParam | SelectParam | BooleanParam;
+/** Stored text with its own editor (a curve, an imported LUT): never shown as a plain field. */
+export interface TextParam extends ParamBase {
+  type: 'text';
+  default: string;
+}
+
+export type ParamDef = NumberParam | ColorParam | SelectParam | BooleanParam | TextParam;
 
 export function isKeyframeable(p: ParamDef): p is NumberParam {
   return p.type === 'number' && p.keyframeable !== false;

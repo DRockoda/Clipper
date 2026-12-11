@@ -676,23 +676,91 @@ function checkUi() {
     `ui: the Transitions tab has a search box (${st?.all} transitions; "wipe" finds ${st?.found.join(', ')})`,
   );
   for (const [name, least] of [
-    ['Filters', 20],
-    ['Effects', 35],
-    ['Transitions', 20],
-    ['Filters (sound)', 10],
-    ['Effects (sound)', 11],
+    ['Effects', 70],
+    ['Transitions', 32],
+    ['Effects (sound)', 21],
     ['Transitions (sound)', 6],
   ]) {
     const tl = u.tiles?.[name];
     check(
-      !!tl && tl.tiles >= least && tl.blank === 0 && tl.different >= tl.tiles - 1 && tl.moved >= 2 && tl.rested,
-      `ui: every tile in ${name} shows its own picture, plays while hovered and comes to rest again (${JSON.stringify(tl)})`,
+      !!tl &&
+        tl.tiles >= least &&
+        tl.blank === 0 &&
+        tl.different >= tl.tiles - 1 &&
+        (name.includes('(sound)') ? tl.moved === 1 : tl.moved >= 2 && tl.startMs < 1500) &&
+        tl.rested,
+      `ui: every tile in ${name} shows its own picture, ${name.includes('(sound)') ? 'and stays still under the pointer' : 'plays while hovered and comes to rest again'} (${JSON.stringify(tl)})`,
     );
   }
+  const mg = u.merged;
+  check(
+    !!mg && !mg.tabs.includes('Filters') && mg.tabs.includes('Effects') && mg.buttons[0] === 'Filters' && mg.buttons.length >= 8,
+    `ui: filters are inside the Effects tab, first of its jump buttons (tabs ${mg?.tabs.join(', ')}; buttons ${mg?.buttons.join(', ')})`,
+  );
+  check(
+    !!mg && Math.abs(mg.blur) <= 12 && Math.abs(mg.filters) <= 12,
+    `ui: a jump button brings its group to the top (Blur ${mg?.blur}px, Filters ${mg?.filters}px from it)`,
+  );
+  check(
+    (mg?.unpicked ?? []).includes('sepia'),
+    `ui: with nothing selected, an effect goes on the clip at the playhead (${JSON.stringify(mg?.unpicked)})`,
+  );
   check(
     JSON.stringify(u.filterClicks) === '[["noir"],["sunset"],[]]',
     `ui: a click on a filter puts it on the clip at the playhead in place of the last one, and "None" takes it off (${JSON.stringify(u.filterClicks)})`,
   );
+  const sx = u.studio;
+  const bright = (m) => (m ? m[0] + m[1] + m[2] : 0);
+  const s = sx?.sliders;
+  check(
+    !!s &&
+      bright(s.brighter) > bright(s.plain) * 1.05 &&
+      bright(s.darker) < bright(s.plain) * 0.6 &&
+      Math.abs(s.grey[0] - s.grey[2]) < 2.5 &&
+      Math.abs(bright(s.reset) - bright(s.plain)) < 1,
+    `ui: the Colour sliders change the exported picture and Reset undoes them (${JSON.stringify(s)})`,
+  );
+  check(
+    !!sx?.curve?.stored && bright(sx.curve.mean) < bright(s?.plain) - 3,
+    `ui: dragging the tone curve down darkens the picture (${JSON.stringify(sx?.curve)})`,
+  );
+  check(
+    sx?.wheel?.x > 0.3 && sx.wheel.mean[0] - s.plain[0] > sx.wheel.mean[2] - s.plain[2] + 3,
+    `ui: the shadows wheel pulls toward the colour dragged to (${JSON.stringify(sx?.wheel)})`,
+  );
+  check(sx?.hsl === -1, `ui: an HSL band's sliders belong to that band (${sx?.hsl})`);
+  check(
+    sx?.lut?.name === 'Inverted' && Math.abs(sx.lut.mean[0] - (255 - s.plain[0])) < 40,
+    `ui: an imported .cube file is applied and kept in the project (${JSON.stringify(sx?.lut)})`,
+  );
+  const cp = sx?.compare;
+  check(
+    !!cp && cp.held > cp.graded + 20 && Math.abs(cp.released - cp.graded) < 3,
+    `ui: holding the eye shows the original in the preview, and letting go brings the grade back (${JSON.stringify(cp)})`,
+  );
+  check(
+    !!sx?.auto && typeof sx.auto.exposure === 'number' && typeof sx.auto.temperature === 'number',
+    `ui: Auto reads the frame and sets light and white balance (${JSON.stringify(sx?.auto && { e: sx.auto.exposure, c: sx.auto.contrast, t: sx.auto.temperature, n: sx.auto.tint })})`,
+  );
+  const bl = sx?.blend;
+  const close = (got, want) => !!got && got.every((v, i) => Math.abs(v - want(bl.normal[i])) < 3);
+  check(
+    !!bl &&
+      bl.effects.includes('blend') &&
+      !sx.blendOff.includes('blend') &&
+      close(bl.multiply, (v) => v * 0.502) &&
+      close(bl.screen, (v) => 128 + v * 0.498),
+    `ui: blend modes mix the clip with what is under it, and Normal removes the mode (${JSON.stringify(bl)})`,
+  );
+  check(
+    !!sx?.ramp && sx.ramp.after === sx.ramp.before + 9 && new Set(sx.ramp.speeds).size >= 4,
+    `ui: a speed ramp cuts the clip into pieces with their own speeds (${JSON.stringify(sx?.ramp)})`,
+  );
+  check(
+    (sx?.pasted ?? []).includes('grade') && sx.pasted.includes('sepia'),
+    `ui: effects and colour copy from one clip to another (${JSON.stringify(sx?.pasted)})`,
+  );
+  check(sx?.everyClip === true, 'ui: "use this colour on every clip" reaches every video clip');
   check(
     JSON.stringify(u.filterDrop) === '["vivid"]',
     `ui: a filter dragged onto a clip on the timeline is put on it (${JSON.stringify(u.filterDrop)})`,

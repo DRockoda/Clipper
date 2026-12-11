@@ -6,6 +6,7 @@ import {
   addMarker,
   addTransition,
   applyEffectStack,
+  applySpeedRamp,
   closeGaps,
   copyItems,
   createId,
@@ -54,6 +55,8 @@ import {
   type Project,
   type Short,
   type TextPreset,
+  frameDurationMicros,
+  type Effect,
 } from '@clipper/core';
 import { create } from 'zustand';
 import type {
@@ -169,6 +172,8 @@ const history = new History<Project>();
 let gestureBase: Project | null = null;
 let pendingAfterPrompt: (() => void | Promise<void>) | null = null;
 let clipboard: ClipboardData | null = null;
+/** Effects, colour and blend mode copied from a clip, ready to put on others. */
+let effectClipboard: { picture: Effect[] | null; sound: Effect[] | null } = { picture: null, sound: null };
 let noticeId = 0;
 
 const historyInfo = (): HistoryInfo => ({
@@ -580,20 +585,27 @@ function selectedVisualIds(type: string | null): Set<string> {
 }
 
 /**
+ * The picture clips an effect goes on: the one dropped on, or those picked, or else the footage under the playhead (the lowest
+ * video track that has a clip there).
+ */
+function pictureTargets(type: string | null, at: number, itemId?: string): Set<string> {
+  if (itemId) return new Set([itemId]);
+  const picked = selectedVisualIds(type);
+  if (picked.size) return picked;
+  const under = activeShort()
+    ?.tracks.filter((t) => t.kind === 'video' && !t.locked && !t.hidden)
+    .flatMap((t) => t.items.filter((i) => i.type === 'video' && at >= i.start && at < i.start + i.duration))[0];
+  return new Set(under ? [under.id] : []);
+}
+
+/**
  * Puts a colour filter on the picture clips picked (or the one dropped on, or the footage at `at`), in place of the filter they
  * had. Null takes the filter off.
  */
 export function applyLook(look: string | null, at: number, itemId?: string): void {
   const short = activeShort();
   if (!short) return;
-  let ids = itemId ? new Set([itemId]) : selectedVisualIds('filter');
-  if (!ids.size) {
-    // Nothing picked: the footage under the playhead (the lowest video track that has a clip there).
-    const under = short.tracks
-      .filter((t) => t.kind === 'video' && !t.locked && !t.hidden)
-      .flatMap((t) => t.items.filter((i) => i.type === 'video' && at >= i.start && at < i.start + i.duration))[0];
-    ids = new Set(under ? [under.id] : []);
-  }
+  const ids = pictureTargets('filter', at, itemId);
   if (!ids.size) {
     notify('Put a video on the timeline first, then pick a filter.');
     return;
@@ -658,11 +670,11 @@ export function applySoundFilter(preset: string | null, at: number, itemId?: str
   });
 }
 
-/** Adds an effect to one clip (dropped on it) or to every selected picture clip. */
-export function addEffectTo(type: string, itemId?: string): void {
-  const ids = itemId ? new Set([itemId]) : selectedVisualIds(type);
+/** Adds an effect to one clip (dropped on it), to every selected picture clip, or else to the footage at `at`. */
+export function addEffectTo(type: string, at: number, itemId?: string): void {
+  const ids = pictureTargets(type, at, itemId);
   if (!ids.size) {
-    notify('Select a video or text clip first, or drag the effect onto one.');
+    notify('Put a video on the timeline first, then pick an effect.');
     return;
   }
   const def = effectDef(type);
@@ -675,15 +687,101 @@ export function addEffectTo(type: string, itemId?: string): void {
   );
 }
 
-export function applyEffectPresetTo(preset: EffectStackPreset, itemId?: string): void {
-  const ids = itemId ? new Set([itemId]) : selectedVisualIds(null);
+export function applyEffectPresetTo(preset: EffectStackPreset, at: number, itemId?: string): void {
+  const ids = pictureTargets(null, at, itemId);
   if (!ids.size) {
-    notify('Select a video or text clip first, or drag the preset onto one.');
+    notify('Put a video on the timeline first, then pick a preset.');
     return;
   }
   commitShort(`Apply ${preset.name}`, (s) =>
     mapItems(s, (i) => (ids.has(i.id) && i.type !== 'audio' ? applyEffectStack(i, preset.effects, true) : i)),
   );
+}
+
+/** True when Paste effects has something to put down. */
+export function hasCopiedEffects(): boolean {
+  return !!(effectClipboard.picture || effectClipboard.sound);
+}
+
+/** Remembers the effects, colour and blend mode of the selected clip (and its sound's effects). */
+export function copyEffects(itemId?: string): void {
+  const short = activeShort();
+  if (!short) return;
+  const ids = new Set(itemId ? [itemId] : get().selection);
+  const items = short.tracks.flatMap((t) => t.items).filter((i) => ids.has(i.id));
+  const picture = items.find((i) => i.type !== 'audio' && i.effects.length) ?? items.find((i) => i.type !== 'audio');
+  const sound = items.find((i) => i.type === 'audio' && i.effects.length);
+  if (!picture?.effects.length && !sound) {
+    notify('That clip has no effects or colour changes to copy.');
+    return;
+  }
+  effectClipboard = { picture: picture?.effects.length ? picture.effects : null, sound: sound ? sound.effects : null };
+  notify('Effects copied. Select other clips and paste them.');
+}
+
+/** Gives the selected clips the copied effects in place of their own. */
+export function pasteEffects(itemId?: string): void {
+  const short = activeShort();
+  if (!short) return;
+  if (!hasCopiedEffects()) {
+    notify('Copy the effects of a clip first.');
+    return;
+  }
+  const ids = new Set(itemId ? [itemId] : get().selection);
+  if (!ids.size) {
+    notify('Select the clips to paste the effects onto.');
+    return;
+  }
+  commitShort('Paste effects', (s) =>
+    mapItems(s, (i) => {
+      if (!ids.has(i.id)) return i;
+      const stack = i.type === 'audio' ? effectClipboard.sound : effectClipboard.picture;
+      if (!stack) return i;
+      return applyEffectStack(
+        i,
+        stack.filter((e) => effectDef(e.type)?.appliesTo.includes(i.type) ?? true),
+      );
+    }),
+  );
+}
+
+/** Every other picture clip gets this clip's effects, colour and blend mode. */
+export function applyEffectsToAll(itemId: string): void {
+  const short = activeShort();
+  const from = short && findItem(short, itemId)?.item;
+  if (!from || from.type === 'audio') return;
+  commitShort('Effects on every clip', (s) =>
+    mapItems(s, (i) => (i.id !== itemId && i.type === from.type ? applyEffectStack(i, from.effects) : i)),
+  );
+  notify('Every clip has these effects now.');
+}
+
+/** Every other video clip gets this clip's colour grade (or loses its own, when this one has none). */
+export function applyGradeToAll(itemId: string): void {
+  const short = activeShort();
+  const from = short && findItem(short, itemId)?.item;
+  if (!from || from.type !== 'video') return;
+  const grade = from.effects.find((e) => e.type === 'grade');
+  commitShort('Colour on every clip', (s) =>
+    mapItems(s, (i) => {
+      if (i.id === itemId || i.type !== 'video') return i;
+      const rest = i.effects.filter((e) => e.type !== 'grade');
+      return { ...i, effects: grade ? [{ ...newEffect('grade'), params: { ...grade.params } }, ...rest] : rest };
+    }),
+  );
+  notify(grade ? 'Every clip has this colour now.' : 'Colour changes removed from every clip.');
+}
+
+/** Cuts a clip into pieces and gives each its speed from the ramp. */
+export function applySpeedRampTo(itemId: string, rampId: string): void {
+  const short = activeShort();
+  if (!short) return;
+  const result = applySpeedRamp(short, itemId, rampId, frameDurationMicros(short.canvas.fps));
+  if (result.short === short) {
+    notify('That clip is too short for a speed ramp. Use one at least a second or two long.');
+    return;
+  }
+  commitShort('Speed ramp', () => ({ short: result.short, select: result.ids }));
 }
 
 /** Puts a transition from the library on the cut nearest `time` (on the selected clips' tracks, or any track of its kind). */

@@ -1,9 +1,9 @@
 import { create } from 'zustand';
 import { Segmented } from './common';
 
-/** The Filters, Effects and Transitions lists each have a picture half and a sound half; each remembers which was open. */
+/** The Effects and Transitions lists each have a picture half and a sound half; each remembers which was open. */
 export type LibrarySide = 'video' | 'audio';
-export type SidedList = 'filters' | 'effects' | 'transitions';
+export type SidedList = 'effects' | 'transitions';
 
 const KEY = 'clipper.librarySide.';
 
@@ -16,7 +16,6 @@ const read = (list: SidedList): LibrarySide => {
 };
 
 const useSides = create<Record<SidedList, LibrarySide>>(() => ({
-  filters: read('filters'),
   effects: read('effects'),
   transitions: read('transitions'),
 }));

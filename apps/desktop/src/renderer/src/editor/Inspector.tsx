@@ -1,4 +1,6 @@
 import {
+  BLEND_MODES,
+  newEffect,
   cardDef,
   CANVAS_PRESETS,
   DEFAULT_CROP,
@@ -17,6 +19,7 @@ import {
   MIN_SPEED,
   removeTransitions,
   setSpeed,
+  SPEED_RAMPS,
   transitionDef,
   transitionValues,
   updateTransition,
@@ -37,7 +40,7 @@ import {
 import { Button, cn, EmptyState, IconButton, Panel, Toggle } from '@clipper/ui';
 import type { ReactNode } from 'react';
 import { FlipHorizontal2, FlipVertical2, RotateCcw, Snowflake, SlidersHorizontal, Trash2 } from 'lucide-react';
-import { activeShort, commitShort, mediaAsset, select, updateShort, useEditor } from '../state/editor';
+import { activeShort, applySpeedRampTo, commitShort, mediaAsset, select, updateShort, useEditor } from '../state/editor';
 import { seek, shortTime } from '../state/playback';
 import { applyProfile, useActiveProfile } from '../state/profiles';
 import { openTemplateDialog, setShortFormat, useAllTemplates } from '../state/templates';
@@ -56,6 +59,7 @@ import {
 } from './inspector/fields';
 import { CanvasSection } from './inspector/CanvasSection';
 import { CardSection } from './inspector/CardSection';
+import { ColorSection } from './inspector/ColorSection';
 import { LayoutSection } from './inspector/LayoutSection';
 import { MaskSection } from './inspector/MaskSection';
 import { TextSection } from './inspector/TextSection';
@@ -87,6 +91,7 @@ export function Inspector({ title = 'Inspector' }: { title?: ReactNode }) {
         {text && (text.card ? <CardSection key={`x-${text.id}`} item={text} /> : <TextSection key={`x-${text.id}`} item={text} />)}
         {video && !text && !presetClip && <LayoutSection key={`l-${video.id}`} item={video} />}
         {visual && <TransformSection key={`t-${visual.id}`} item={visual} />}
+        {video && !text && <ColorSection key={`g-${video.id}`} item={video} />}
         {video && !text && !video.layout && <CropSection key={`c-${video.id}`} item={video} />}
         {video && !text && !presetClip && !video.layout && <MaskSection key={`m-${video.id}`} item={video} />}
         {visual && <EffectsSection key={`e-${visual.id}`} item={visual} />}
@@ -235,6 +240,7 @@ function TransformSection({ item }: { item: VisualItem }) {
         format={(v) => `${Math.round(v * 100)}%`}
       />
       <EaseControl item={item} paths={TRANSFORM_PATHS} edit={edit} />
+      <BlendControl item={item} />
       <div className="flex gap-1">
         <Button
           size="sm"
@@ -254,6 +260,38 @@ function TransformSection({ item }: { item: VisualItem }) {
         </Button>
       </div>
     </section>
+  );
+}
+
+/** How the clip mixes with what is under it. "Normal" keeps no effect at all. */
+function BlendControl({ item }: { item: VisualItem }) {
+  const edit = useItemEdit<VisualItem>(item.id);
+  const blend = item.effects.find((e) => e.type === 'blend');
+  const set = (mode: string): void =>
+    edit.change(
+      'Blend mode',
+      (it) => {
+        const rest = it.effects.filter((e) => e.type !== 'blend');
+        return { ...it, effects: mode === 'normal' ? rest : [...rest, newEffect('blend', { mode })] };
+      },
+      true,
+    );
+  return (
+    <label className="flex items-center gap-2 text-xs text-subtle">
+      <span className="w-14 shrink-0">Blend</span>
+      <select
+        aria-label="Blend mode"
+        className="h-7 flex-1 rounded-md border border-border bg-surface-2 px-1.5 text-xs text-text outline-none"
+        value={blend ? String(blend.params['mode']) : 'normal'}
+        onChange={(e) => set(e.target.value)}
+      >
+        {BLEND_MODES.map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -517,6 +555,25 @@ function TimeSection({ item }: { item: VideoItem | AudioItem }) {
             ))}
           </div>
           <p className="text-[11px] text-subtle">The clip gets shorter or longer; its sound changes pitch with it.</p>
+          <label className="flex items-center gap-2 text-xs text-subtle">
+            <span className="shrink-0">Speed ramp</span>
+            <select
+              aria-label="Speed ramp"
+              className="h-7 flex-1 rounded-md border border-border bg-surface-2 px-1.5 text-xs text-text outline-none"
+              value=""
+              onChange={(e) => applySpeedRampTo(item.id, e.target.value)}
+            >
+              <option value="" disabled>
+                Choose a ramp…
+              </option>
+              {SPEED_RAMPS.map((r) => (
+                <option key={r.id} value={r.id} title={r.description}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="text-[11px] text-subtle">A ramp cuts the clip into pieces with their own speeds. Undo puts it back.</p>
           {item.type === 'video' && (
             <Button
               size="sm"

@@ -2,7 +2,7 @@ import { audioEchoAt, audioGainAt, audioSweepAt, AudioItemSchema, fadeShapeOf, t
 import { buildAudioFx, buildEchoSend, type AudioFx } from '@clipper/playback';
 
 /**
- * What the sound tiles show and play: a short made-up voice run through the effect, filter or transition by the same code the
+ * What the sound tiles show: the waveform of a short made-up voice run through the effect, filter or transition by the same code the
  * editor uses. Nothing is recorded, so there is no file to ship.
  */
 
@@ -48,12 +48,8 @@ const play = (ctx: OfflineAudioContext, buffer: AudioBuffer, to: AudioNode, when
   return source;
 };
 
-export interface SoundPicture {
-  /** What is heard. */
-  mix: AudioBuffer;
-  /** One buffer, or the outgoing and incoming sides of a transition. */
-  parts: AudioBuffer[];
-}
+/** What a tile draws: one buffer, or the outgoing and incoming sides of a transition. */
+export type SoundPicture = AudioBuffer[];
 
 const made = new Map<string, Promise<SoundPicture>>();
 
@@ -74,8 +70,7 @@ export function effectSound(effects: readonly AudioFx[]): Promise<SoundPicture> 
     const fx = buildAudioFx(ctx, effects);
     if (fx) fx.output.connect(ctx.destination);
     play(ctx, voice(ctx, 1.6, 150), fx?.input ?? ctx.destination);
-    const mix = await ctx.startRendering();
-    return { mix, parts: [mix] };
+    return [await ctx.startRendering()];
   });
 }
 
@@ -135,9 +130,6 @@ export function transitionSound(type: string): Promise<SoundPicture> {
       play(ctx, voice(ctx, to - from, which === 'out' ? 140 : 215), input, from);
       return ctx.startRendering();
     };
-    const parts = await Promise.all([render('out'), render('in')]);
-    const mixer = new OfflineAudioContext(2, parts[0]!.length, RATE);
-    for (const part of parts) play(mixer, part, mixer.destination);
-    return { mix: await mixer.startRendering(), parts };
+    return Promise.all([render('out'), render('in')]);
   });
 }

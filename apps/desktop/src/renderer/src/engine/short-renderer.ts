@@ -172,6 +172,7 @@ export class ShortRenderer {
       blurAmount: item.fillBlur,
       blurZoom: item.fillZoom,
       effects: pixelEffects(item, state.local),
+      blend: blendOf(item, state.local),
       masks: item.masks.length ? resolveMasks(item, state.local, g.width / Math.max(1, g.height)) : undefined,
       time: state.local / 1e6,
       duration: item.duration / 1e6,
@@ -223,6 +224,7 @@ export class ShortRenderer {
       blurFill: false,
       layout,
       effects: pixelEffects(item, state.local),
+      blend: blendOf(item, state.local),
       masks: item.masks.length ? resolveMasks(item, state.local, W / Math.max(1, H)) : undefined,
       time: state.local / 1e6,
       duration: item.duration / 1e6,
@@ -270,6 +272,7 @@ export class ShortRenderer {
       opacity: anim.transform.opacity * ta.block.opacity,
       blurFill: false,
       effects: pixelEffects(item, state.local),
+      blend: blendOf(item, state.local),
       time,
       duration,
     };
@@ -314,6 +317,7 @@ export class ShortRenderer {
       opacity: anim.transform.opacity * ta.block.opacity,
       blurFill: false,
       effects: pixelEffects(item, state.local),
+      blend: blendOf(item, state.local),
       time: state.local / 1e6,
       duration: item.duration / 1e6,
     };
@@ -327,6 +331,12 @@ export class ShortRenderer {
       }
     }
   }
+}
+
+/** The clip's blend mode, if it has one switched on. */
+function blendOf(item: VideoItem | TextItem, local: number): string | undefined {
+  const blend = activeEffects(item).find((e) => e.def.type === 'blend');
+  return blend ? String(effectValues(blend.effect, item, local)['mode']) : undefined;
 }
 
 /** Pixel effects of an item with their values at item-local time `local`. */

@@ -330,7 +330,9 @@ export function applyEffectStack<T extends EffectsItem>(
     scope: e.scope ?? 'all',
     params: { ...e.params },
   }));
-  const base = append ? item : removeAllEffects(item);
+  // A clip has one colour grade and one blend mode: a preset that brings its own replaces them.
+  const single = new Set(copies.filter((c) => effectDef(c.type)?.hidden).map((c) => c.type));
+  const base = append ? { ...item, effects: item.effects.filter((e) => !single.has(e.type)) } : removeAllEffects(item);
   return { ...base, effects: [...base.effects, ...copies] };
 }
 

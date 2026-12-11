@@ -135,7 +135,11 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Speed and freeze.** A clip's **Time** section in the Inspector sets its speed. Speed changes the pitch of its sound. A **freeze frame** holds one picture for as long as you choose.
 
+**Speed ramps.** Under **Time**, **Speed ramp** makes the "velocity" look: **Montage** (quick, slow, quick), **Hero moment** (slows right down in the middle), **Bullet time**, **Jumpy**, **Fast in** and **Fast out**. The clip is cut into ten pieces, each with its own speed, so the change is in steps rather than one smooth curve. The pieces are ordinary clips: change any piece's speed, or press **Undo** to get the clip back.
+
 **Copy, cut, paste.** `Ctrl+C`, `Ctrl+X`, `Ctrl+V` work on clips. Pasted clips go to the playhead.
+
+**Copy effects and colour.** `Ctrl+Alt+C` copies the selected clip's effects, colour and blend mode (not the clip). Select other clips and press `Ctrl+Alt+V` to give them the same, in place of their own. Both are also in the right-click menu and in the **+** menu of the Effects section, which can put a clip's effects on **every clip** at once.
 
 **Right-click menus.** Right-click almost anywhere to get the options for what is under the pointer. The keys shown beside an entry do the same thing.
 
@@ -160,6 +164,8 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
   - **Fill** covers the whole frame and crops the sides.
   - **Fit** shows the whole picture with bars.
   - **Blur fill** shows the whole picture over a blurred copy of itself. Two sliders set how strong the blur is (**Blur**) and how far the copy is enlarged (**Zoom**, 100% to 300%). The same two sliders are in the layout's **Background** and in the canvas's **Fill with Gaussian blur**.
+  - **Blend** sets how the clip mixes with what is under it: Normal, Screen, Multiply, Overlay, Soft light, Lighten, Darken, Add or Difference. It is how light leaks and textures filmed on black are laid over a video (Screen).
+- **Colour** (video clips; click the heading to open it, see [Colour](#colour-grading)).
 - **Crop:** Left, Right, Top, Bottom.
 - **Masks** (see [Masks](#12-masks)).
 - **Effects** (see [Effects](#8-effects)).
@@ -214,21 +220,22 @@ Templates that frame your whole video (a post with your video inside, a split sc
 
 ## 8. Effects
 
-**Video or Audio.** The **Filters**, **Effects** and **Transitions** tabs each have a **Video** and an **Audio** switch at the top. Video tiles show the result on gameplay footage; audio tiles show a waveform of a made-up sample voice run through the same processing your export uses. Hover a video tile to watch it, or an audio tile to hear it.
+**Video or Audio.** The **Effects** and **Transitions** tabs each have a **Video** and an **Audio** switch at the top. Video tiles show the result on gameplay footage; audio tiles show a waveform of a made-up sample voice run through the same processing your export uses. Hover a video tile to watch it; audio tiles don't play.
 
-**Filters.** Under **Video**, the **Filters** tab holds the colour looks, each as a tile: **None**, Cinematic, Teal & orange, Warm, Cool, B&W, Vintage, Vivid, Faded, Clean, Fresh, Cream, Film stock, Game pop, Neon night, Sunset, Silver and Noir, plus any a content pack brings. Hover a tile to see the picture without the filter and then with it. Click a tile to put it on the selected clip (or, with nothing selected, the clip at the playhead), or drag it onto a clip. A clip has one filter at a time, so picking another replaces it, and **None** takes it off. Set how strong it is in the Inspector (**Intensity**).
+**Filters.** Under **Video**, the first group in the **Effects** tab holds the colour looks, each as a tile: **None**, Cinematic, Teal & orange, Warm, Cool, B&W, Vintage, Vivid, Faded, Clean, Fresh, Cream, Film stock, Game pop, Neon night, Sunset, Silver and Noir, plus any a content pack brings. Hover a tile to see the picture without the filter and then with it. Click a tile to put it on the selected clip (or, with nothing selected, the clip at the playhead), or drag it onto a clip. A clip has one filter at a time, so picking another replaces it, and **None** takes it off. Set how strong it is in the Inspector (**Intensity**).
 
-Open the **Effects** tab for the library, or use the **+** in the Inspector's Effects section. Hover a tile to watch the effect; drag it onto a clip, or select a clip and click the tile. Starter presets and your own presets have tiles too. The **search box** at the top of the tab finds effects by name, group or what they do (try "glow", "retro" or "blur"); `Esc` clears it.
+Open the **Effects** tab for the library, or use the **+** in the Inspector's Effects section. Hover a tile to watch the effect; click it to put it on the selected clip (or, with nothing selected, the clip at the playhead), or drag it onto a clip. The buttons above the list jump to a group. Starter presets and your own presets have tiles too. The **search box** at the top of the tab finds effects by name, group or what they do (try "glow", "retro" or "blur"); `Esc` clears it.
 
 | Group | Effects |
 | --- | --- |
-| Motion | Zoom punch-in, Ken Burns, Camera shake |
-| Fades | Fade in/out, Dip to colour, Flash |
+| Motion | Zoom punch-in, Ken Burns, Camera shake, Zoom pulse, Swing, Float, Spin round |
+| Fades | Fade in/out, Dip to colour, Flash, Strobe |
 | Blur | Gaussian blur, Motion blur, Zoom blur, Tilt-shift, Pixelate |
 | Colour | Colour adjust (exposure, brightness, contrast, saturation, temperature, tint, hue), Filter (LUT) looks, Invert, Sepia, Duotone, Colourize, Posterize, Black & white cut-out, Washed out |
-| Stylize | Vignette, Sharpen, Film grain, Glow, Chromatic aberration, Scanlines, VHS tape, Halftone, Edges / sketch, Emboss, Flicker, Cinema bars, Glitch / RGB split, Outline, Drop shadow |
-| Distort | Wave, Swirl, Bulge / pinch, Mirror, Kaleidoscope |
+| Stylize | Vignette, Sharpen, Film grain, Glow, Chromatic aberration, Scanlines, VHS tape, Halftone, Edges / sketch, Emboss, Flicker, Cinema bars, Glitch / RGB split, Outline, Drop shadow, Spotlight |
+| Distort | Wave, Swirl, Bulge / pinch, Mirror, Kaleidoscope, Repeat grid |
 | Keying | Chroma key (for green screens) |
+| Weather and film | Snow, Rain, Sparkles, Light leak, Old film, TV static |
 
 **Using the stack.** A clip's effects run top to bottom. Each one has an on/off switch, up/down arrows to reorder, and a remove button. Click its name to open the settings. Effect settings can be keyframed.
 
@@ -238,9 +245,23 @@ Open the **Effects** tab for the library, or use the **+** in the Inspector's Ef
 
 Notes: Outline and Drop shadow follow the shape of a mask, so they need a mask (or a layout window) to have an edge to draw around. They are clipped at the edge of the clip's own picture.
 
+### Colour grading
+
+Select a video clip and open **Colour** in the Inspector. It works on top of any filter, in the preview and in the export.
+
+| Tab | What it does |
+| --- | --- |
+| Basic | **Light:** Exposure, Contrast, Highlights, Shadows, Whites, Blacks. **Colour:** Temperature, Tint, Saturation, Vibrance (lifts dull colours more than strong ones), Hue. **Detail:** Sharpen, Clarity (punch in the midtones), Vignette, Fade. Click a slider's name to reset it |
+| Curves | One curve for all channels and one each for red, green and blue. Press on the line to add a point, drag it, double-click it to remove it |
+| Wheels | **Shadows**, **Midtones** and **Highlights**: drag the dot toward the colour to push those tones to, and set their level with the slider. Double-click a wheel to centre it |
+| HSL | Pick one of eight colours and change only its hue, saturation or lightness (for example a bluer sky) |
+| LUT | Import a `.cube` look made in another editor and set its strength. It is saved inside the project |
+
+The buttons beside the heading: **Auto** reads the frame at the playhead and sets exposure, contrast and white balance; hold the **eye** to see the clip without these changes; **use on every clip** copies the grade to all video clips; **reset** removes it. Slider values can be keyframed with their ◇ buttons.
+
 ### Sound effects and sound filters
 
-Switch the **Effects** or **Filters** tab to **Audio**. Click a tile to put it on the selected sound (selecting a video clip selects its own sound) or, with nothing selected, on the sound at the playhead; or drag it onto an audio clip, or onto a video clip that has sound.
+Switch the **Effects** tab to **Audio**; the sound filters are its first group. Click a tile to put it on the selected sound (selecting a video clip selects its own sound) or, with nothing selected, on the sound at the playhead; or drag it onto an audio clip, or onto a video clip that has sound.
 
 | Group | Sound effects |
 | --- | --- |
@@ -262,9 +283,9 @@ Open the **Transitions** tab (under **Video**, hover a tile to watch the transit
 - `Ctrl+Shift+D` for an audio **cross-fade**.
 - `Shift+D` for both.
 
-Available: Cross dissolve, Dip to colour, Slide / push, Slide and fade, Wipe, Diagonal wipe, Clock wipe, Iris, Barn door, Blinds, Checkerboard, Pixelate, Zoom, Cross zoom, Whip pan, Spin, Swirl, Ripple, Light fade, Blur dissolve, Glitch, Flash, **Wink** (a lid closes and opens on the next clip), **Stretch** (the picture is pulled into a smear), **Flip** (the clip turns like a card) and **Film burn** (a warm light leak across the cut). The **search box** at the top of the tab narrows the list. Drop one on a cut, or click the transition on the timeline to change its length and settings in the Inspector.
+Available: Cross dissolve, Dip to colour, Slide / push, Slide and fade, Wipe, Diagonal wipe, Clock wipe, Iris, Barn door, Blinds, Checkerboard, Pixelate, Zoom, Cross zoom, Whip pan, Spin, Swirl, Ripple, Light fade, Blur dissolve, Glitch, Flash, **Wink** (a lid closes and opens on the next clip), **Stretch** (the picture is pulled into a smear), **Flip** (the clip turns like a card), **Film burn** (a warm light leak across the cut), **Liquid**, **Page turn**, **Shutter**, **Colour split**, **Shake cut**, **Cube**, **Squeeze**, **Heart wipe**, **Star wipe**, **Diamond wipe**, **Dreamy** and **Bounce**. The **search box** at the top of the tab narrows the list. Drop one on a cut, or click the transition on the timeline to change its length and settings in the Inspector.
 
-**Sound transitions** are under **Audio**; hover one to hear it, then click it or drag it onto a cut between two sounds:
+**Sound transitions** are under **Audio**; click one or drag it onto a cut between two sounds:
 
 - **Cross-fade:** one sound fades into the other at an even loudness.
 - **Straight fade:** a plain linear cross-fade; dips slightly in the middle.

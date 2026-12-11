@@ -763,12 +763,12 @@ function TimelineBody({ short }: { short: Short }) {
       e.preventDefault();
       setMode('timeline');
       if (look) applyLook(look, 0, id);
-      else if (fx) addEffectTo(fx, id);
+      else if (fx) addEffectTo(fx, 0, id);
       else {
         const preset =
           usePresets.getState().effects.find((p) => p.id === fxPreset) ??
           useContent.getState().library.effectPresets.find((p) => p.id === fxPreset);
-        if (preset) applyEffectPresetTo(preset, id);
+        if (preset) applyEffectPresetTo(preset, 0, id);
       }
       select([id]);
       return;

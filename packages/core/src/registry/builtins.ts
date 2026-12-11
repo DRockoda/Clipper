@@ -1,6 +1,7 @@
 import { registerEffect, type EffectDef } from './effects';
 import { AUDIO_EFFECTS, AUDIO_TRANSITIONS } from './builtins-audio';
 import { EXTRA_EFFECTS, EXTRA_TRANSITIONS } from './builtins-extra';
+import { STUDIO_EFFECTS, STUDIO_TRANSITIONS } from './builtins-studio';
 import { color, DIRECTIONS, n, seconds, select } from './helpers';
 import { clamp01, IDENTITY_STATE, registerTextAnimation, stagger, type TextAnimationDef, type UnitState } from './text-animations';
 import { registerTransition, type TransitionDef } from './transitions';
@@ -550,8 +551,8 @@ let registered = false;
 export function registerBuiltins(): void {
   if (registered) return;
   registered = true;
-  for (const e of [...BUILTIN_EFFECTS, ...EXTRA_EFFECTS, ...AUDIO_EFFECTS]) registerEffect(e);
-  for (const t of [...BUILTIN_TRANSITIONS, ...EXTRA_TRANSITIONS, ...AUDIO_TRANSITIONS]) registerTransition(t);
+  for (const e of [...BUILTIN_EFFECTS, ...EXTRA_EFFECTS, ...AUDIO_EFFECTS, ...STUDIO_EFFECTS]) registerEffect(e);
+  for (const t of [...BUILTIN_TRANSITIONS, ...EXTRA_TRANSITIONS, ...AUDIO_TRANSITIONS, ...STUDIO_TRANSITIONS]) registerTransition(t);
   for (const a of BUILTIN_TEXT_ANIMATIONS) registerTextAnimation(a);
 }
 

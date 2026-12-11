@@ -428,6 +428,25 @@ export class Compositor {
     return id;
   }
 
+  deleteTexture3d(id: number): void {
+    const tex = this.textures3d.get(id);
+    if (tex) this.gl.deleteTexture(tex);
+    this.textures3d.delete(id);
+  }
+
+  /** A pooled copy of what the current target (or the canvas) holds now. Give it back with `release`. */
+  snapshot(): RenderTarget {
+    const gl = this.gl;
+    const from = this.current;
+    const { width, height } = this.target;
+    const copy = this.acquire(width, height);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from ? from.fbo : null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, copy.fbo);
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    this.setTarget(from);
+    return copy;
+  }
+
   /** Copies `texture` (with crop) into `dst`, filling it, replacing its contents. */
   copyInto(texture: LayerTexture, dst: RenderTarget, crop?: Rect): void {
     const gl = this.gl;

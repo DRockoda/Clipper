@@ -47,6 +47,7 @@ import { openContextMenu } from './ContextMenu';
 import { CardThumb } from './templates/CardThumb';
 import { AnimatedTextCard, animationNames, type PreviewText } from './TextPreview';
 import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, SOUND_EFFECT_DRAG_TYPE, TRANSITION_DRAG_TYPE } from './drag-types';
+import { ColourFilterTiles, ToneFilterTiles, toneChoices, useColourLooks } from './FilterTiles';
 import { SideSwitch, useLibrarySide } from './LibrarySide';
 import { effectSound, transitionSound, type SoundPicture } from './previews/sound';
 import { SoundTile } from './previews/SoundTile';
@@ -58,9 +59,9 @@ function playhead(): number {
   return short ? shortTime(short.id) : 0;
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+function Group({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
-    <section className="mb-3">
+    <section data-group={id} className="mb-3">
       <h3 className="mb-1.5 px-0.5 text-[10px] font-semibold tracking-wider text-subtle uppercase">{title}</h3>
       {children}
     </section>
@@ -574,7 +575,7 @@ function PresetTile({ preset, onRemove }: { preset: EffectStackPreset; onRemove?
         paint={effectPainter(preset.effects)}
         dragType={EFFECT_PRESET_DRAG_TYPE}
         dragValue={preset.id}
-        onAdd={() => applyEffectPresetTo(preset)}
+        onAdd={() => applyEffectPresetTo(preset, playhead())}
       />
       {onRemove && (
         <IconButton
@@ -592,6 +593,29 @@ function PresetTile({ preset, onRemove }: { preset: EffectStackPreset; onRemove?
 
 const TILE_GRID = 'grid grid-cols-2 gap-2';
 
+/** Buttons that bring a group of a long list to the top. They stay in view while the list scrolls. */
+function JumpBar({ groups }: { groups: ReadonlyArray<{ id: string; label: string }> }) {
+  const jump = (bar: HTMLElement, id: string): void => {
+    const list = bar.closest<HTMLElement>('.overflow-y-auto');
+    const group = list?.querySelector(`[data-group="${id}"]`);
+    if (list && group) list.scrollTop += group.getBoundingClientRect().top - list.getBoundingClientRect().top - bar.offsetHeight;
+  };
+  return (
+    <nav aria-label="Jump to a group" className="sticky -top-2 z-10 -mx-2 mb-1 flex flex-wrap gap-1 bg-surface px-2 py-2">
+      {groups.map((g) => (
+        <button
+          key={g.id}
+          type="button"
+          onClick={(e) => jump(e.currentTarget.parentElement!, g.id)}
+          className="rounded-full border border-border bg-surface-2 px-2 py-0.5 text-[10px] font-semibold text-muted hover:border-border-strong hover:text-text"
+        >
+          {g.label}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
 export function EffectsLibrary() {
   const side = useLibrarySide('effects');
   const saved = usePresets((s) => s.effects);
@@ -599,27 +623,42 @@ export function EffectsLibrary() {
   useContent((s) => s.revision);
   const [query, setQuery] = useState('');
   const sound = side === 'audio';
-  // The colour filter and the sound filter have a tab of their own.
-  const all = listEffects().filter((d) => (d.kind === 'audio') === sound && d.type !== 'filter' && d.type !== 'audio-filter');
+  const colourLooks = useColourLooks();
+  // The filters come first, as one-at-a-time choices; the effects below them stack.
+  const filters = (sound ? toneChoices : colourLooks).filter((f) => matches(query, f.label, 'filter'));
+  const all = listEffects().filter((d) => !d.hidden && (d.kind === 'audio') === sound && d.type !== 'filter' && d.type !== 'audio-filter');
   const mySaved = sound ? [] : saved.filter((p) => matches(query, p.name));
   const myStarters = sound ? [] : starters.filter((p) => matches(query, p.name));
   const groups = EFFECT_CATEGORIES.map((c) => ({
     ...c,
     list: all.filter((d) => d.category === c.id && matches(query, d.name, d.description, c.label, d.type)),
   }));
-  const none = !mySaved.length && !myStarters.length && groups.every((g) => !g.list.length);
+  const shown = groups.filter((g) => g.list.length);
+  const none = !filters.length && !mySaved.length && !myStarters.length && !shown.length;
+  const jumps = [
+    ...(filters.length ? [{ id: 'filters', label: 'Filters' }] : []),
+    ...(mySaved.length || myStarters.length ? [{ id: 'presets', label: 'Presets' }] : []),
+    ...shown,
+  ];
   return (
     <>
       <SideSwitch list="effects" />
       <SearchBox label="Search effects" value={query} onChange={setQuery} />
       <p className="mb-2 px-0.5 text-[11px] text-subtle">
         {sound
-          ? 'Hover to listen. Click to add it to the selected sound, or drag it onto a clip.'
-          : 'Hover to watch. Click to add it to the selected clips, or drag it onto one.'}
+          ? 'Click to add it to the selected sound, or the one at the playhead, or drag it onto a clip.'
+          : 'Hover to watch. Click to add it to the selected clip, or the one at the playhead, or drag it onto a clip.'}
       </p>
       {none && <p className="px-0.5 py-4 text-center text-xs text-subtle">No effect matches “{query.trim()}”.</p>}
+      {!query.trim() && <JumpBar groups={jumps} />}
+      {filters.length > 0 && (
+        <Group id="filters" title="Filters">
+          <p className="mb-1.5 px-0.5 text-[11px] text-subtle">One filter per clip; None takes it off.</p>
+          <div className={TILE_GRID}>{sound ? <ToneFilterTiles tones={filters} /> : <ColourFilterTiles looks={filters} />}</div>
+        </Group>
+      )}
       {mySaved.length > 0 && (
-        <Group title="My presets">
+        <Group id="presets" title="My presets">
           <div className={TILE_GRID}>
             {mySaved.map((p) => (
               <PresetTile key={p.id} preset={p} onRemove={() => void removePreset('effects', p.id)} />
@@ -628,7 +667,7 @@ export function EffectsLibrary() {
         </Group>
       )}
       {myStarters.length > 0 && (
-        <Group title="Starter presets">
+        <Group id={mySaved.length ? undefined : 'presets'} title="Starter presets">
           <div className={TILE_GRID}>
             {myStarters.map((p) => (
               <PresetTile key={p.id} preset={p} />
@@ -636,39 +675,37 @@ export function EffectsLibrary() {
           </div>
         </Group>
       )}
-      {groups
-        .filter((g) => g.list.length)
-        .map((g) => (
-          <Group key={g.id} title={g.label}>
-            <div className={TILE_GRID}>
-              {g.list.map((d: EffectDef) =>
-                sound ? (
-                  <SoundTile
-                    key={d.type}
-                    name={d.name}
-                    description={d.description}
-                    label={`Add ${d.name} to the selected sound`}
-                    sound={soundOf(`fx:${d.type}`, () => effectSound([{ type: d.type, params: defaultParams(d.params) }]))}
-                    dragType={SOUND_EFFECT_DRAG_TYPE}
-                    dragValue={d.type}
-                    onAdd={() => addSoundEffect(d.type, playhead())}
-                  />
-                ) : (
-                  <PreviewTile
-                    key={d.type}
-                    name={d.name}
-                    description={d.description}
-                    label={`Add ${d.name} to the selected clips`}
-                    paint={effectPainter([{ type: d.type, enabled: true, params: {} }])}
-                    dragType={EFFECT_DRAG_TYPE}
-                    dragValue={d.type}
-                    onAdd={() => addEffectTo(d.type)}
-                  />
-                ),
-              )}
-            </div>
-          </Group>
-        ))}
+      {shown.map((g) => (
+        <Group key={g.id} id={g.id} title={g.label}>
+          <div className={TILE_GRID}>
+            {g.list.map((d: EffectDef) =>
+              sound ? (
+                <SoundTile
+                  key={d.type}
+                  name={d.name}
+                  description={d.description}
+                  label={`Add ${d.name} to the selected sound`}
+                  sound={soundOf(`fx:${d.type}`, () => effectSound([{ type: d.type, params: defaultParams(d.params) }]))}
+                  dragType={SOUND_EFFECT_DRAG_TYPE}
+                  dragValue={d.type}
+                  onAdd={() => addSoundEffect(d.type, playhead())}
+                />
+              ) : (
+                <PreviewTile
+                  key={d.type}
+                  name={d.name}
+                  description={d.description}
+                  label={`Add ${d.name} to the selected clips`}
+                  paint={effectPainter([{ type: d.type, enabled: true, params: {} }])}
+                  dragType={EFFECT_DRAG_TYPE}
+                  dragValue={d.type}
+                  onAdd={() => addEffectTo(d.type, playhead())}
+                />
+              ),
+            )}
+          </div>
+        </Group>
+      ))}
     </>
   );
 }
@@ -685,7 +722,7 @@ export function TransitionsLibrary() {
       <SearchBox label="Search transitions" value={query} onChange={setQuery} />
       <p className="mb-2 px-0.5 text-[11px] text-subtle">
         {side === 'audio'
-          ? 'Hover to listen. Click to use the cut nearest the playhead, or drag onto a cut between sounds. Ctrl+Shift+D adds a cross-fade.'
+          ? 'Click to use the cut nearest the playhead, or drag onto a cut between sounds. Ctrl+Shift+D adds a cross-fade.'
           : 'Hover to watch. Click to use the cut nearest the playhead, or drag onto a cut. Ctrl+D adds a cross dissolve.'}
       </p>
       {!list.length && <p className="px-0.5 py-4 text-center text-xs text-subtle">No transition matches “{query.trim()}”.</p>}

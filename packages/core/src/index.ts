@@ -14,6 +14,8 @@ export * from './keyframes';
 export * from './transitions';
 export * from './evaluate';
 export * from './edits';
+export * from './grade';
+export * from './speed-ramp';
 export * from './audio';
 export * from './text-animate';
 export * from './registry';

@@ -6,7 +6,7 @@ import { movingFootage, pauseFootage, stillFootage, type Footage } from './foota
 /** Draws the tile's picture `seconds` into its hover loop; null is the picture it rests on. */
 export type TilePainter = (target: CanvasRenderingContext2D, footage: Footage, seconds: number | null) => void;
 
-/** A tile of the Filters and Transitions lists: a picture that plays while the pointer is on it. */
+/** A tile of the Effects and Transitions lists: a picture that plays while the pointer is on it. */
 export function PreviewTile({
   name,
   description,

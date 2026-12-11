@@ -29,6 +29,7 @@ import { setShortFormat, showCanvasOptions } from '../state/templates';
 import { openContextMenu, type ContextMenuItem } from './ContextMenu';
 import { PhonePreview } from './PhonePreview';
 import { PlaybackBar } from './PlaybackBar';
+import { useColourUi, withoutGrade } from '../state/colour-ui';
 import { hasSafeZoneLook, SafeZones } from './SafeZones';
 import { TransformOverlay } from './TransformOverlay';
 
@@ -84,7 +85,8 @@ export function PreviewPanel() {
   const contentRegionId = useLayoutEdit((s) => s.regionId);
   const contentItem = layoutItem && layoutItem.id === contentItemId && !editingItem ? layoutItem : null;
   const contentMedia = useEditor((s) => (contentItem ? mediaAsset(contentItem.mediaId, s) : null));
-  const shown = useMemo(() => {
+  const compareId = useColourUi((s) => s.compareId);
+  const arranged = useMemo(() => {
     if (short && editingId) return sourceViewShort(short, editingId, { width: sourceW, height: sourceH });
     if (short && contentItem && layoutItem) {
       const source = { width: contentMedia?.width || 1920, height: contentMedia?.height || 1080 };
@@ -94,6 +96,8 @@ export function PreviewPanel() {
     }
     return short;
   }, [short, editingId, sourceW, sourceH, contentItem, layoutItem, contentRegionId, contentMedia]);
+  // Holding "compare" in the Colour section shows the clip without its grade.
+  const shown = useMemo(() => (compareId && arranged ? withoutGrade(arranged, compareId) : arranged), [arranged, compareId]);
   useEffect(() => {
     if (sourceItemId && !editingItem) doneEditingSource();
   }, [sourceItemId, editingItem]);

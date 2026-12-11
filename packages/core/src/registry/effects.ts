@@ -16,9 +16,10 @@ import { resolveStatic, type ParamDef } from './params';
  * or outside of the masks (`Effect.scope`).
  */
 
-export type EffectCategory = 'blur' | 'color' | 'motion' | 'stylize' | 'distort' | 'fade' | 'key' | 'voice' | 'space' | 'wobble' | 'tone';
+export type EffectCategory =
+  'blur' | 'color' | 'motion' | 'stylize' | 'distort' | 'fade' | 'key' | 'overlay' | 'voice' | 'space' | 'wobble' | 'tone';
 /** 'audio' effects shape the sound; the others change the picture. */
-export type EffectKind = 'pixel' | 'geometry' | 'opacity' | 'audio';
+export type EffectKind = 'pixel' | 'geometry' | 'opacity' | 'composite' | 'audio';
 
 export interface EffectDef {
   type: string;
@@ -31,6 +32,8 @@ export interface EffectDef {
   appliesTo: ReadonlyArray<'video' | 'text' | 'audio'>;
   /** 'post-mask': runs after the masks have cut the picture (it needs the shape's edge). */
   stage?: 'post-mask';
+  /** Has its own controls in the Inspector, so it is left out of the library and the effects list. */
+  hidden?: boolean;
 }
 
 const effects = new Map<string, EffectDef>();
@@ -55,6 +58,7 @@ export const EFFECT_CATEGORIES: ReadonlyArray<{ id: EffectCategory; label: strin
   { id: 'stylize', label: 'Stylize' },
   { id: 'distort', label: 'Distort' },
   { id: 'key', label: 'Keying' },
+  { id: 'overlay', label: 'Weather and film' },
   { id: 'voice', label: 'Voice' },
   { id: 'space', label: 'Echo and space' },
   { id: 'wobble', label: 'Wobble' },

@@ -2,8 +2,10 @@ import { listEffects, listTransitions } from '@clipper/core';
 import { describe, expect, it } from 'vitest';
 import { gpuEffect } from './effects';
 import './effects-extra';
+import './effects-studio';
 import { gpuTransition } from './transitions';
 import './transitions-extra';
+import './transitions-studio';
 
 describe('every effect and transition in the library can be drawn', () => {
   it('has a GPU step for each pixel effect', () => {

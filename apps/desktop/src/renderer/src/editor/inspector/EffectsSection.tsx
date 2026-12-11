@@ -16,7 +16,7 @@ import { cn, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, 
 import { ArrowDown, ArrowUp, BookmarkPlus, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useContent } from '../../state/content';
-import { applyEffectPresetTo } from '../../state/editor';
+import { applyEffectPresetTo, applyEffectsToAll, copyEffects, hasCopiedEffects, pasteEffects } from '../../state/editor';
 import { saveEffectPreset, usePresets } from '../../state/presets';
 import { SectionTitle } from '../common';
 import { EaseControl, ParamField, useItemEdit } from './fields';
@@ -34,14 +34,15 @@ export function EffectsSection({ item, title = 'Effects' }: { item: EffectsItem;
   useContent((s) => s.revision);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [naming, setNaming] = useState(false);
-  const available = listEffects().filter((d) => d.appliesTo.includes(item.type));
+  const available = listEffects().filter((d) => !d.hidden && d.appliesTo.includes(item.type));
+  const shown = shownEffects(item);
 
   return (
     <section>
       <SectionTitle
         action={
           <span className="flex items-center">
-            {!sound && item.effects.length > 0 && (
+            {!sound && shown.length > 0 && (
               <IconButton label="Save this stack as a preset" size="sm" onClick={() => setNaming(true)}>
                 <BookmarkPlus size={13} />
               </IconButton>
@@ -53,11 +54,19 @@ export function EffectsSection({ item, title = 'Effects' }: { item: EffectsItem;
                 </IconButton>
               </MenuTrigger>
               <MenuContent align="end" className="max-h-96 overflow-y-auto">
+                <MenuItem disabled={item.effects.length === 0} onSelect={() => copyEffects(item.id)}>
+                  Copy effects
+                </MenuItem>
+                <MenuItem disabled={!hasCopiedEffects()} onSelect={() => pasteEffects(item.id)}>
+                  Paste effects
+                </MenuItem>
+                {!sound && <MenuItem onSelect={() => applyEffectsToAll(item.id)}>Put these on every clip</MenuItem>}
+                <MenuSeparator />
                 {!sound && presets.length > 0 && (
                   <>
                     <MenuLabel>My presets</MenuLabel>
                     {presets.map((p) => (
-                      <MenuItem key={p.id} onSelect={() => applyEffectPresetTo(p, item.id)}>
+                      <MenuItem key={p.id} onSelect={() => applyEffectPresetTo(p, 0, item.id)}>
                         {p.name}
                       </MenuItem>
                     ))}
@@ -68,7 +77,7 @@ export function EffectsSection({ item, title = 'Effects' }: { item: EffectsItem;
                   <>
                     <MenuLabel>Starter presets</MenuLabel>
                     {starters.map((p) => (
-                      <MenuItem key={p.id} onSelect={() => applyEffectPresetTo(p, item.id)}>
+                      <MenuItem key={p.id} onSelect={() => applyEffectPresetTo(p, 0, item.id)}>
                         {p.name}
                       </MenuItem>
                     ))}
@@ -112,28 +121,31 @@ export function EffectsSection({ item, title = 'Effects' }: { item: EffectsItem;
           }}
         />
       )}
-      {item.effects.length === 0 && (
+      {shown.length === 0 && (
         <p className="text-[11px] text-subtle">
           {sound
-            ? 'No sound effects. Add one with +, or from Effects and Filters, under Audio.'
+            ? 'No sound effects. Add one with +, or from Effects, under Audio.'
             : 'No effects. Add one with +, or drag one from Effects in the library.'}
         </p>
       )}
       <ul className="space-y-1">
-        {item.effects.map((effect, index) => (
+        {shown.map((effect, index) => (
           <EffectRow
             key={effect.id}
             item={item}
             effect={effect}
             index={index}
-            open={open[effect.id] ?? index === item.effects.length - 1}
-            onToggleOpen={() => setOpen((o) => ({ ...o, [effect.id]: !(o[effect.id] ?? index === item.effects.length - 1) }))}
+            open={open[effect.id] ?? index === shown.length - 1}
+            onToggleOpen={() => setOpen((o) => ({ ...o, [effect.id]: !(o[effect.id] ?? index === shown.length - 1) }))}
           />
         ))}
       </ul>
     </section>
   );
 }
+
+/** The effects listed here: colour and blend mode have their own controls. */
+const shownEffects = (item: EffectsItem): Effect[] => item.effects.filter((e) => !effectDef(e.type)?.hidden);
 
 function EffectRow({
   item,
@@ -151,7 +163,9 @@ function EffectRow({
   const edit = useItemEdit<EffectsItem>(item.id);
   const def = effectDef(effect.type);
   const values = def ? resolveStatic(def.params, effect.params) : effect.params;
-  const count = item.effects.length;
+  const shown = shownEffects(item);
+  const count = shown.length;
+  const stackIndex = (i: number): number => item.effects.findIndex((e) => e.id === shown[i]?.id);
   const paths = def ? def.params.map((p) => `effects.${effect.id}.${p.key}`) : [];
   // Pixel effects can be limited to the inside or outside of the clip's masks.
   const masks = item.type === 'video' ? item.masks : [];
@@ -189,7 +203,7 @@ function EffectRow({
           label="Move up"
           size="sm"
           disabled={index === 0}
-          onClick={() => edit.change('Reorder effects', (it) => moveEffect(it, effect.id, index - 1), true)}
+          onClick={() => edit.change('Reorder effects', (it) => moveEffect(it, effect.id, stackIndex(index - 1)), true)}
         >
           <ArrowUp size={12} />
         </IconButton>
@@ -197,7 +211,7 @@ function EffectRow({
           label="Move down"
           size="sm"
           disabled={index === count - 1}
-          onClick={() => edit.change('Reorder effects', (it) => moveEffect(it, effect.id, index + 1), true)}
+          onClick={() => edit.change('Reorder effects', (it) => moveEffect(it, effect.id, stackIndex(index + 1)), true)}
         >
           <ArrowDown size={12} />
         </IconButton>

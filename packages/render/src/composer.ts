@@ -26,6 +26,8 @@ export interface PreparedLayer {
   flipH: boolean;
   flipV: boolean;
   opacity: number;
+  /** How the layer mixes with what is already drawn (a blend mode other than normal). */
+  blend?: string;
   /** Draw a blurred copy covering the frame behind it. */
   blurFill: boolean;
   /** How strongly the blurred copy is blurred (0.5 is the usual look) and how far it is enlarged (1 just covers the frame). */
@@ -120,6 +122,30 @@ void main() {
   outColor = mix(texture(u_tex0, v_uv), texture(u_tex1, v_uv), m);
 }`;
 
+/** The blend modes, in the order the shader numbers them (core's BLEND_MODES without "normal"). */
+const BLENDS = ['screen', 'multiply', 'overlay', 'soft-light', 'lighten', 'darken', 'add', 'difference'];
+
+/** The layer (u_tex1) mixed onto what is under it (u_tex0), both premultiplied. */
+const BLEND = `${HEADER}
+uniform sampler2D u_tex1;
+uniform int u_mode;
+vec3 mixed(vec3 b, vec3 s) {
+  if (u_mode == 0) return b + s - b * s;
+  if (u_mode == 1) return b * s;
+  if (u_mode == 2) return mix(2.0 * b * s, 1.0 - 2.0 * (1.0 - b) * (1.0 - s), step(0.5, b));
+  if (u_mode == 3) return (1.0 - 2.0 * s) * b * b + 2.0 * s * b;
+  if (u_mode == 4) return max(b, s);
+  if (u_mode == 5) return min(b, s);
+  if (u_mode == 6) return min(vec3(1.0), b + s);
+  return abs(b - s);
+}
+void main() {
+  vec4 d = texture(u_tex0, v_uv);
+  vec4 s = texture(u_tex1, v_uv);
+  vec3 both = mixed(unpremul(d), unpremul(s));
+  outColor = vec4(s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a) + both * s.a * d.a, s.a + d.a * (1.0 - s.a));
+}`;
+
 /** Effect buffers are capped at this multiple of the canvas size (a 10× zoom doesn't need a 10× buffer). */
 const MAX_BUFFER_SCALE = 1.5;
 
@@ -145,6 +171,8 @@ export class FrameComposer {
   drawLayer(l: PreparedLayer, dst: RenderTarget | null): void {
     const c = this.c;
     if (l.texture.width <= 0 || l.width <= 0 || l.height <= 0 || l.opacity <= 0) return;
+    const mode = l.blend ? BLENDS.indexOf(l.blend) : -1;
+    if (mode >= 0) return this.drawBlended(l, dst, mode);
     const W = c.canvas.width;
     const H = c.canvas.height;
     let tex = l.texture;
@@ -241,6 +269,23 @@ export class FrameComposer {
     });
     if (buffer) c.release(buffer);
     if (layoutBuffer) c.release(layoutBuffer);
+  }
+
+  /** The layer drawn on its own, then mixed with what the target already holds. */
+  private drawBlended(l: PreparedLayer, dst: RenderTarget | null, mode: number): void {
+    const c = this.c;
+    const top = c.acquire(c.canvas.width, c.canvas.height);
+    c.setTarget(top);
+    c.clear();
+    this.drawLayer({ ...l, blend: undefined }, top);
+    c.setTarget(dst);
+    const under = c.snapshot();
+    c.pass(c.passProgram('blend', BLEND), [under.layer, top.layer], dst, (u, gl) => {
+      gl.uniform1i(u('u_tex1'), 1);
+      gl.uniform1i(u('u_mode'), mode);
+    });
+    c.release(under);
+    c.release(top);
   }
 
   /** The masks' coverage as a texture (alpha), redrawn only when the masks or the buffer change. */

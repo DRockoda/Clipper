@@ -184,6 +184,21 @@ export function animatedLayer(
         }
         break;
       }
+      case 'pulse': {
+        // A quick bump out and a slower settle, once per beat.
+        const beat = (sec * num(p, 'speed')) % 1;
+        transform.scale *= 1 + num(p, 'amount') * Math.exp(-6 * beat);
+        break;
+      }
+      case 'swing':
+        transform.rotation += num(p, 'angle') * Math.sin(2 * Math.PI * num(p, 'speed') * sec);
+        break;
+      case 'float':
+        transform.y += (num(p, 'amount') / 1920) * Math.sin(2 * Math.PI * num(p, 'speed') * sec);
+        break;
+      case 'spin-motion':
+        transform.rotation += 360 * num(p, 'speed') * sec;
+        break;
       case 'fade': {
         const fin = num(p, 'in');
         const fout = num(p, 'out');
