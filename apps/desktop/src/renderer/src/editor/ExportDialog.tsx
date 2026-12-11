@@ -27,7 +27,7 @@ import {
 import { Button, cn, Toggle } from '@clipper/ui';
 import { AlertTriangle, FolderOpen } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { activeShort, mediaAsset, notify, pendingDenoise, useEditor } from '../state/editor';
+import { activeShort, mediaAsset, notify, pendingCleanup, useEditor } from '../state/editor';
 import { exportShorts, savedExportOptions, shortMediaIds } from '../state/exports';
 import { updateSettings, useServices } from '../state/services';
 import { formatDuration, Modal, SectionTitle, Segmented } from './common';
@@ -100,7 +100,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
         const seconds =
           (region === 'selection' && hasRange(short) ? shortRange(short).end - shortRange(short).start : shortDuration(short)) / 1e6;
         const missing = shortMediaIds(short).filter((id) => media[id]?.status !== 'ready');
-        const cleaning = pendingDenoise(short, media);
+        const cleaning = pendingCleanup(short, media);
         const target = options.targetSizeMb && info.kind === 'video' ? targetBitrates(options.targetSizeMb, seconds, options.format) : null;
         return {
           short,
@@ -283,7 +283,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               <p className="mt-1.5 flex items-start gap-1 text-[11px] text-warning">
                 <AlertTriangle size={12} className="mt-px shrink-0" />
                 {misfits.length === 1 ? `“${misfits[0]!.short.name}” is` : `${misfits.length} shorts are`} not {preset.aspect.join(':')},
-                the shape {preset.label} expects. Change the frame in the Inspector, or export as it is.
+                the shape {preset.label} expects. Change the frame in Properties, or export as it is.
               </p>
             )}
           </section>

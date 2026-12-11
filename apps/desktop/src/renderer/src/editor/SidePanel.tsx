@@ -10,7 +10,7 @@ import { TemplatesPanel } from './TemplatesPanel';
 export type SideTab = 'media' | 'shorts' | 'templates' | 'text' | 'graphics' | 'effects' | 'transitions' | 'music';
 
 const TABS: Array<{ id: SideTab; label: string; icon: LucideIcon }> = [
-  { id: 'media', label: 'Media', icon: FolderOpen },
+  { id: 'media', label: 'My library', icon: FolderOpen },
   { id: 'shorts', label: 'Shorts', icon: Clapperboard },
   { id: 'templates', label: 'Layouts', icon: LayoutTemplate },
   { id: 'text', label: 'Text', icon: Type },

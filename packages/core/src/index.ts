@@ -15,6 +15,8 @@ export * from './transitions';
 export * from './evaluate';
 export * from './edits';
 export * from './grade';
+export * from './colour-tools';
+export * from './cleanup';
 export * from './speed-ramp';
 export * from './audio';
 export * from './text-animate';

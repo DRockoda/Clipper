@@ -96,7 +96,7 @@ export function PreviewPanel() {
     }
     return short;
   }, [short, editingId, sourceW, sourceH, contentItem, layoutItem, contentRegionId, contentMedia]);
-  // Holding "compare" in the Colour section shows the clip without its grade.
+  // Holding "compare" on a colour effect shows the clip without its colour changes.
   const shown = useMemo(() => (compareId && arranged ? withoutGrade(arranged, compareId) : arranged), [arranged, compareId]);
   useEffect(() => {
     if (sourceItemId && !editingItem) doneEditingSource();
@@ -222,7 +222,7 @@ export function PreviewPanel() {
           <canvas ref={canvasRef} data-preview className="block size-full" />
           {!short && (
             <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/60">
-              {mode === 'source' ? 'Select a clip in Media to watch it here.' : 'No short yet.'}
+              {mode === 'source' ? 'Select a clip in My library to watch it here.' : 'No short yet.'}
             </div>
           )}
           {short && mode === 'timeline' && shortDuration(short) === 0 && (

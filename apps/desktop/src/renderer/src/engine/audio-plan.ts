@@ -4,6 +4,8 @@ import {
   audioGainAt,
   audioPanAt,
   audioSweepAt,
+  cleanupKey,
+  cleanupSteps,
   audioPlan,
   audioSourceTime,
   duckCurve,
@@ -23,8 +25,8 @@ import type { MediaResolver } from './timeline-player';
 const CURVE_STEP_SEC = DUCK_STEP / 1e6;
 
 /**
- * Turns the core audio plan into scheduler clips: which file plays (the cleaned copy when noise
- * reduction is on and ready), at what speed, with gain and pan curves for keyframes, fades,
+ * Turns the core audio plan into scheduler clips: which file plays (the cleaned copy when a
+ * clean-up effect is on and the copy is ready), at what speed, with gain and pan curves for keyframes, fades,
  * cross-fades and ducking. Preview and export both use it, so they sound the same.
  */
 export class AudioPlanner {
@@ -70,7 +72,7 @@ export class AudioPlanner {
     const item = e.item;
     const media = resolve(item.mediaId);
     if (!media?.audioUrl) return null;
-    const url = (item.denoise !== 'off' && media.denoised?.[item.denoise]) || media.audioUrl;
+    const url = media.cleaned?.[cleanupKey(cleanupSteps(item.effects))] ?? media.audioUrl;
     const clip: AudioClip = {
       id: item.id,
       url,

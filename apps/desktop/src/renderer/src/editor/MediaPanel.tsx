@@ -1,5 +1,5 @@
-import { Badge, Button, cn, EmptyState, IconButton, Panel, ProgressBar, Tooltip } from '@clipper/ui';
-import { AlertTriangle, FolderOpen, Globe, HardDrive, ImageIcon, Link, Link2, Music, Plus, Trash2, X } from 'lucide-react';
+import { Badge, Button, cn, IconButton, Panel, ProgressBar, Tooltip } from '@clipper/ui';
+import { AlertTriangle, Globe, HardDrive, ImageIcon, Link2, Music, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { CacheInfo } from '../../../shared/ipc';
 import {
@@ -8,7 +8,6 @@ import {
   cancelImport,
   createShortFromSource,
   dismissPending,
-  importFiles,
   relinkMedia,
   removeMedia,
   selectMedia,
@@ -18,10 +17,10 @@ import {
 import { mediaFilePath, type MediaAsset } from '@clipper/core';
 import { openContextMenu, type ContextMenuItem } from './ContextMenu';
 import { shortTime } from '../state/playback';
-import { useApp } from '../store';
-import { formatDuration } from './common';
+import { create } from 'zustand';
+import { formatDuration, Segmented } from './common';
 import { DownloadRow, useVisibleDownloads } from './Downloads';
-import { SITE_NAME } from './LinkImportDialog';
+import { openAddMedia, SITE_NAME } from './AddMediaDialog';
 
 export const MEDIA_DRAG_TYPE = 'application/x-clipper-media';
 /** Added to a media drag so the timeline knows what it holds before the drop (the data itself can't be read until then). */
@@ -39,48 +38,62 @@ const STAGE_LABEL: Record<string, string> = {
   done: 'Ready',
 };
 
-export function MediaPanel({ title = 'Media' }: { title?: ReactNode }) {
+type Shelf = 'all' | 'video' | 'audio';
+
+const SHELVES: Array<{ value: Shelf; label: string; title: string }> = [
+  { value: 'all', label: 'All', title: 'Everything in this project, pictures included' },
+  { value: 'video', label: 'Videos', title: 'Videos only' },
+  { value: 'audio', label: 'Audio', title: 'Sound only' },
+];
+
+/** The tab showing, kept while you move between the panels. */
+const useShelf = create<{ shelf: Shelf }>(() => ({ shelf: 'all' }));
+
+export function MediaPanel({ title = 'My library' }: { title?: ReactNode }) {
   const media = useEditor((s) => s.doc?.project.media ?? EMPTY);
   const pending = useEditor((s) => s.pending);
   const importing = pending.filter((p) => !p.error);
   const runtime = useEditor((s) => s.media);
   const selected = useEditor((s) => s.selectedMediaId);
   const downloads = useVisibleDownloads();
-  const openLink = (): void => useApp.getState().openDialog('link');
+  const shelf = useShelf((s) => s.shelf);
+  const shown = shelf === 'all' ? media : media.filter((m) => m.kind === shelf);
+  const add = (): void => openAddMedia(shelf === 'audio');
 
   return (
     <Panel
       title={title}
+      actions={
+        <Tooltip content="Add media: upload (Ctrl+I) or paste a link (Ctrl+U)">
+          <IconButton label="Add media" size="sm" onClick={add}>
+            <Plus size={15} />
+          </IconButton>
+        </Tooltip>
+      }
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) e.preventDefault();
       }}
     >
-      {media.length === 0 && pending.length === 0 && downloads.length === 0 ? (
-        <EmptyState icon={<FolderOpen size={28} />} title="No media yet">
-          <p className="mb-3">Import a long video (a podcast, a stream) and cut shorts from it. Most formats work.</p>
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button variant="primary" size="sm" icon={<Plus size={14} />} onClick={() => void importFiles()}>
-              Import media
-            </Button>
-            <Button size="sm" icon={<Link size={14} />} onClick={openLink}>
-              Paste a link
-            </Button>
-          </div>
-        </EmptyState>
+      <div className="border-b border-border p-1.5">
+        <Segmented<Shelf> label="Show" value={shelf} onChange={(v) => useShelf.setState({ shelf: v })} options={SHELVES} />
+      </div>
+      {shown.length === 0 && pending.length === 0 && downloads.length === 0 ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-4 text-center">
+          <button
+            type="button"
+            aria-label="Add media here"
+            onClick={add}
+            className="flex size-16 items-center justify-center rounded-xl border-2 border-dashed border-border-strong text-subtle transition-colors hover:border-accent hover:text-accent"
+          >
+            <Plus size={26} aria-hidden />
+          </button>
+          <p className="text-xs text-subtle">
+            {shelf === 'audio' ? 'No audio yet.' : shelf === 'video' ? 'No videos yet.' : 'Nothing here yet.'} Drag files anywhere, or press
+            the plus.
+          </p>
+        </div>
       ) : (
         <>
-          <div className="flex gap-1 border-b border-border p-1">
-            <Tooltip content="Import files (Ctrl+I)">
-              <Button size="sm" variant="ghost" className="flex-1" icon={<Plus size={14} />} onClick={() => void importFiles()}>
-                Import media
-              </Button>
-            </Tooltip>
-            <Tooltip content="Download from YouTube, Twitch or Kick (Ctrl+U)">
-              <Button size="sm" variant="ghost" className="flex-1" icon={<Link size={14} />} onClick={openLink}>
-                Paste a link
-              </Button>
-            </Tooltip>
-          </div>
           <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto p-1.5">
             {downloads.map((job) => (
               <DownloadRow key={job.id} job={job} />
@@ -132,7 +145,7 @@ export function MediaPanel({ title = 'Media' }: { title?: ReactNode }) {
                 )}
               </li>
             ))}
-            {media.map((m) => (
+            {shown.map((m) => (
               <MediaRow key={m.id} media={m} runtime={runtime[m.id]} selected={m.id === selected} />
             ))}
           </ul>

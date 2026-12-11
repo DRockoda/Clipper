@@ -3,16 +3,27 @@
  * the process (argument arrays, never a shell), these build the arguments and read the results.
  */
 
-export type LinkSite = 'youtube' | 'twitch' | 'kick';
+export type LinkSite = 'youtube' | 'twitch' | 'kick' | 'soundcloud' | 'vimeo' | 'bandcamp' | 'mixcloud' | 'file';
 export type LinkQuality = 'best' | '1080' | '720' | 'audio';
 
 const SITE_HOSTS: Array<[LinkSite, RegExp]> = [
   ['youtube', /^(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com)$/],
   ['twitch', /^(?:www\.|m\.|clips\.)?twitch\.tv$/],
   ['kick', /^(?:www\.)?kick\.com$/],
+  ['soundcloud', /^(?:www\.|m\.|on\.)?soundcloud\.com$/],
+  ['vimeo', /^(?:www\.|player\.)?vimeo\.com$/],
+  ['bandcamp', /^(?:[a-z0-9-]+\.)?bandcamp\.com$/],
+  ['mixcloud', /^(?:www\.)?mixcloud\.com$/],
 ];
 
-/** The supported site a link points at, or null (only YouTube, Twitch and Kick are allowed). */
+/** A link straight to a video or sound file, on any site. */
+const MEDIA_FILE = /\.(?:mp3|m4a|aac|wav|ogg|opus|flac|mp4|m4v|webm|mov|mkv)$/i;
+
+/** What the app says when a link is none of these. */
+export const LINK_HELP =
+  'Paste a link from YouTube, Twitch, Kick, SoundCloud, Vimeo, Bandcamp or Mixcloud, or straight to a video or sound file.';
+
+/** The supported site a link points at, 'file' for a direct media file, or null for anything else. */
 export function siteOf(link: string): LinkSite | null {
   let url: URL;
   try {
@@ -23,7 +34,7 @@ export function siteOf(link: string): LinkSite | null {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
   if (url.username || url.password) return null;
   const host = url.hostname.toLowerCase();
-  return SITE_HOSTS.find(([, re]) => re.test(host))?.[0] ?? null;
+  return SITE_HOSTS.find(([, re]) => re.test(host))?.[0] ?? (MEDIA_FILE.test(url.pathname) ? 'file' : null);
 }
 
 export interface TimeRange {
@@ -74,7 +85,8 @@ export function parseInfo(json: unknown, site: LinkSite): LinkInfo {
   const heights = [...new Set(formats.filter((f) => f.vcodec && f.vcodec !== 'none').map((f) => num(f.height)))]
     .filter((h): h is number => h !== null && h > 0)
     .sort((a, b) => b - a);
-  const hasAudio = formats.some((f) => f.acodec && f.acodec !== 'none') || num(j['asr']) !== null;
+  // A link straight to a file often comes with no codec information at all.
+  const hasAudio = site === 'file' || formats.some((f) => f.acodec && f.acodec !== 'none') || num(j['asr']) !== null;
   const ranges = <T>(v: unknown, extra: (o: Record<string, unknown>) => T | null): Array<TimeRange & T> =>
     Array.isArray(v)
       ? (v as Array<Record<string, unknown>>).flatMap((o) => {

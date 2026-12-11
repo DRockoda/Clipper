@@ -236,9 +236,54 @@ function tone(rig: Rig, preset: string): Stage {
   }
 }
 
+/** Keeps the sound under `ceiling`: untouched up to most of the way there, rounded off above it. */
+function limit(rig: Rig, boost: number, ceiling: number): Stage {
+  // A shaper only sees -1…1, so the sound goes in at a quarter and the curve counts in fours.
+  const knee = ceiling * 0.8;
+  const room = ceiling - knee;
+  const curve = (x: number): number => {
+    const y = Math.abs(x * 4);
+    return Math.sign(x) * (y <= knee ? y : knee + room * Math.tanh((y - knee) / room));
+  };
+  return rig.series(rig.gain(boost / 4), rig.shaper(curve));
+}
+
+/** Mixes each side with the other: 0 is mono, 1 as recorded, 2 wider. */
+function width(rig: Rig, amount: number): Stage {
+  const input = rig.gain(1);
+  // A mono sound counts as two equal sides.
+  input.channelCount = 2;
+  input.channelCountMode = 'explicit';
+  const split = rig.keep(rig.ctx.createChannelSplitter(2));
+  const merge = rig.keep(rig.ctx.createChannelMerger(2));
+  input.connect(split);
+  for (const from of [0, 1])
+    for (const to of [0, 1]) {
+      const share = rig.gain(from === to ? (1 + amount) / 2 : (1 - amount) / 2);
+      split.connect(share, from);
+      share.connect(merge, 0, to);
+    }
+  return [input, merge];
+}
+
+const gainOf = (db: number): number => Math.pow(10, db / 20);
+
 function stage(rig: Rig, fx: AudioFx): Stage | null {
   const num = (key: string, fallback: number): number => (typeof fx.params[key] === 'number' ? (fx.params[key] as number) : fallback);
   switch (fx.type) {
+    case 'equaliser':
+      return rig.series(
+        rig.filter('lowshelf', 120, { db: num('low', 0) }),
+        rig.filter('peaking', 400, { q: 1, db: num('lowMid', 0) }),
+        rig.filter('peaking', 2500, { q: 1, db: num('highMid', 0) }),
+        rig.filter('highshelf', 8000, { db: num('high', 0) }),
+      );
+    case 'compressor':
+      return rig.series(rig.compressor(num('threshold', -22), num('ratio', 3)), rig.gain(gainOf(num('output', 0))));
+    case 'limiter':
+      return limit(rig, gainOf(num('boost', 4)), gainOf(num('ceiling', -1)));
+    case 'stereo-width':
+      return width(rig, num('width', 1.4));
     case 'chipmunk':
       return pitchShift(rig, num('pitch', 1.55));
     case 'deep-voice':

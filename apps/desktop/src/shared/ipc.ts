@@ -5,6 +5,7 @@
  * Type-only imports, so it's safe to bundle into main, preload and renderer alike.
  */
 import type {
+  CleanupStep,
   ContentPack,
   DurationFilter,
   ExportFormat,
@@ -35,7 +36,7 @@ export const IPC = {
   saveExport: 'media:save-export',
   pickExportPath: 'media:pick-export-path',
   derivedEvent: 'media:derived-event',
-  denoise: 'media:denoise',
+  cleanAudio: 'media:clean-audio',
   cacheInfo: 'media:cache-info',
   clearCache: 'media:clear-cache',
   projectOpen: 'project:open',
@@ -188,16 +189,14 @@ export interface FilmstripSummary {
   thumbHeight: number;
 }
 
-export type DenoiseLevel = 'light' | 'strong';
-
-/** Background work on media after import: seek-friendly copies and noise-reduced sound. */
+/** Background work on media after import: seek-friendly copies and cleaned-up sound. */
 export type DerivedEvent =
   | { type: 'seek-progress'; fingerprint: string; fraction: number }
   | { type: 'seek-ready'; fingerprint: string; seek: MediaHandle }
   | { type: 'seek-error'; fingerprint: string; message: string }
-  | { type: 'denoise-progress'; fingerprint: string; level: DenoiseLevel; fraction: number }
-  | { type: 'denoise-ready'; fingerprint: string; level: DenoiseLevel; audio: MediaHandle }
-  | { type: 'denoise-error'; fingerprint: string; level: DenoiseLevel; message: string };
+  | { type: 'clean-progress'; fingerprint: string; key: string; fraction: number }
+  | { type: 'clean-ready'; fingerprint: string; key: string; audio: MediaHandle }
+  | { type: 'clean-error'; fingerprint: string; key: string; message: string };
 
 export interface CacheInfo {
   path: string;
@@ -311,7 +310,7 @@ export interface ToolsStatus {
   lastCheck: string | null;
 }
 
-export type LinkSite = 'youtube' | 'twitch' | 'kick';
+export type LinkSite = 'youtube' | 'twitch' | 'kick' | 'soundcloud' | 'vimeo' | 'bandcamp' | 'mixcloud' | 'file';
 export type LinkQuality = 'best' | '1080' | '720' | 'audio';
 
 export interface LinkChapter {
@@ -439,7 +438,8 @@ export interface ExportMediaRef {
   /** Microseconds; null for stills. */
   durationMicros: number | null;
   peaks: { url: string; perSecond: number } | null;
-  denoised: Partial<Record<'light' | 'strong', string>>;
+  /** Cleaned copies of the sound, by the clean-up steps that made them (core cleanupKey). */
+  cleaned: Record<string, string>;
 }
 
 /** One short to export, from the export dialog. */
@@ -561,7 +561,7 @@ export interface ClipperApi {
     cancelIngest(jobId: string, index?: number): Promise<void>;
     onDerivedEvent(listener: (event: DerivedEvent) => void): () => void;
     /** Makes a noise-reduced copy of an imported file's sound in the background (see DerivedEvent). */
-    denoise(fingerprint: string, level: DenoiseLevel): Promise<void>;
+    cleanAudio(fingerprint: string, steps: CleanupStep[]): Promise<void>;
     saveExport(request: SaveExportRequest): Promise<SavedFile | null>;
     /** Asks where to save an export before it starts. Null when cancelled. */
     pickExportPath(suggestedName: string): Promise<string | null>;

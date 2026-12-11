@@ -5,6 +5,7 @@ import {
   parseInfo,
   parseProgressLine,
   linkProbeArgs,
+  LINK_HELP,
   siteOf,
   type LinkInfo,
   type LinkQuality,
@@ -67,7 +68,7 @@ export class LinkImporter {
   /** Title, length, thumbnail, qualities, chapters and heatmap of a link. */
   async probe(link: string): Promise<LinkProbe> {
     const site = siteOf(link);
-    if (!site) throw new Error('Paste a YouTube, Twitch or Kick link.');
+    if (!site) throw new Error(LINK_HELP);
     const tools = await this.toolPaths();
     const dir = join(cacheDir(), 'link-probe', randomUUID());
     await mkdir(dir, { recursive: true });

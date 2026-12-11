@@ -8,7 +8,7 @@ A free Windows editor for turning long videos into vertical shorts and reels. Th
 2. [Bringing in video](#2-bringing-in-video)
 3. [Making a short](#3-making-a-short)
 4. [Editing on the timeline](#4-editing-on-the-timeline)
-5. [The preview and the Inspector](#5-the-preview-and-the-inspector)
+5. [The preview and Properties](#5-the-preview-and-properties)
 6. [Keyframes (animating anything)](#6-keyframes-animating-anything)
 7. [Text](#7-text)
 8. [Effects](#8-effects)
@@ -30,19 +30,19 @@ A free Windows editor for turning long videos into vertical shorts and reels. Th
 **What the screen is made of**
 
 - **Top bar:** project name, the **profile** switcher, **Export** and update notices. The theme, Settings, the shortcut sheet and the app version are in the menus: **Edit → Settings**, **Help → Keyboard shortcuts** and the version at the top of **Help**.
-- **Library** down the left: a column of icons for **Media**, **Shorts**, **Templates**, **Text**, **Effects**, **Transitions** and **Music**. Click one to open it beside the icons.
+- **Library** down the left: a column of icons for **My library**, **Shorts**, **Templates**, **Text**, **Effects**, **Transitions** and **Music**. Click one to open it beside the icons.
 - **Preview** in the middle, with the **Source** and **Timeline** switch above it.
-- **Inspector** down the right, always there: it shows the settings of whatever is selected, or of the short when nothing is.
+- **Properties** down the right, always there: it shows the settings of whatever is selected, or of the short when nothing is.
 - **Timeline** under the library and the preview: video tracks on top, audio tracks below.
 
-Drag the thin lines between the library, the preview, the Inspector and the timeline to resize them. The app remembers the sizes.
+Drag the thin lines between the library, the preview, Properties and the timeline to resize them. The app remembers the sizes.
 
 **Two modes.**
 
 - **Source** (`Shift+1`) is for watching a clip from your library and choosing the part you want.
 - **Timeline** (`Shift+2`) is for the short you are building.
 
-**A project** holds your media list and every short you make. A short is one vertical video you will export. You can make many shorts in one project, and any short can use any source.
+**A project** holds your library of media and every short you make. A short is one vertical video you will export. You can make many shorts in one project, and any short can use any source.
 
 **Projects**
 
@@ -54,15 +54,17 @@ Drag the thin lines between the library, the preview, the Inspector and the time
 
 ## 2. Bringing in video
 
-**From files.** `Ctrl+I`, the Import button, or drag files from Explorer onto the window. Imported files show a status badge while the app checks them. Awkward files (variable frame rate, long-GOP, phone rotation) are converted in the background so that seeking is fast and exact. Thumbnails and waveforms are made for you.
+**My library** has three tabs: **All** (pictures included), **Videos** and **Audio**. The **+** at the top opens **Add media**: a box to click (or drop files on) for uploading, and under it a field to paste a link.
 
-**Progress and cancel.** While files come in, each one shows a row at the top of the Media tab with a percentage and the current step (Checking, Converting, Waveform, Thumbnails). Files wait their turn and say **Waiting**. Click the **×** on a row to cancel that file: it stops at once, and anything half-made is cleaned up so nothing is left in the cache. With several files importing, **Cancel all** at the top stops the lot. Files that already finished stay in your project.
+**From files.** `Ctrl+I`, the box in **Add media**, or drag files from Explorer onto the window at any time. Imported files show a status badge while the app checks them. Awkward files (variable frame rate, long-GOP, phone rotation) are converted in the background so that seeking is fast and exact. Thumbnails and waveforms are made for you.
 
-**From a link.** `Ctrl+U` opens **Import from a link** for YouTube, Twitch and Kick.
+**Progress and cancel.** While files come in, each one shows a row at the top of My library with a percentage and the current step (Checking, Converting, Waveform, Thumbnails). Files wait their turn and say **Waiting**. Click the **×** on a row to cancel that file: it stops at once, and anything half-made is cleaned up so nothing is left in the cache. With several files importing, **Cancel all** at the top stops the lot. Files that already finished stay in your project.
+
+**From a link.** `Ctrl+U`, or the **+** in My library, then paste a link under the upload box and press **Look up**. It works with YouTube, Twitch, Kick, Vimeo, SoundCloud, Bandcamp, Mixcloud and links that point straight at a video or sound file. Opened from the **Audio** tab, a link downloads as sound only.
 
 1. Paste the link. The app looks it up and shows the title and length.
 2. Choose a **section** (start and end) and the **quality**. Downloading only the section is much faster than the whole video.
-3. Start the download. Progress shows in the downloads list, and the clip lands in your Media tab when done.
+3. Start the download. Progress shows in the downloads list, and the clip lands in My library when done.
 
 Things to know:
 
@@ -84,7 +86,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Shorts list.** The **Shorts** tab lists every short in the project. Start a new one with the **New short** shape buttons, double-click a name to rename it, and use the buttons on each row to duplicate or delete it.
 
-**Canvas shape.** With nothing selected, the Inspector shows the **Short** settings:
+**Canvas shape.** With nothing selected, Properties shows the **Short** settings:
 
 - **Frame:** 9:16 (default), 1:1, 4:5 or 16:9 as buttons, or type your own **width** and **height** in the two boxes above the preview (even numbers from 16 to 7680).
 - **Frame rate** and a **Background** colour.
@@ -133,7 +135,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **The scroll bar.** Under the timeline is a scroll bar with a small picture of the whole short (the clips, the part between the anchors and the playhead). Drag the lit window to scroll, click the picture to jump there, and drag the window's ends to zoom in and out.
 
-**Speed and freeze.** A clip's **Time** section in the Inspector sets its speed. Speed changes the pitch of its sound. A **freeze frame** holds one picture for as long as you choose.
+**Speed and freeze.** A clip's **Time** section in Properties sets its speed. Speed changes the pitch of its sound. A **freeze frame** holds one picture for as long as you choose.
 
 **Speed ramps.** Under **Time**, **Speed ramp** makes the "velocity" look: **Montage** (quick, slow, quick), **Hero moment** (slows right down in the middle), **Bullet time**, **Jumpy**, **Fast in** and **Fast out**. The clip is cut into ten pieces, each with its own speed, so the change is in steps rather than one smooth curve. The pieces are ordinary clips: change any piece's speed, or press **Undo** to get the clip back.
 
@@ -146,18 +148,18 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 - **A clip:** Split at the playhead, Copy, Cut, Paste, Link or unlink video and sound, Cross dissolve, **Copy masked area to new layer** on a clip with masks, Delete, and Delete and close the gap.
 - **Empty space on the timeline or the ruler:** Paste here, Add a marker here, add a video or an audio track, and Zoom to fit.
 - **A track label (V1, A1…):** Lock, Hide or Mute, add a track, and delete the track (with its clips; one Undo brings it back).
-- **A file in Media:** Open in Source, Add to the short at the playhead, Make a new short from it, Show in folder, Relink, and Remove from the project.
+- **A file in My library:** Open in Source, Add to the short at the playhead, Make a new short from it, Show in folder, Relink, and Remove from the project.
 - **A short in the Shorts tab:** Open in the timeline, Rename, Duplicate, Export and Delete.
 - **The preview:** Play, back to the start, safe zones on or off and for which app, and the playback resolution.
 - **A text style in the Text tab:** Add at the playhead, and Delete for your own styles.
 
 ---
 
-## 5. The preview and the Inspector
+## 5. The preview and Properties
 
 **Moving a clip in the preview.** Select a clip and drag it. Handles on its corners scale it and the top handle rotates it. Smart guides show when it lines up with the centre and edges of the frame. Crop handles trim the sides.
 
-**The Inspector** shows the controls of whatever is selected. For a video clip you will see, top to bottom:
+**Properties** shows the controls of whatever is selected. For a video clip you will see, top to bottom:
 
 - **Layout** (pick it in the Layouts tab; see [Layouts](#11-layouts-one-or-two-speakers)): redraw and reset the frames.
 - **Transform:** X, Y, Scale, Rotate, Opacity, Flip H/V, and **Fit**.
@@ -165,12 +167,11 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
   - **Fit** shows the whole picture with bars.
   - **Blur fill** shows the whole picture over a blurred copy of itself. Two sliders set how strong the blur is (**Blur**) and how far the copy is enlarged (**Zoom**, 100% to 300%). The same two sliders are in the layout's **Background** and in the canvas's **Fill with Gaussian blur**.
   - **Blend** sets how the clip mixes with what is under it: Normal, Screen, Multiply, Overlay, Soft light, Lighten, Darken, Add or Difference. It is how light leaks and textures filmed on black are laid over a video (Screen).
-- **Colour** (video clips; click the heading to open it, see [Colour](#colour-grading)).
 - **Crop:** Left, Right, Top, Bottom.
 - **Masks** (see [Masks](#12-masks)).
 - **Effects** (see [Effects](#8-effects)).
 - **Time:** speed and freeze.
-- **Audio:** volume, fades, pan, noise reduction.
+- **Audio:** volume, fades, pan and ducking, then **Sound effects** (clean-up tools included).
 
 Fields can be typed into or **scrubbed** (drag across the label). Every animatable field has a ◇ button next to it (see below).
 
@@ -178,7 +179,7 @@ Fields can be typed into or **scrubbed** (drag across the label). Every animatab
 
 ## 6. Keyframes (animating anything)
 
-Almost every value in the Inspector can change over time: position, scale, rotation, opacity, crop, volume, pan, every effect setting, layout windows and mask shapes.
+Almost every value in Properties can change over time: position, scale, rotation, opacity, crop, volume, pan, every effect setting, layout windows and mask shapes.
 
 1. Move the playhead to where the change should start.
 2. Click the **◇** next to a value. It turns into a diamond marking a keyframe, and the value is now animated.
@@ -198,11 +199,11 @@ Text style values such as size and colour are not keyframed. Text moves through 
 
 ## 7. Text
 
-Open the **Text** tab. It has two parts: **Presets** (**Custom text** first, then **Headlines**, then the styles that come with the app as compact font cards) and **Saved** (your own, empty until you save one). The first tile of **Presets**, **Custom text**, adds your own words at the playhead (then type them and pick the font, size and look in the Inspector). **Save the selected text's style** keeps the font, size, colours, outline and animation of the text you have selected as a tile in **Saved** (saving from the Inspector's bookmark opens **Saved** too), where **right-click, Delete** (or the bin on the tile) removes it again. In **Presets**, pick one of the **presets** to add that look instead. They are small cards, two to a row, and each plays its animation while you look at it: hook titles, subtitles, lower thirds and name tags (a tag, a bar, a label, spaced caps, a poster name, a place pin), callouts, animated text, **Serif and editorial** (a coloured serif line, a quote card, script) and **Impact and glow** (a big word, a quoted word, an underlined word, a two-tone title, a glass pill). Every style is different from the others: if two would look alike, only one is there. **Headlines** are multi-line titles in which each line has its own size, kept as one clip: **Editorial** (a small line, a huge serif word, a small line), **Statement** (condensed, big second line), **Classic** (each line on its own colour bar), **Stack** (spaced small caps, a tall word, a small line), **Script and bold** and **Boxed** (on a white card). Click a headline, then change its lines, colours, font and size in the Inspector. The animations include Zoom slam, Rise, Cascade, Drop and Squeeze besides the older ones.
+Open the **Text** tab. It has two parts: **Presets** (**Custom text** first, then **Headlines**, then the styles that come with the app as compact font cards) and **Saved** (your own, empty until you save one). The first tile of **Presets**, **Custom text**, adds your own words at the playhead (then type them and pick the font, size and look in Properties). **Save the selected text's style** keeps the font, size, colours, outline and animation of the text you have selected as a tile in **Saved** (saving from the bookmark in Properties opens **Saved** too), where **right-click, Delete** (or the bin on the tile) removes it again. In **Presets**, pick one of the **presets** to add that look instead. They are small cards, two to a row, and each plays its animation while you look at it: hook titles, subtitles, lower thirds and name tags (a tag, a bar, a label, spaced caps, a poster name, a place pin), callouts, animated text, **Serif and editorial** (a coloured serif line, a quote card, script) and **Impact and glow** (a big word, a quoted word, an underlined word, a two-tone title, a glass pill). Every style is different from the others: if two would look alike, only one is there. **Headlines** are multi-line titles in which each line has its own size, kept as one clip: **Editorial** (a small line, a huge serif word, a small line), **Statement** (condensed, big second line), **Classic** (each line on its own colour bar), **Stack** (spaced small caps, a tall word, a small line), **Script and bold** and **Boxed** (on a white card). Click a headline, then change its lines, colours, font and size in Properties. The animations include Zoom slam, Rise, Cascade, Drop and Squeeze besides the older ones.
 
-**Graphics.** The **Graphics** tab, next to Text, holds the cards that are more than lettering. **Social**: a **Follow card** (a profile chip with a Follow or Following button), **Subscribe** prompts (a channel card, a like-and-subscribe chip, an action bar and a plain button; the button is pressed as it plays and the bell rings), **Reviews and quotes** (a testimonial card with stars, a review speech bubble, a glass review and a big quote), **Data** (a **Counter card** and a **Big number** without a card, both counting up to the number you type; a **Percent bar** that fills; a **Bar chart** that grows; a **Gauge** that sweeps) and then the cards and stories and the post cards described next. Click a graphic to put it on the timeline at the playhead; it is an ordinary clip that moves, scales, animates in and out and takes effects. Select it and the Inspector shows its form: the names, words, numbers, colours, light or dark, and how long the count-up or the fill takes. A counter always ends on the number you typed (with at least as many decimals as you typed, so 1.8 stays 1.8).
+**Graphics.** The **Graphics** tab, next to Text, holds the cards that are more than lettering. **Social**: a **Follow card** (a profile chip with a Follow or Following button), **Subscribe** prompts (a channel card, a like-and-subscribe chip, an action bar and a plain button; the button is pressed as it plays and the bell rings), **Reviews and quotes** (a testimonial card with stars, a review speech bubble, a glass review and a big quote), **Data** (a **Counter card** and a **Big number** without a card, both counting up to the number you type; a **Percent bar** that fills; a **Bar chart** that grows; a **Gauge** that sweeps) and then the cards and stories and the post cards described next. Click a graphic to put it on the timeline at the playhead; it is an ordinary clip that moves, scales, animates in and out and takes effects. Select it and Properties shows its form: the names, words, numbers, colours, light or dark, and how long the count-up or the fill takes. A counter always ends on the number you typed (with at least as many decimals as you typed, so 1.8 stays 1.8).
 
-With a text clip selected, the Inspector offers:
+With a text clip selected, Properties offers:
 
 - The **words**, with **highlighted words** in a different colour.
 - Font, size, weight, **italic**, **underline**, all caps, colour, outline, shadow, background box, alignment. The font list is grouped (Clean, Bold and headline, Serif, Handwriting and fun, and the fonts on your Windows PC) and has 27 fonts, among them Roboto, Open Sans, Montserrat, Poppins, Raleway, Playfair Display, Anton, Bebas Neue, Pacifico and Caveat. Italic works for every font.
@@ -212,7 +213,7 @@ With a text clip selected, the Inspector offers:
 
 **Words as cards.** The end of the **Text** tab has the cards that are mostly lettering: Text story, Lyric captions, POV hook, Meme caption and the headline hook bar. They work like the cards below.
 
-**Cards and stories.** The **Graphics** tab also has **Cards and stories** (Did-you-know facts, Quote / fact card, Top-N countdown, Tier list, Would you rather, Quiz with timer and others) and **Posts and chats** (Tweet / X post, Reddit post and story, Comment reply, Text-message story, Two-character dialogue). They are tiles that move when you point at them. Click one (or right-click, Add at the playhead) to put it on the timeline at the playhead, cut to the length of the clip it goes over. They are ordinary text clips: drag them around the preview and change their words in the Inspector. Selecting a card shows a form with its fields instead of the normal text controls.
+**Cards and stories.** The **Graphics** tab also has **Cards and stories** (Did-you-know facts, Quote / fact card, Top-N countdown, Tier list, Would you rather, Quiz with timer and others) and **Posts and chats** (Tweet / X post, Reddit post and story, Comment reply, Text-message story, Two-character dialogue). They are tiles that move when you point at them. Click one (or right-click, Add at the playhead) to put it on the timeline at the playhead, cut to the length of the clip it goes over. They are ordinary text clips: drag them around the preview and change their words in Properties. Selecting a card shows a form with its fields instead of the normal text controls.
 
 Templates that frame your whole video (a post with your video inside, a split screen and so on) are in the **Layouts** tab (Presets); see section 13.
 
@@ -222,9 +223,11 @@ Templates that frame your whole video (a post with your video inside, a split sc
 
 **Video or Audio.** The **Effects** and **Transitions** tabs each have a **Video** and an **Audio** switch at the top. Video tiles show the result on gameplay footage; audio tiles show a waveform of a made-up sample voice run through the same processing your export uses. Hover a video tile to watch it; audio tiles don't play.
 
-**Filters.** Under **Video**, the first group in the **Effects** tab holds the colour looks, each as a tile: **None**, Cinematic, Teal & orange, Warm, Cool, B&W, Vintage, Vivid, Faded, Clean, Fresh, Cream, Film stock, Game pop, Neon night, Sunset, Silver and Noir, plus any a content pack brings. Hover a tile to see the picture without the filter and then with it. Click a tile to put it on the selected clip (or, with nothing selected, the clip at the playhead), or drag it onto a clip. A clip has one filter at a time, so picking another replaces it, and **None** takes it off. Set how strong it is in the Inspector (**Intensity**).
+**Dragging them on.** Effects and filters are added by dragging their tile onto a clip on the timeline (and [transitions](#9-transitions) onto a cut); a click alone changes nothing. If several clips are selected and you drop on one of them, they all get it.
 
-Open the **Effects** tab for the library, or use the **+** in the Inspector's Effects section. Hover a tile to watch the effect; click it to put it on the selected clip (or, with nothing selected, the clip at the playhead), or drag it onto a clip. The buttons above the list jump to a group. Starter presets and your own presets have tiles too. The **search box** at the top of the tab finds effects by name, group or what they do (try "glow", "retro" or "blur"); `Esc` clears it.
+**Filters.** Under **Video**, the first group in the **Effects** tab holds the colour looks, each as a tile: Cinematic, Teal & orange, Warm, Cool, B&W, Vintage, Vivid, Faded, Clean, Fresh, Cream, Film stock, Game pop, Neon night, Sunset, Silver and Noir, plus any a content pack brings. Hover a tile to see the picture without the filter and then with it. A clip has one filter at a time, so dragging another onto it replaces it; to take it off, use the bin beside **Filter (LUT)** in Properties, where you can also set how strong it is (**Intensity**).
+
+Open the **Effects** tab for the library, or use the **+** in the Effects section of Properties. Hover a tile to watch the effect, and drag it onto a clip to use it. The buttons above the list jump to a group. Starter presets and your own presets have tiles too. The **search box** at the top of the tab finds effects by name, group or what they do (try "glow", "retro" or "blur"); `Esc` clears it.
 
 | Group | Effects |
 | --- | --- |
@@ -236,6 +239,7 @@ Open the **Effects** tab for the library, or use the **+** in the Inspector's Ef
 | Distort | Wave, Swirl, Bulge / pinch, Mirror, Kaleidoscope, Repeat grid |
 | Keying | Chroma key (for green screens) |
 | Weather and film | Snow, Rain, Sparkles, Light leak, Old film, TV static |
+| Advanced | Colour correction, Colour wheels, Curves, HSL, LUT (see [Advanced colour](#advanced-colour)) |
 
 **Using the stack.** A clip's effects run top to bottom. Each one has an on/off switch, up/down arrows to reorder, and a remove button. Click its name to open the settings. Effect settings can be keyframed.
 
@@ -245,47 +249,65 @@ Open the **Effects** tab for the library, or use the **+** in the Inspector's Ef
 
 Notes: Outline and Drop shadow follow the shape of a mask, so they need a mask (or a layout window) to have an edge to draw around. They are clipped at the edge of the clip's own picture.
 
-### Colour grading
+### Advanced colour
 
-Select a video clip and open **Colour** in the Inspector. It works on top of any filter, in the preview and in the export.
+The colour tools are effects, in the **Advanced** group under **Video**. Drag one onto a clip: only then do its controls appear, inside that effect in the **Effects** section of Properties. Each works on top of any filter, in the preview and in the export. A clip has at most one of each, and they always run in the order below, ahead of the other effects.
 
-| Tab | What it does |
+| Effect | What it does |
 | --- | --- |
-| Basic | **Light:** Exposure, Contrast, Highlights, Shadows, Whites, Blacks. **Colour:** Temperature, Tint, Saturation, Vibrance (lifts dull colours more than strong ones), Hue. **Detail:** Sharpen, Clarity (punch in the midtones), Vignette, Fade. Click a slider's name to reset it |
+| Colour correction | **Light:** Exposure, Contrast, Highlights, Shadows, Whites, Blacks. **Colour:** Temperature, Tint, Saturation, Vibrance (lifts dull colours more than strong ones), Hue. **Detail:** Sharpen, Clarity (punch in the midtones), Vignette, Fade. Click a slider's name to reset it. **Auto** (the wand) reads the frame at the playhead and sets exposure, contrast and white balance |
+| Colour wheels | **Shadows**, **Midtones** and **Highlights**: drag the dot toward the colour to push those tones to, and set their level with the slider. Double-click a wheel to centre it |
 | Curves | One curve for all channels and one each for red, green and blue. Press on the line to add a point, drag it, double-click it to remove it |
-| Wheels | **Shadows**, **Midtones** and **Highlights**: drag the dot toward the colour to push those tones to, and set their level with the slider. Double-click a wheel to centre it |
 | HSL | Pick one of eight colours and change only its hue, saturation or lightness (for example a bluer sky) |
 | LUT | Import a `.cube` look made in another editor and set its strength. It is saved inside the project |
 
-The buttons beside the heading: **Auto** reads the frame at the playhead and sets exposure, contrast and white balance; hold the **eye** to see the clip without these changes; **use on every clip** copies the grade to all video clips; **reset** removes it. Slider values can be keyframed with their ◇ buttons.
+The buttons at the top of each: hold the **eye** to see the clip without the colour tools; **use on every clip** copies them to all video clips; **reset** puts that tool back to doing nothing. Slider values can be keyframed with their ◇ buttons. The switch and the bin on the effect turn it off or remove it.
 
 ### Sound effects and sound filters
 
-Switch the **Effects** tab to **Audio**; the sound filters are its first group. Click a tile to put it on the selected sound (selecting a video clip selects its own sound) or, with nothing selected, on the sound at the playhead; or drag it onto an audio clip, or onto a video clip that has sound.
+Switch the **Effects** tab to **Audio**; the sound filters are its first group. Drag a tile onto an audio clip, or onto a video clip that has sound.
 
 | Group | Sound effects |
 | --- | --- |
 | Voice | Chipmunk, Deep voice, Robot, Megaphone |
 | Echo and space | Echo, Reverb, Underwater, 8D audio (circles between your ears; use headphones) |
 | Wobble | Chorus, Tremolo, Vibrato |
+| Advanced | Noise reduction, Noise gate, Auto gain, De-esser, Hum removal, Wind and rumble filter, Equaliser, Compressor, Limiter, Stereo width |
 
-**Sound filters** change the tone: Voice clarity, Bass boost, Bright, Warm, Punchy, Muffled, Phone call, Old radio and Lo-fi. A clip has one at a time, and **None** takes it off.
+**Advanced sound tools.** Add one and its settings appear in Properties under **Sound effects**. A clip has at most one of each.
 
-A sound clip's effects are listed in the Inspector under **Sound effects**, with the same switches, order arrows and settings as picture effects. Echo and reverb ring on for a moment after the clip ends.
+| Effect | What it does | Settings |
+| --- | --- | --- |
+| Noise reduction | Takes out steady hiss, fans and room noise | Light (keeps the voice natural) or Strong (noisy rooms, can sound a little processed) |
+| Noise gate | Quietens what is left between words (breaths, keyboard, room) | Light, Medium, Strong |
+| Auto gain | Evens out the volume, so quiet and loud parts sit close together | Gentle, Strong |
+| De-esser | Softens sharp s and sh sounds | Light, Strong |
+| Hum removal | Removes the low buzz from mains electricity | 50 Hz (most of the world) or 60 Hz (the Americas) |
+| Wind and rumble filter | Cuts wind, traffic and handling noise below the voice | Light, Strong |
+| Equaliser | Turns parts of the sound up or down | Bass, Low mids, Presence, Treble |
+| Compressor | Holds loud parts down so the whole clip can be louder | Threshold, Ratio, Output |
+| Limiter | Makes the sound louder without letting it pass a ceiling | Boost, Ceiling |
+| Stereo width | From mono, through as recorded, to wider (no change on a mono recording) | Width |
+
+The first six are made as a cleaned copy of the file in the background; Properties shows the progress, the clip plays its original sound until the copy is ready, and export waits for it. They run in a fixed order (hum, rumble, noise reduction, gate, de-esser, auto gain), whatever order you add them in. The other four are heard at once and run in the order of the list.
+
+**Sound filters** change the tone: Voice clarity, Bass boost, Bright, Warm, Punchy, Muffled, Phone call, Old radio and Lo-fi. A clip has one at a time; remove it with the bin beside **Sound filter** in Properties.
+
+A sound clip's effects are listed in Properties under **Sound effects**, with the same switches, order arrows and settings as picture effects. Echo and reverb ring on for a moment after the clip ends.
 
 ---
 
 ## 9. Transitions
 
-Open the **Transitions** tab (under **Video**, hover a tile to watch the transition from one gameplay clip to another; click it to use the cut nearest the playhead, or drag it onto a cut), or put the playhead on a cut and press:
+Open the **Transitions** tab (under **Video**, hover a tile to watch the transition from one gameplay clip to another) and drag a tile onto a cut; a click alone adds nothing. Or put the playhead on a cut and press:
 
 - `Ctrl+D` for a **cross dissolve** on the picture.
 - `Ctrl+Shift+D` for an audio **cross-fade**.
 - `Shift+D` for both.
 
-Available: Cross dissolve, Dip to colour, Slide / push, Slide and fade, Wipe, Diagonal wipe, Clock wipe, Iris, Barn door, Blinds, Checkerboard, Pixelate, Zoom, Cross zoom, Whip pan, Spin, Swirl, Ripple, Light fade, Blur dissolve, Glitch, Flash, **Wink** (a lid closes and opens on the next clip), **Stretch** (the picture is pulled into a smear), **Flip** (the clip turns like a card), **Film burn** (a warm light leak across the cut), **Liquid**, **Page turn**, **Shutter**, **Colour split**, **Shake cut**, **Cube**, **Squeeze**, **Heart wipe**, **Star wipe**, **Diamond wipe**, **Dreamy** and **Bounce**. The **search box** at the top of the tab narrows the list. Drop one on a cut, or click the transition on the timeline to change its length and settings in the Inspector.
+Available: Cross dissolve, Dip to colour, Slide / push, Slide and fade, Wipe, Diagonal wipe, Clock wipe, Iris, Barn door, Blinds, Checkerboard, Pixelate, Zoom, Cross zoom, Whip pan, Spin, Swirl, Ripple, Light fade, Blur dissolve, Glitch, Flash, **Wink** (a lid closes and opens on the next clip), **Stretch** (the picture is pulled into a smear), **Flip** (the clip turns like a card), **Film burn** (a warm light leak across the cut), **Liquid**, **Page turn**, **Shutter**, **Colour split**, **Shake cut**, **Cube**, **Squeeze**, **Heart wipe**, **Star wipe**, **Diamond wipe**, **Dreamy** and **Bounce**. The **search box** at the top of the tab narrows the list. Drop one on a cut, or click the transition on the timeline to change its length and settings in Properties.
 
-**Sound transitions** are under **Audio**; click one or drag it onto a cut between two sounds:
+**Sound transitions** are under **Audio**; drag one onto a cut between two sounds:
 
 - **Cross-fade:** one sound fades into the other at an even loudness.
 - **Straight fade:** a plain linear cross-fade; dips slightly in the middle.
@@ -294,37 +316,34 @@ Available: Cross dissolve, Dip to colour, Slide / push, Slide and fade, Wipe, Di
 - **Muffle sweep:** the first sound goes dull as it leaves, and the next opens up.
 - **Echo out:** the first sound echoes away while the next comes in.
 
-**At the start or end of a clip.** A transition does not need a second clip. Drop one on the **start** or the **end** of a clip (or put the playhead near it and press `Ctrl+D`) and the picture comes in from nothing, or goes out to nothing: a dissolve is a fade in or fade out, a wipe or slide reveals or hides the clip, and on a clip above another track whatever lies under it shows through. The same goes for sound: a cross-fade at the start of an audio clip is a fade in, at the end a fade out. Such a transition sits inside the clip (at its start it begins with the clip, at its end it finishes with it), and you change its length by dragging its inner edge or in the Inspector; the clip's own edge can still be trimmed. It goes away if another clip is put against that edge, because it is then a cut.
+**At the start or end of a clip.** A transition does not need a second clip. Drop one on the **start** or the **end** of a clip (or put the playhead near it and press `Ctrl+D`) and the picture comes in from nothing, or goes out to nothing: a dissolve is a fade in or fade out, a wipe or slide reveals or hides the clip, and on a clip above another track whatever lies under it shows through. The same goes for sound: a cross-fade at the start of an audio clip is a fade in, at the end a fade out. Such a transition sits inside the clip (at its start it begins with the clip, at its end it finishes with it), and you change its length by dragging its inner edge or in Properties; the clip's own edge can still be trimmed. It goes away if another clip is put against that edge, because it is then a cut.
 
 ---
 
 ## 10. Audio
 
-Select a clip with sound and use the Inspector's **Audio** section (for voice changers, echo and tone filters see [Sound effects and sound filters](#sound-effects-and-sound-filters)):
+Select a clip with sound and use the **Audio** section of Properties (for voice changers, echo and tone filters see [Sound effects and sound filters](#sound-effects-and-sound-filters)):
 
 - **Volume** (dB) and **pan**, both keyframeable.
 - **Fade in** and **fade out**.
 - **Ducking:** lower music under speech by a manual threshold.
-- **Noise reduction:** Off, Light (removes steady hiss and hum, keeps the voice natural) or Strong (for noisy rooms, can sound a little processed). The app makes a cleaned copy in the background and uses it once it is ready.
+- **Clean-up and mixing** (noise reduction, noise gate, auto gain, equaliser, compressor and more) are effects: **Effects → Audio → Advanced**.
 - On export you can turn on **loudness normalization** (about −14 LUFS), which makes your short as loud as other platform videos.
 
 To add **music** from your own files, import an audio file and drag it to an audio track under your video. The tracks are shown as A1, A2 and so on. For free music and sound effects, use the **Music** tab (next).
 
 ### Music and sound effects (the Music tab)
 
-The **Music** tab in the library on the left searches a free library (Openverse) for tracks you can use in your shorts. It needs an internet connection but no account.
+The **Music** tab in the library on the left has one search box. It looks through a free library (Openverse) and, for music, popular songs on Audius. It needs an internet connection but no account.
 
-1. Choose **Music** or **Sound effects**, type what you want ("upbeat piano", "whoosh") and wait a moment, or press a **mood** (Upbeat, Chill, Lo-fi, Cinematic, Dramatic, Funny…) or an effect set (Whoosh, Pop, Ding, Riser, Boom…) to search for it.
-2. **Licence** starts at *Safe to monetize*: only tracks you may use in a video that earns money and may cut and mix (CC0, public domain, CC BY, CC BY-SA). *Commercial use* also shows CC BY-ND (no cutting or mixing). *Any licence* adds non-commercial tracks, marked in orange, with a warning: do not use those in videos that earn money. **Length** filters by Under 30 s, 30 s to 2 min or Over 2 min.
-3. Press the round **play** button to listen. The track downloads once (then it is kept on your computer) and its outline appears; click the outline to jump around. Starting the timeline stops the preview.
-4. **Add to timeline** puts the track at the playhead on a free audio track (a new one if needed). Music is set quieter than speech (−14 dB), fades out at the end and is cut where your short ends; a sound effect plays at full level. One **Undo** takes it away again. The small button beside it adds the track to **Media** only.
-5. At the bottom, **Copy credits** copies a line for each track the open short uses, for example `Music: "Title" by Artist (CC BY 4.0) https://…`. Paste it into your video description. Tracks under CC0 or public domain need no credit, but the line is still included so you can see where a track came from.
+Only tracks you can use are listed: ones whose artist allows use in a video that earns money, and cutting and mixing (CC0, public domain, CC BY, CC BY-SA). Songs the artist has not allowed anyone to reuse are left out.
 
-If the library asks you to slow down you will see "Try again in a minute"; wait a little and search again. Results you have seen are remembered for a day.
+1. Choose **Music** or **Sound effects** and type what you want ("upbeat piano", "whoosh").
+2. Press the round **play** button to listen. The track downloads once (then it is kept on your computer) and, where the source has one, its outline appears; click the outline to jump around. Starting the timeline stops the preview.
+3. **Add to timeline** puts the track at the playhead on a free audio track (a new one if needed). Music is set quieter than speech (−14 dB), fades out at the end and is cut where your short ends; a sound effect plays at full level. One **Undo** takes it away again. The small button beside it adds the track to **My library** only.
+4. At the bottom, **Copy credits** copies a line for each track the open short uses, for example `Music: "Title" by Artist (CC BY 4.0) https://…`. Paste it into your video description. Tracks under CC0 or public domain need no credit, but the line is still included so you can see where a track came from.
 
-**Trending songs.** At the top of the Music tab, switch from **Free to use** to **Trending songs** to see what is new and popular (from Audius). The chart opens straight away; pick **Trending this week**, **this month** or **Newest**, a genre, or type a word to search. Press play to listen to any song.
-
-Most trending songs are for listening only: the artist has not allowed anyone to reuse them. Those are marked **Preview only** and cannot be added to a short. A song whose artist chose a Creative Commons licence shows it (for example **CC BY**) and can be added like any other track, with its credit. Choose **Safe to monetize only** to hide the rest. Songs you only listened to are not kept on your computer.
+If a source asks you to slow down you will see "Try again in a minute"; wait a little and search again. Results you have seen are remembered for a day.
 
 ---
 
@@ -348,29 +367,29 @@ In the **Layouts** half, click a tile to put it on your video (on the clips you 
 
 A layout needs a video to go on. A **preset** does not: choose it on a short with no video yet and the canvas switches to it (nothing opens), the space for the video stays blank, and the video you add later is framed by it.
 
-**Choosing who is where.** After picking a layout the preview shows the whole **source frame** with a frame for each window. Drag each frame over its speaker, **pull a corner or a side (the arrows) to reshape it into any rectangle** and use the **round dot** inside the top left corner to round the corners. The main window can be resized too; when you **click outside the frames** (on the empty preview, as in Adobe's apps; there is no button to press) it is fitted into the canvas, bottom aligned, and the space above it is filled with the background. Changes show in the preview at once and **there is nothing to confirm**. Clicking away shows the result on the canvas; from then on the corners can no longer be rounded, only resized. The picture inside a window is never stretched. The frame just reshapes to match. **Draw speakers** in the Inspector opens this view again, and **Redraw frames** draws all the windows again for the current picture and frame.
+**Choosing who is where.** After picking a layout the preview shows the whole **source frame** with a frame for each window. Drag each frame over its speaker, **pull a corner or a side (the arrows) to reshape it into any rectangle** and use the **round dot** inside the top left corner to round the corners. The main window can be resized too; when you **click outside the frames** (on the empty preview, as in Adobe's apps; there is no button to press) it is fitted into the canvas, bottom aligned, and the space above it is filled with the background. Changes show in the preview at once and **there is nothing to confirm**. Clicking away shows the result on the canvas; from then on the corners can no longer be rounded, only resized. The picture inside a window is never stretched. The frame just reshapes to match. **Draw speakers** in Properties opens this view again, and **Redraw frames** draws all the windows again for the current picture and frame.
 
-**Moving the window, or the video inside it.** On the canvas a drag on a window **moves the whole window** (with the picture in it) and the four corner handles of the selected one resize it without changing its shape (the shape is set in **Draw speakers**). To move or zoom the **video inside** a window, like in Premiere Pro, **double-click** the window (or press **Position video** in the Inspector): the whole video shows as a dashed outline and the part the window hides is greyed out around it, so you can see what is cut off. Drag to pan, and pull one of the four **dots beside the window's corners** to zoom. **Click anywhere outside the window** to set it (`Enter` or `Esc` do the same); after that a drag moves the whole window again.
+**Moving the window, or the video inside it.** On the canvas a drag on a window **moves the whole window** (with the picture in it) and the four corner handles of the selected one resize it without changing its shape (the shape is set in **Draw speakers**). To move or zoom the **video inside** a window, like in Premiere Pro, **double-click** the window (or press **Position video** in Properties): the whole video shows as a dashed outline and the part the window hides is greyed out around it, so you can see what is cut off. Drag to pan, and pull one of the four **dots beside the window's corners** to zoom. **Click anywhere outside the window** to set it (`Enter` or `Esc` do the same); after that a drag moves the whole window again.
 
 **Stacking the windows.** Like layers in Adobe's apps, the windows in the list under the layout buttons (Main window, Small window, Window 3…) are stacked: the later in the list, the higher it is drawn. **Drag a window along the list** to bring it forward or send it back. The **main window always stays first** (at the bottom) and cannot be moved or covered up by a reorder. Windows keep their places on the canvas; only which one is on top changes (a preset becomes a custom layout).
 
 **Outside the canvas.** A window you have selected shows its border and handles even where it sticks out past the canvas, so you can always grab and resize it. The same goes for the dots while you move the picture inside a window (double-click it).
 
-**Filling what shows behind the windows.** If you move or shrink a window, the background may show. Click the empty space round the preview (the white area) to open the **Canvas** settings in the Inspector, where **Fill with** (Gaussian blur or Solid colour) applies to every clip, layouts included. Each layout also has its own **Background** setting when you select the clip.
+**Filling what shows behind the windows.** If you move or shrink a window, the background may show. Click the empty space round the preview (the white area) to open the **Canvas** settings in Properties, where **Fill with** (Gaussian blur or Solid colour) applies to every clip, layouts included. Each layout also has its own **Background** setting when you select the clip.
 
-**Arranging the windows.** While editing the frames, drag the **divider** between two windows to change the split. In picture in picture, drag the small window anywhere: it stays where you drop it, unless you drop it close to its corner, which it goes back to (**Snap to corner** in the Inspector does that too). Dragging a window of the other layouts makes the layout hand-made (shown as "2 stacked (edited)").
+**Arranging the windows.** While editing the frames, drag the **divider** between two windows to change the split. In picture in picture, drag the small window anywhere: it stays where you drop it, unless you drop it close to its corner, which it goes back to (**Snap to corner** in Properties does that too). Dragging a window of the other layouts makes the layout hand-made (shown as "2 stacked (edited)").
 
-**Any shape of window.** The Inspector lists the windows (**Main window**, then the speakers or sections); click one to work on it. On the preview the selected window has a handle on each corner: drag one to make the window bigger or smaller. Its shape never changes this way, so a circle stays a circle and a rectangle keeps its proportions; to change the shape, use **Draw speakers**, where the frames can be pulled into any rectangle and rounded with the round dot (pull it all the way and the frame becomes a perfect circle, whatever shape it was; a window that is a circle stays a perfect circle when you resize it afterwards). While you pull a handle, hold `Alt` to resize from the centre, so the opposite side moves the same distance the other way. On the canvas, `Ctrl` turns the snapping to the frame's edges and centre off.
+**Any shape of window.** Properties lists the windows (**Main window**, then the speakers or sections); click one to work on it. On the preview the selected window has a handle on each corner: drag one to make the window bigger or smaller. Its shape never changes this way, so a circle stays a circle and a rectangle keeps its proportions; to change the shape, use **Draw speakers**, where the frames can be pulled into any rectangle and rounded with the round dot (pull it all the way and the frame becomes a perfect circle, whatever shape it was; a window that is a circle stays a perfect circle when you resize it afterwards). While you pull a handle, hold `Alt` to resize from the centre, so the opposite side moves the same distance the other way. On the canvas, `Ctrl` turns the snapping to the frame's edges and centre off.
 
 **Frame sizes.** Every frame starts at the best size for its window: the largest one of the window's shape inside the speaker's share of the picture (several speakers never overlap, and the small window of a picture in picture starts as a small frame at the bottom right, where a face camera usually is). Switching between layouts keeps where each frame is but sizes it again, so frames never get smaller and smaller.
 
-**Reset.** **Reset main window** (or the name of the window you picked) in the Inspector puts that frame back where its layout has it, with the picture it shows. The circular arrow next to the title **Layout** resets every frame.
+**Reset.** **Reset main window** (or the name of the window you picked) in Properties puts that frame back where its layout has it, with the picture it shows. The circular arrow next to the title **Layout** resets every frame.
 
-**Portrait, landscape and square.** Changing the format (the buttons, or your own width and height) keeps the arrangement and its proportions: it is fitted into the new canvas, bottom aligned, and the layout's background (blur or a colour you choose in the Inspector) fills the rest. Change back and the original arrangement is exactly as it was. **Redraw frames** (or picking the layout again) makes it fill the new canvas. The phone-app **safe zones** (TikTok and the others) are drawn only on a portrait canvas; in landscape and square there is nothing on top of the preview.
+**Portrait, landscape and square.** Changing the format (the buttons, or your own width and height) keeps the arrangement and its proportions: it is fitted into the new canvas, bottom aligned, and the layout's background (blur or a colour you choose in Properties) fills the rest. Change back and the original arrangement is exactly as it was. **Redraw frames** (or picking the layout again) makes it fill the new canvas. The phone-app **safe zones** (TikTok and the others) are drawn only on a portrait canvas; in landscape and square there is nothing on top of the preview.
 
-**Presets in light or dark.** Every look (X, LinkedIn, Threads, the hook, podcast, news, quote, phone, glow, terminal, YouTube and comment looks) comes in light and dark. The tiles show the light version. Put one on your short and the **Theme** switch at the top of the Inspector swaps it to dark and back, keeping your words.
+**Presets in light or dark.** Every look (X, LinkedIn, Threads, the hook, podcast, news, quote, phone, glow, terminal, YouTube and comment looks) comes in light and dark. The tiles show the light version. Put one on your short and the **Theme** switch at the top of Properties swaps it to dark and back, keeping your words.
 
-**Looks.** The Layout section in the Inspector sets gaps, corner radius, border, shadow, and the **background**: whatever the windows don't cover is filled with a blurred copy of the video, a colour or a gradient.
+**Looks.** The Layout section in Properties sets gaps, corner radius, border, shadow, and the **background**: whatever the windows don't cover is filled with a blurred copy of the video, a colour or a gradient.
 
 **Switching speaker at a chosen moment.** Put the playhead where it should change, press **Split here** in the Layout section (or `Ctrl+K`), then pick a different layout for the second part. The sound stays continuous.
 
@@ -384,7 +403,7 @@ A mask limits a clip to a shape, or limits an effect to a shape. Masks follow th
 
 ### Drawing a mask
 
-1. Select a video clip and open the **Masks** section in the Inspector.
+1. Select a video clip and open the **Masks** section in Properties.
 2. Pick a tool, then draw in the preview:
 
 | Tool | How |
@@ -459,7 +478,7 @@ A **canvas** (what used to be called a template) is a finished look for your vid
 
 **Using one on your video.** Open the **Layouts** tab (its **Presets** half), open the short you want, and click a preset. There is nothing else to press: it **re-frames the short you are editing** and shows in the preview at once, and it takes any layout off. Your clip moves into the preset's window (the video area of a post, the top half of a split and so on) and the card, background and extras are added around it. Nothing is made as a new short and nothing of your clips is lost. The first tile, **None**, is the plain canvas (your video as it is); clicking it takes any preset or layout off and puts the short back as it was. Clicking another preset swaps it.
 
-**The preset in the Inspector.** When nothing is selected (click an empty part of the preview or the timeline), the Inspector shows the canvas. With a canvas on, you can change its words, **font**, **text size**, the **margin** round the picture, the **space for the text (lines)**, the **profile picture**, the **Theme** (light or dark) and colours. With **None** you choose what fills the frame round your video: **Gaussian blur** (a blurred copy of the video), **Solid colour** (pick the colour) or **Crop** (the video is enlarged to cover the frame).
+**The preset in Properties.** When nothing is selected (click an empty part of the preview or the timeline), Properties shows the canvas. With a canvas on, you can change its words, **font**, **text size**, the **margin** round the picture, the **space for the text (lines)**, the **profile picture**, the **Theme** (light or dark) and colours. With **None** you choose what fills the frame round your video: **Gaussian blur** (a blurred copy of the video), **Solid colour** (pick the colour) or **Crop** (the video is enlarged to cover the frame).
 
 **Portrait, landscape and square.** Above the preview, three buttons set the frame of the short: **Portrait** (9:16), **Landscape** (16:9) and **Square** (1:1). The short is exported in that shape, and a canvas is fitted to it: its card and video window are made smaller (never larger) so everything fits with a margin all round and is centred, with the background filling the rest. Switch back anytime.
 
@@ -476,7 +495,7 @@ A **canvas** (what used to be called a template) is a finished look for your vid
 - **Room for the text (lines)**: moves the video down for longer text.
 - **Theme**, **colours** and a **background** picture or colour, where the look has them.
 
-- *Social posts:* **Twitter / X (Light)**, **Twitter / X (Dark)**, **LinkedIn Post (Pro)**, **Threads Minimalist** and **YouTube Shorts Banner**. The **Theme** switch in the Inspector changes light and dark.
+- *Social posts:* **Twitter / X (Light)**, **Twitter / X (Dark)**, **LinkedIn Post (Pro)**, **Threads Minimalist** and **YouTube Shorts Banner**. The **Theme** switch in Properties changes light and dark.
 - *Viral hooks:* **Viral TikTok / Reel Hook** (badge, handle and a punchy question) and **Viral Comment Spotlight** (a pinned comment above your video).
 - *Podcasts:* **Podcast / Studio Show** (show, episode and hosts).
 - *Broadcast:* **Breaking News Broadcast** (a news bar and a ticker under the video).
@@ -535,7 +554,7 @@ Open Settings with `Ctrl+,` or the gear in the top bar. Sections:
 
 Press `?` or `F1` in the app for the live list. Single-key commands can be changed in **Settings → Shortcuts**.
 
-**Project:** `Ctrl+N` new · `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Shift+S` save as · `Ctrl+I` import · `Ctrl+U` import from a link · `Ctrl+E` export · `Ctrl+,` settings
+**Project:** `Ctrl+N` new · `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Shift+S` save as · `Ctrl+I` import · `Ctrl+U` add media or paste a link · `Ctrl+E` export · `Ctrl+,` settings
 
 **Playback:** `Space` play/pause · `K` pause · `←` `→` one frame · `Shift+←` `Shift+→` one second · `↑` `↓` previous / next cut · `Home` `End` start / end
 
@@ -558,7 +577,7 @@ Press `?` or `F1` in the app for the live list. Single-key commands can be chang
 - **A sensible first short:** import a long video, mark a 30 to 60 second part in Source, Create short, add a hook title from the Text tab, a **Zoom punch-in** on the second half, a `Ctrl+D` dissolve at any cut, music underneath, and export with the TikTok preset.
 - **Preview stutters:** lower the playback quality above the preview (1/2 or 1/4). Export is unaffected.
 - **Is my PC fast enough?** Open **Help > Performance lab**. It is a window over the editor that measures playback smoothness with up to three layers, how fast it can jump around a long file, and how fast it exports, and shows your graphics card and whether hardware acceleration is on. **Copy JSON** puts the numbers on the clipboard to send with a bug report.
-- **A clip shows a red striped pattern:** its source file is missing or moved. Use **Relink: find the file** on the item in the Media tab to point the app at it again.
+- **A clip shows a red striped pattern:** its source file is missing or moved. Use **Relink: find the file** on the item in My library to point the app at it again.
 - **Seeking is slow on a clip:** the app converts difficult files in the background. Wait for its badge to finish.
 - **A mask hides the whole clip:** the masks are set to **Cut out the clip**. If you only wanted to limit an effect, turn it off.
 - **An effect on a masked clip does nothing:** check **Applies to** (whole clip, inside or outside) and that the mask is switched on.

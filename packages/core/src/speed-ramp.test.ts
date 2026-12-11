@@ -46,6 +46,14 @@ describe('speed ramps', () => {
     expect(out.ids).toHaveLength(ramp.curve.length);
   });
 
+  it('keeps every time a whole microsecond when a frame is not one (30 fps)', () => {
+    const short = withClip();
+    const video = short.tracks.flatMap((t) => t.items).find((i) => i.type === 'video')!;
+    const out = applySpeedRamp(short, video.id, 'hero', 1_000_000 / 30);
+    for (const item of out.short.tracks.flatMap((t) => t.items))
+      expect([item.start, item.duration].every(Number.isInteger), `${item.start} ${item.duration}`).toBe(true);
+  });
+
   it('leaves a clip that is too short alone', () => {
     const short = insertClip(createShort('s'), { media, sourceIn: 0, sourceOut: S / 2, at: 0 }).short;
     const video = short.tracks.flatMap((t) => t.items).find((i) => i.type === 'video')!;

@@ -1,3 +1,4 @@
+import { COLOUR_TOOL_KEYS, COLOUR_TOOLS, type ColourTool } from '../colour-tools';
 import { CURVE_CHANNELS, HSL_BANDS, WHEELS } from '../grade';
 import type { EffectDef } from './effects';
 import { color, n, select } from './helpers';
@@ -57,17 +58,29 @@ const GRADE_PARAMS: ParamDef[] = [
   n('lutAmount', 'LUT strength', 0, 1, 1, { step: 0.01, unit: 'percent' }),
 ];
 
-export const STUDIO_EFFECTS: EffectDef[] = [
-  {
-    type: 'grade',
-    name: 'Colour grade',
-    category: 'color',
+/** One effect per advanced colour tool, each holding its own part of the grade settings. */
+function colourTools(): EffectDef[] {
+  const names: Record<ColourTool, [string, string]> = {
+    'colour-correction': ['Colour correction', 'Exposure, contrast, temperature, saturation, sharpness and more, with auto correct.'],
+    'colour-wheels': ['Colour wheels', 'Tint shadows, midtones and highlights separately.'],
+    'colour-curves': ['Curves', 'Tone curves for all channels, red, green and blue.'],
+    'colour-hsl': ['HSL', 'Change one colour at a time: its hue, saturation and lightness.'],
+    'colour-lut': ['LUT', 'Use a .cube look made in another app.'],
+  };
+  return COLOUR_TOOLS.map((type) => ({
+    type,
+    name: names[type][0],
+    category: 'advanced',
     kind: 'pixel',
-    description: 'Light and colour, curves, colour wheels, HSL and imported LUTs.',
+    description: names[type][1],
     appliesTo: ['video'],
-    params: GRADE_PARAMS,
-    hidden: true,
-  },
+    params: GRADE_PARAMS.filter((p) => COLOUR_TOOL_KEYS[type].includes(p.key)),
+    single: true,
+  }));
+}
+
+export const STUDIO_EFFECTS: EffectDef[] = [
+  ...colourTools(),
   {
     type: 'blend',
     name: 'Blend mode',
@@ -77,6 +90,7 @@ export const STUDIO_EFFECTS: EffectDef[] = [
     appliesTo: ['video', 'text'],
     params: [select('mode', 'Blend', BLEND_MODES, 'normal')],
     hidden: true,
+    single: true,
   },
   // ---- weather and film
   {

@@ -2,6 +2,7 @@ import { cn, Tooltip } from '@clipper/ui';
 import { useEffect, useRef, useState } from 'react';
 import { TILE } from './engine';
 import { movingFootage, pauseFootage, stillFootage, type Footage } from './footage';
+import { dragHint } from '../drag-hint';
 
 /** Draws the tile's picture `seconds` into its hover loop; null is the picture it rests on. */
 export type TilePainter = (target: CanvasRenderingContext2D, footage: Footage, seconds: number | null) => void;
@@ -15,17 +16,15 @@ export function PreviewTile({
   active,
   dragType,
   dragValue,
-  onAdd,
 }: {
   name: string;
   description: string;
-  /** What a click does, for screen readers. */
+  /** The tile's name for screen readers. */
   label: string;
   paint: TilePainter;
   active?: boolean;
   dragType?: string;
   dragValue?: string;
-  onAdd: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState(false);
@@ -70,14 +69,14 @@ export function PreviewTile({
           e.dataTransfer.setData(dragType, dragValue ?? '');
           e.dataTransfer.effectAllowed = 'copy';
         }}
-        onClick={onAdd}
+        onClick={() => dragHint(dragType)}
         onPointerEnter={() => setHover(true)}
         onPointerLeave={() => setHover(false)}
         onFocus={() => setHover(true)}
         onBlur={() => setHover(false)}
         aria-label={label}
         aria-pressed={active}
-        className="block w-full cursor-pointer text-left"
+        className="block w-full cursor-grab text-left"
       >
         <canvas
           ref={canvas}

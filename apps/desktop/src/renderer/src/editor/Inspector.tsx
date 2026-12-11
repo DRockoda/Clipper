@@ -37,7 +37,7 @@ import {
   type VideoItem,
   type VisualItem,
 } from '@clipper/core';
-import { Button, cn, EmptyState, IconButton, Panel, Toggle } from '@clipper/ui';
+import { Button, EmptyState, IconButton, Panel, Toggle } from '@clipper/ui';
 import type { ReactNode } from 'react';
 import { FlipHorizontal2, FlipVertical2, RotateCcw, Snowflake, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { activeShort, applySpeedRampTo, commitShort, mediaAsset, select, updateShort, useEditor } from '../state/editor';
@@ -45,7 +45,7 @@ import { seek, shortTime } from '../state/playback';
 import { applyProfile, useActiveProfile } from '../state/profiles';
 import { openTemplateDialog, setShortFormat, useAllTemplates } from '../state/templates';
 import { NumberField, SectionTitle, Segmented } from './common';
-import { SITE_NAME } from './LinkImportDialog';
+import { SITE_NAME } from './AddMediaDialog';
 import { EffectsSection } from './inspector/EffectsSection';
 import {
   BlurFillControls,
@@ -59,12 +59,11 @@ import {
 } from './inspector/fields';
 import { CanvasSection } from './inspector/CanvasSection';
 import { CardSection } from './inspector/CardSection';
-import { ColorSection } from './inspector/ColorSection';
 import { LayoutSection } from './inspector/LayoutSection';
 import { MaskSection } from './inspector/MaskSection';
 import { TextSection } from './inspector/TextSection';
 
-export function Inspector({ title = 'Inspector' }: { title?: ReactNode }) {
+export function Inspector({ title = 'Properties' }: { title?: ReactNode }) {
   const short = useEditor((s) => activeShort(s));
   const selection = useEditor((s) => s.selection);
   const mode = useEditor((s) => s.mode);
@@ -91,7 +90,6 @@ export function Inspector({ title = 'Inspector' }: { title?: ReactNode }) {
         {text && (text.card ? <CardSection key={`x-${text.id}`} item={text} /> : <TextSection key={`x-${text.id}`} item={text} />)}
         {video && !text && !presetClip && <LayoutSection key={`l-${video.id}`} item={video} />}
         {visual && <TransformSection key={`t-${visual.id}`} item={visual} />}
-        {video && !text && <ColorSection key={`g-${video.id}`} item={video} />}
         {video && !text && !video.layout && <CropSection key={`c-${video.id}`} item={video} />}
         {video && !text && !presetClip && !video.layout && <MaskSection key={`m-${video.id}`} item={video} />}
         {visual && <EffectsSection key={`e-${visual.id}`} item={visual} />}
@@ -438,7 +436,6 @@ function AudioSection({ item }: { item: AudioItem }) {
           onChange={(v, f) => setFade('fadeOut', v, f)}
         />
       </div>
-      <DenoiseControl item={item} onChange={(denoise) => edit.change('Noise reduction', (it) => ({ ...it, denoise }), true)} />
       <div className="rounded-md border border-border p-2">
         <Toggle checked={item.duck.enabled} onChange={(enabled) => setDuck({ enabled }, true)} label="Duck under other audio">
           Duck under other audio
@@ -494,30 +491,6 @@ function AudioSection({ item }: { item: AudioItem }) {
         )}
       </div>
     </section>
-  );
-}
-
-const DENOISE_OPTIONS: Array<{ value: AudioItem['denoise']; label: string; title: string }> = [
-  { value: 'off', label: 'Off', title: 'Original sound' },
-  { value: 'light', label: 'Light', title: 'Removes steady hiss and hum, keeps the voice natural' },
-  { value: 'strong', label: 'Strong', title: 'Cuts deeper for noisy rooms (can sound a little processed)' },
-];
-
-/** Noise reduction level, and how far the cleaned copy is (it's made in the background). */
-function DenoiseControl({ item, onChange }: { item: AudioItem; onChange: (level: AudioItem['denoise']) => void }) {
-  const copy = useEditor((s) => (item.denoise === 'off' ? undefined : s.media[item.mediaId]?.denoised?.[item.denoise]));
-  let status: string | null = null;
-  if (item.denoise !== 'off') {
-    if (copy?.error) status = `Failed: ${copy.error}. Playing the original.`;
-    else if (copy?.url) status = 'Cleaned copy ready.';
-    else status = `Cleaning in the background… ${Math.round((copy?.fraction ?? 0) * 100)}% (plays the original until done)`;
-  }
-  return (
-    <div>
-      <div className="mb-1 text-xs text-subtle">Noise reduction</div>
-      <Segmented<AudioItem['denoise']> value={item.denoise} onChange={onChange} options={DENOISE_OPTIONS} />
-      {status && <p className={cn('tabular mt-1 text-[11px]', copy?.error ? 'text-danger' : 'text-subtle')}>{status}</p>}
-    </div>
   );
 }
 
@@ -788,7 +761,7 @@ function SourceInfo({ title }: { title: ReactNode }) {
     <Panel title={title}>
       {!media ? (
         <EmptyState icon={<SlidersHorizontal size={26} />} title="No clip open">
-          Select a clip in Media. Mark In (I) and Out (O), then create a short or add it to the current one.
+          Select a clip in My library. Mark In (I) and Out (O), then create a short or add it to the current one.
         </EmptyState>
       ) : (
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 text-xs">

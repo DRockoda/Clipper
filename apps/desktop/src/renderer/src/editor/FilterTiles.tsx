@@ -1,7 +1,6 @@
 import { AUDIO_FILTERS, effectDef } from '@clipper/core';
 import { useContent } from '../state/content';
-import { activeShort, applyLook, applySoundFilter, useEditor } from '../state/editor';
-import { shortTime } from '../state/playback';
+import { activeShort, useEditor } from '../state/editor';
 import { FILTER_DRAG_TYPE, SOUND_FILTER_DRAG_TYPE } from './drag-types';
 import { filterPainter } from './previews/painters';
 import { PreviewTile } from './previews/PreviewTile';
@@ -9,8 +8,8 @@ import { effectSound, type SoundPicture } from './previews/sound';
 import { SoundTile } from './previews/SoundTile';
 
 /**
- * The colour filters and the sound's tone filters, the first group of the Effects list. Unlike other effects there is one
- * filter at a time per clip, and "None" takes it off.
+ * The colour filters and the sound's tone filters, the first group of the Effects list. They are dragged onto a clip; unlike
+ * other effects there is one filter at a time per clip, and it is taken off in the clip's properties.
  */
 
 export interface FilterChoice {
@@ -28,20 +27,15 @@ export function useColourLooks(): readonly FilterChoice[] {
 
 export const toneChoices: readonly FilterChoice[] = AUDIO_FILTERS.map(([value, label]) => ({ value, label }));
 
-const playhead = (): number => {
-  const short = activeShort();
-  return short ? shortTime(short.id) : 0;
-};
-
-/** The filter of the first picked clip of that kind, to ring its tile: undefined with none picked, null for no filter. */
-function useCurrent(kind: 'video' | 'audio'): string | null | undefined {
+/** The filter of the first picked clip of that kind, to ring its tile. */
+function useCurrent(kind: 'video' | 'audio'): string | undefined {
   return useEditor((s) => {
     const picked = activeShort(s)
       ?.tracks.flatMap((t) => t.items)
       .find((i) => i.type === kind && s.selection.includes(i.id));
     if (!picked || (picked.type !== 'video' && picked.type !== 'audio')) return undefined;
     const filter = picked.effects.find((e) => e.type === (kind === 'video' ? 'filter' : 'audio-filter') && e.enabled);
-    return filter ? String(filter.params['preset']) : null;
+    return filter ? String(filter.params['preset']) : undefined;
   });
 }
 
@@ -49,14 +43,6 @@ export function ColourFilterTiles({ looks }: { looks: readonly FilterChoice[] })
   const current = useCurrent('video');
   return (
     <>
-      <PreviewTile
-        name="None"
-        description="No filter"
-        label="Remove the filter"
-        paint={filterPainter(null)}
-        active={current === null}
-        onAdd={() => applyLook(null, playhead())}
-      />
       {looks.map((l) => (
         <PreviewTile
           key={l.value}
@@ -67,7 +53,6 @@ export function ColourFilterTiles({ looks }: { looks: readonly FilterChoice[] })
           active={current === l.value}
           dragType={FILTER_DRAG_TYPE}
           dragValue={l.value}
-          onAdd={() => applyLook(l.value, playhead())}
         />
       ))}
     </>
@@ -77,12 +62,11 @@ export function ColourFilterTiles({ looks }: { looks: readonly FilterChoice[] })
 /** Kept per tone, so a tile isn't redrawn every time the list renders. */
 const tones = new Map<string, () => Promise<SoundPicture>>();
 
-function toneSound(preset: string | null): () => Promise<SoundPicture> {
-  const key = preset ?? '';
-  let hit = tones.get(key);
+function toneSound(preset: string): () => Promise<SoundPicture> {
+  let hit = tones.get(preset);
   if (!hit) {
-    hit = () => effectSound(preset ? [{ type: 'audio-filter', params: { preset, intensity: 1 } }] : []);
-    tones.set(key, hit);
+    hit = () => effectSound([{ type: 'audio-filter', params: { preset, intensity: 1 } }]);
+    tones.set(preset, hit);
   }
   return hit;
 }
@@ -91,14 +75,6 @@ export function ToneFilterTiles({ tones: list }: { tones: readonly FilterChoice[
   const current = useCurrent('audio');
   return (
     <>
-      <SoundTile
-        name="None"
-        description="The sound as it is"
-        label="Remove the sound filter"
-        sound={toneSound(null)}
-        active={current === null}
-        onAdd={() => applySoundFilter(null, playhead())}
-      />
       {list.map((t) => (
         <SoundTile
           key={t.value}
@@ -109,7 +85,6 @@ export function ToneFilterTiles({ tones: list }: { tones: readonly FilterChoice[
           active={current === t.value}
           dragType={SOUND_FILTER_DRAG_TYPE}
           dragValue={t.value}
-          onAdd={() => applySoundFilter(t.value, playhead())}
         />
       ))}
     </>

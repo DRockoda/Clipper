@@ -4,8 +4,11 @@ import {
   addEffect,
   updateEffect,
   addMarker,
-  addTransition,
   applyEffectStack,
+  cleanupKey,
+  cleanupSteps,
+  isColourTool,
+  type CleanupStep,
   applySpeedRamp,
   closeGaps,
   copyItems,
@@ -26,7 +29,6 @@ import {
   insertClip,
   insertText,
   mapItems,
-  nearestCut,
   newEffect,
   linkItems,
   nextShortName,
@@ -41,7 +43,6 @@ import {
   graphicItem,
   headlineItem,
   textItemFromPreset,
-  transitionDef,
   unlinkItems,
   updateMarker,
   type Canvas,
@@ -60,7 +61,6 @@ import {
 } from '@clipper/core';
 import { create } from 'zustand';
 import type {
-  DenoiseLevel,
   DerivedEvent,
   IngestEvent,
   IngestSummary,
@@ -85,11 +85,11 @@ export interface MediaRuntime {
   error: string | null;
   /** 0..1 while the seek-friendly copy is being made in the background. */
   seekFraction: number | null;
-  /** Noise-reduced copies of the sound: URL when ready, a fraction while being made. */
-  denoised?: Partial<Record<DenoiseLevel, DenoisedCopy>>;
+  /** Cleaned copies of the sound, by the clean-up steps that made them: URL when ready, a fraction while being made. */
+  cleaned?: Record<string, CleanedCopy>;
 }
 
-export interface DenoisedCopy {
+export interface CleanedCopy {
   url: string | null;
   fraction: number;
   error?: string;
@@ -600,9 +600,9 @@ function pictureTargets(type: string | null, at: number, itemId?: string): Set<s
 
 /**
  * Puts a colour filter on the picture clips picked (or the one dropped on, or the footage at `at`), in place of the filter they
- * had. Null takes the filter off.
+ * had.
  */
-export function applyLook(look: string | null, at: number, itemId?: string): void {
+export function applyLook(look: string, at: number, itemId?: string): void {
   const short = activeShort();
   if (!short) return;
   const ids = pictureTargets('filter', at, itemId);
@@ -611,10 +611,9 @@ export function applyLook(look: string | null, at: number, itemId?: string): voi
     return;
   }
   const def = effectDef('filter')!;
-  commitShort(look ? 'Add filter' : 'Remove filter', (s) =>
+  commitShort('Add filter', (s) =>
     mapItems(s, (i) => {
       if (!ids.has(i.id) || i.type !== 'video') return i;
-      if (!look) return { ...i, effects: i.effects.filter((e) => e.type !== 'filter') };
       const had = i.effects.find((e) => e.type === 'filter');
       if (!had) return addEffect(i, newEffect('filter', { ...defaultParams(def.params), preset: look }));
       return {
@@ -655,15 +654,22 @@ function changeSound(label: string, at: number, itemId: string | undefined, chan
   commitShort(label, (s) => mapItems(s, (i) => (ids.has(i.id) && i.type === 'audio' ? change(i) : i)));
 }
 
-/** Adds a sound effect (echo, robot voice…). */
-export function addSoundEffect(type: string, at: number, itemId?: string): void {
-  changeSound(`Add ${effectDef(type)?.name ?? 'sound effect'}`, at, itemId, (i) => addEffect(i, newEffect(type)));
+/** The advanced tools have controls of their own: the clip they go on is selected, so those are in front of you. */
+function selectForControls(type: string, ids: Set<string>): void {
+  if (effectDef(type)?.category !== 'advanced' || get().selection.some((id) => ids.has(id))) return;
+  set({ selection: [...ids] });
 }
 
-/** Puts a tone filter on the sound, in place of the one it had; null takes it off. */
-export function applySoundFilter(preset: string | null, at: number, itemId?: string): void {
-  changeSound(preset ? 'Add sound filter' : 'Remove sound filter', at, itemId, (i) => {
-    if (!preset) return { ...i, effects: i.effects.filter((e) => e.type !== 'audio-filter') };
+/** Adds a sound effect (echo, robot voice…). */
+export function addSoundEffect(type: string, at: number, itemId?: string): void {
+  const ids = soundTargets(at, itemId);
+  changeSound(`Add ${effectDef(type)?.name ?? 'sound effect'}`, at, itemId, (i) => addEffect(i, newEffect(type)));
+  selectForControls(type, ids);
+}
+
+/** Puts a tone filter on the sound, in place of the one it had. */
+export function applySoundFilter(preset: string, at: number, itemId?: string): void {
+  changeSound('Add sound filter', at, itemId, (i) => {
     const had = i.effects.find((e) => e.type === 'audio-filter');
     if (!had) return addEffect(i, newEffect('audio-filter', { preset }));
     return updateEffect(i, had.id, (e) => ({ ...e, enabled: true, params: { ...e.params, preset } }));
@@ -685,6 +691,7 @@ export function addEffectTo(type: string, at: number, itemId?: string): void {
         : i,
     ),
   );
+  selectForControls(type, ids);
 }
 
 export function applyEffectPresetTo(preset: EffectStackPreset, at: number, itemId?: string): void {
@@ -756,20 +763,20 @@ export function applyEffectsToAll(itemId: string): void {
   notify('Every clip has these effects now.');
 }
 
-/** Every other video clip gets this clip's colour grade (or loses its own, when this one has none). */
+/** Every other video clip gets this clip's colour effects (or loses its own, when this one has none). */
 export function applyGradeToAll(itemId: string): void {
   const short = activeShort();
   const from = short && findItem(short, itemId)?.item;
   if (!from || from.type !== 'video') return;
-  const grade = from.effects.find((e) => e.type === 'grade');
+  const colour = from.effects.filter((e) => isColourTool(e.type));
   commitShort('Colour on every clip', (s) =>
     mapItems(s, (i) => {
       if (i.id === itemId || i.type !== 'video') return i;
-      const rest = i.effects.filter((e) => e.type !== 'grade');
-      return { ...i, effects: grade ? [{ ...newEffect('grade'), params: { ...grade.params } }, ...rest] : rest };
+      const rest = i.effects.filter((e) => !isColourTool(e.type));
+      return { ...i, effects: [...colour.map((e) => ({ ...newEffect(e.type), enabled: e.enabled, params: { ...e.params } })), ...rest] };
     }),
   );
-  notify(grade ? 'Every clip has this colour now.' : 'Colour changes removed from every clip.');
+  notify(colour.length ? 'Every clip has this colour now.' : 'Colour changes removed from every clip.');
 }
 
 /** Cuts a clip into pieces and gives each its speed from the ramp. */
@@ -782,33 +789,6 @@ export function applySpeedRampTo(itemId: string, rampId: string): void {
     return;
   }
   commitShort('Speed ramp', () => ({ short: result.short, select: result.ids }));
-}
-
-/** Puts a transition from the library on the cut nearest `time` (on the selected clips' tracks, or any track of its kind). */
-export function addTransitionAt(time: number, type: string): void {
-  const short = activeShort();
-  const def = transitionDef(type);
-  if (!short || !def) return;
-  const sel = new Set(get().selection);
-  const tracks = short.tracks.flatMap((t, i) => (t.kind === def.kind && !t.locked ? [i] : []));
-  const preferred = tracks.filter((i) => short.tracks[i]!.items.some((it) => sel.has(it.id)));
-  let best: ReturnType<typeof nearestCut> = null;
-  for (const i of preferred.length ? preferred : tracks) {
-    const cut = nearestCut(short, i, time, 2_000_000);
-    if (cut && (!best || Math.abs(cut.time - time) < Math.abs(best.time - time))) best = cut;
-  }
-  if (!best) {
-    notify('Move the playhead near a cut, or the start or end of a clip, or drag the transition onto one.');
-    return;
-  }
-  const cut = best;
-  let id: string | null = null;
-  commitShort(`Add ${def.name}`, (s) => {
-    const r = addTransition(s, cut, def.type, def.defaultDuration, { params: defaultParams(def.params) });
-    id = r.id;
-    return r.short;
-  });
-  if (id) set({ selection: [id], selectedMarkerId: null });
 }
 
 // ------------------------------------------------------------------ markers and transitions
@@ -1012,7 +992,7 @@ export function openProject(path?: string): void {
 function applyOpened(opened: OpenedProject): void {
   setDoc({ project: opened.project, path: opened.path, saved: opened.recovered ? null : opened.project }, opened.missingMediaIds);
   if (opened.missingMediaIds.length) {
-    notify(`${opened.missingMediaIds.length} media file(s) couldn't be found. Relink them from the Media panel.`, 'error');
+    notify(`${opened.missingMediaIds.length} media file(s) couldn't be found. Relink them from My library.`, 'error');
   }
   void refreshRecents();
 }
@@ -1376,56 +1356,59 @@ function onDerivedEvent(e: DerivedEvent): void {
     case 'seek-error':
       updateRuntime(id, { seekFraction: null, summary: rt.summary ? { ...rt.summary, seekPending: false } : null });
       break;
-    case 'denoise-progress':
-      setDenoised(id, e.level, { url: null, fraction: e.fraction });
+    case 'clean-progress':
+      setCleaned(id, e.key, { url: null, fraction: e.fraction });
       break;
-    case 'denoise-ready':
-      setDenoised(id, e.level, { url: e.audio.url, fraction: 1 });
+    case 'clean-ready':
+      setCleaned(id, e.key, { url: e.audio.url, fraction: 1 });
       break;
-    case 'denoise-error':
-      setDenoised(id, e.level, { url: null, fraction: 0, error: e.message });
-      notify(`Noise reduction failed for ${mediaAsset(id)?.name ?? 'a file'}: ${e.message}`, 'error');
+    case 'clean-error':
+      setCleaned(id, e.key, { url: null, fraction: 0, error: e.message });
+      notify(`Cleaning the sound of ${mediaAsset(id)?.name ?? 'a file'} failed: ${e.message}`, 'error');
       break;
   }
 }
 
-// ------------------------------------------------------------------ noise reduction
+// ------------------------------------------------------------------ audio clean-up
 
-function setDenoised(mediaId: string, level: DenoiseLevel, copy: DenoisedCopy): void {
+function setCleaned(mediaId: string, key: string, copy: CleanedCopy): void {
   const rt = get().media[mediaId];
-  if (rt) updateRuntime(mediaId, { denoised: { ...rt.denoised, [level]: copy } });
+  if (rt) updateRuntime(mediaId, { cleaned: { ...rt.cleaned, [key]: copy } });
 }
 
 /**
- * Asks main for the cleaned copies the project's audio clips use and don't have yet (after the
- * Inspector turns noise reduction on, or when a project opens). Until a copy is ready the clip
- * plays its original sound.
+ * Asks main for the cleaned copies the project's audio clips use and don't have yet (after a clean-up effect is added, or
+ * when a project opens). Until a copy is ready the clip plays its original sound.
  */
-function requestDenoisedCopies(): void {
+function requestCleanedCopies(): void {
   const s = get();
   if (!s.doc) return;
-  const wanted = new Set<string>();
+  const wanted = new Map<string, { mediaId: string; steps: CleanupStep[] }>();
   for (const short of s.doc.project.shorts)
     for (const track of short.tracks)
-      for (const item of track.items) if (item.type === 'audio' && item.denoise !== 'off') wanted.add(`${item.mediaId}|${item.denoise}`);
-  for (const key of wanted) {
-    const [mediaId, level] = key.split('|') as [string, DenoiseLevel];
+      for (const item of track.items) {
+        if (item.type !== 'audio') continue;
+        const steps = cleanupSteps(item.effects);
+        if (steps.length) wanted.set(`${item.mediaId}|${cleanupKey(steps)}`, { mediaId: item.mediaId, steps });
+      }
+  for (const { mediaId, steps } of wanted.values()) {
+    const key = cleanupKey(steps);
     const rt = get().media[mediaId];
-    if (rt?.status !== 'ready' || !rt.summary?.hasAudio || rt.denoised?.[level]) continue;
-    setDenoised(mediaId, level, { url: null, fraction: 0 });
-    window.clipper.media.denoise(rt.summary.fingerprint, level).catch((err: unknown) => {
-      setDenoised(mediaId, level, { url: null, fraction: 0, error: errorText(err) });
+    if (rt?.status !== 'ready' || !rt.summary?.hasAudio || rt.cleaned?.[key]) continue;
+    setCleaned(mediaId, key, { url: null, fraction: 0 });
+    window.clipper.media.cleanAudio(rt.summary.fingerprint, steps).catch((err: unknown) => {
+      setCleaned(mediaId, key, { url: null, fraction: 0, error: errorText(err) });
     });
   }
 }
 
 /** Media whose cleaned copy a short still waits for (export holds until these are ready). */
-export function pendingDenoise(short: Short, media: EditorState['media'] = get().media): Array<{ mediaId: string; fraction: number }> {
+export function pendingCleanup(short: Short, media: EditorState['media'] = get().media): Array<{ mediaId: string; fraction: number }> {
   const out = new Map<string, number>();
   for (const track of short.tracks)
     for (const item of track.items) {
-      if (item.type !== 'audio' || item.denoise === 'off') continue;
-      const copy = media[item.mediaId]?.denoised?.[item.denoise];
+      if (item.type !== 'audio') continue;
+      const copy = media[item.mediaId]?.cleaned?.[cleanupKey(cleanupSteps(item.effects))];
       if (copy && !copy.url && !copy.error) out.set(item.mediaId, copy.fraction);
     }
   return [...out].map(([mediaId, fraction]) => ({ mediaId, fraction }));
@@ -1439,7 +1422,7 @@ export function initEditor(): void {
   window.clipper.media.onIngestEvent(onIngestEvent);
   window.clipper.media.onDerivedEvent(onDerivedEvent);
   useEditor.subscribe((s, prev) => {
-    if (s.doc?.project !== prev.doc?.project || s.media !== prev.media) requestDenoisedCopies();
+    if (s.doc?.project !== prev.doc?.project || s.media !== prev.media) requestCleanedCopies();
   });
   window.clipper.project.onCloseRequest(() => {
     guardUnsaved('Close The Clipper?', () => window.clipper.project.confirmClose());

@@ -1,5 +1,8 @@
 import {
   addEffect,
+  cleanupKey,
+  cleanupSteps,
+  isColourTool,
   EFFECT_CATEGORIES,
   effectDef,
   listEffects,
@@ -8,6 +11,7 @@ import {
   removeEffect,
   resolveStatic,
   updateEffect,
+  type AudioItem,
   type Effect,
   type EffectsItem,
   type EffectScope,
@@ -16,9 +20,10 @@ import { cn, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, 
 import { ArrowDown, ArrowUp, BookmarkPlus, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useContent } from '../../state/content';
-import { applyEffectPresetTo, applyEffectsToAll, copyEffects, hasCopiedEffects, pasteEffects } from '../../state/editor';
+import { applyEffectPresetTo, applyEffectsToAll, copyEffects, hasCopiedEffects, pasteEffects, useEditor } from '../../state/editor';
 import { saveEffectPreset, usePresets } from '../../state/presets';
 import { SectionTitle } from '../common';
+import { ColourToolBody } from './ColourTools';
 import { EaseControl, ParamField, useItemEdit } from './fields';
 import { NamePrompt } from './NamePrompt';
 
@@ -135,8 +140,10 @@ export function EffectsSection({ item, title = 'Effects' }: { item: EffectsItem;
             item={item}
             effect={effect}
             index={index}
-            open={open[effect.id] ?? index === shown.length - 1}
-            onToggleOpen={() => setOpen((o) => ({ ...o, [effect.id]: !(o[effect.id] ?? index === shown.length - 1) }))}
+            open={open[effect.id] ?? opensByItself(effect, index === shown.length - 1)}
+            onToggleOpen={() =>
+              setOpen((o) => ({ ...o, [effect.id]: !(o[effect.id] ?? opensByItself(effect, index === shown.length - 1)) }))
+            }
           />
         ))}
       </ul>
@@ -144,7 +151,27 @@ export function EffectsSection({ item, title = 'Effects' }: { item: EffectsItem;
   );
 }
 
-/** The effects listed here: colour and blend mode have their own controls. */
+/** The advanced tools open to their controls when added; of the others, only the last one does. */
+const opensByItself = (effect: Effect, last: boolean): boolean => last || effectDef(effect.type)?.category === 'advanced';
+
+/** How far the cleaned copy of this clip's sound is (it is made in the background, from all its clean-up effects). */
+function CleanupStatus({ item }: { item: AudioItem }) {
+  const key = cleanupKey(cleanupSteps(item.effects));
+  const copy = useEditor((s) => (key ? s.media[item.mediaId]?.cleaned?.[key] : undefined));
+  if (!key) return null;
+  const status = copy?.error
+    ? `Failed: ${copy.error}. Playing the original.`
+    : copy?.url
+      ? 'Cleaned copy ready.'
+      : `Cleaning in the background… ${Math.round((copy?.fraction ?? 0) * 100)}% (plays the original until done)`;
+  return (
+    <p data-cleanup className={cn('tabular text-[11px]', copy?.error ? 'text-danger' : 'text-subtle')}>
+      {status}
+    </p>
+  );
+}
+
+/** The effects listed here: the blend mode has its own control. */
 const shownEffects = (item: EffectsItem): Effect[] => item.effects.filter((e) => !effectDef(e.type)?.hidden);
 
 function EffectRow({
@@ -263,9 +290,14 @@ function EffectRow({
               </button>
             </p>
           )}
-          {def.params.map((p) => (
-            <ParamField key={p.key} def={p} item={item} path={`effects.${effect.id}.${p.key}`} value={values[p.key]!} edit={edit} />
-          ))}
+          {isColourTool(def.type) && item.type === 'video' ? (
+            <ColourToolBody item={item} effect={effect} />
+          ) : (
+            def.params.map((p) => (
+              <ParamField key={p.key} def={p} item={item} path={`effects.${effect.id}.${p.key}`} value={values[p.key]!} edit={edit} />
+            ))
+          )}
+          {def.cleanup && item.type === 'audio' && <CleanupStatus item={item} />}
           <EaseControl item={item} paths={paths} edit={edit} />
         </div>
       )}

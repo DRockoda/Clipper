@@ -2,6 +2,7 @@ import { cn, Tooltip } from '@clipper/ui';
 import { useEffect, useRef } from 'react';
 import { TILE } from './engine';
 import type { SoundPicture } from './sound';
+import { dragHint } from '../drag-hint';
 
 /** Heights of `buffer`'s sound in `count` slices, 0…1 against full scale. */
 function peaks(buffer: AudioBuffer, count: number): number[] {
@@ -41,17 +42,15 @@ export function SoundTile({
   active,
   dragType,
   dragValue,
-  onAdd,
 }: {
   name: string;
   description: string;
-  /** What a click does, for screen readers. */
+  /** The tile's name for screen readers. */
   label: string;
   sound: () => Promise<SoundPicture>;
   active?: boolean;
   dragType?: string;
   dragValue?: string;
-  onAdd: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
 
@@ -79,10 +78,10 @@ export function SoundTile({
           e.dataTransfer.setData(dragType, dragValue ?? '');
           e.dataTransfer.effectAllowed = 'copy';
         }}
-        onClick={onAdd}
+        onClick={() => dragHint(dragType)}
         aria-label={label}
         aria-pressed={active}
-        className="block w-full cursor-pointer text-left"
+        className="block w-full cursor-grab text-left"
       >
         <canvas
           ref={canvas}

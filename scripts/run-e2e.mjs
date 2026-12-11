@@ -304,7 +304,7 @@ const check = (ok, text) => {
 function checkMasks() {
   const m = report.masks;
   if (!m) return check(false, 'masks: not run');
-  check(m.inspector === true, 'masks: the Inspector has the Masks section and its tools');
+  check(m.inspector === true, 'masks: Properties has the Masks section and its tools');
   check(
     m.drawn?.length === 1 && m.drawn[0].shape === 'ellipse' && m.drawn[0].points >= 4,
     `masks: an ellipse drawn with the mouse on the preview (${JSON.stringify(m.drawn)})`,
@@ -702,14 +702,43 @@ function checkUi() {
     `ui: a jump button brings its group to the top (Blur ${mg?.blur}px, Filters ${mg?.filters}px from it)`,
   );
   check(
-    (mg?.unpicked ?? []).includes('sepia'),
-    `ui: with nothing selected, an effect goes on the clip at the playhead (${JSON.stringify(mg?.unpicked)})`,
+    !!mg?.clicked && JSON.stringify(mg.clicked.has) === JSON.stringify(mg.clicked.had) && mg.clicked.hints === 1 && mg.clicked.none === 0,
+    `ui: a click on an effect or filter tile changes nothing and says to drag it, and there is no "None" tile (${JSON.stringify(mg?.clicked)})`,
   );
   check(
-    JSON.stringify(u.filterClicks) === '[["noir"],["sunset"],[]]',
-    `ui: a click on a filter puts it on the clip at the playhead in place of the last one, and "None" takes it off (${JSON.stringify(u.filterClicks)})`,
+    JSON.stringify(u.filterDrags) === '[["noir"],["sunset"]]',
+    `ui: a filter dragged onto a clip takes the place of the one it had (${JSON.stringify(u.filterDrags)})`,
+  );
+  check(u.studio?.together === 2, `ui: an effect dropped on one of two picked clips goes on both (${u.studio?.together})`);
+  const td = u.transitionDrag;
+  check(
+    !!td &&
+      JSON.stringify(td.clicked) === JSON.stringify(td.none) &&
+      td.dragged.length === td.none.length + 1 &&
+      td.dragged.includes('wipe'),
+    `ui: a click on a transition adds nothing; dragged onto a clip it is added (${JSON.stringify(td)})`,
+  );
+  const lib = u.library;
+  check(
+    !!lib &&
+      lib.shelves.All === lib.all &&
+      lib.shelves.Videos >= 1 &&
+      lib.shelves.Videos <= lib.shelves.All &&
+      lib.shelves.Audio <= lib.shelves.All - lib.shelves.Videos,
+    `ui: My library has All, Videos and Audio (${JSON.stringify(lib?.shelves)} of ${lib?.all})`,
+  );
+  check(
+    !!lib && lib.popup.upload && lib.popup.link && lib.closed,
+    `ui: the plus opens a popup with an upload box and a link (${JSON.stringify(lib?.popup)})`,
   );
   const sx = u.studio;
+  check(
+    sx?.bare === 0 &&
+      JSON.stringify(sx.added) === '["colour-correction","colour-wheels","colour-curves","colour-hsl","colour-lut"]' &&
+      JSON.stringify(sx.panels) === JSON.stringify(sx.added),
+    `ui: colour controls show only for the colour effects on the clip, always in the same order (${JSON.stringify(sx?.added)})`,
+  );
+  check(/ready/.test(sx?.cleanup ?? ''), `ui: a clean-up effect makes its copy and says so (${sx?.cleanup})`);
   const bright = (m) => (m ? m[0] + m[1] + m[2] : 0);
   const s = sx?.sliders;
   check(
@@ -718,7 +747,7 @@ function checkUi() {
       bright(s.darker) < bright(s.plain) * 0.6 &&
       Math.abs(s.grey[0] - s.grey[2]) < 2.5 &&
       Math.abs(bright(s.reset) - bright(s.plain)) < 1,
-    `ui: the Colour sliders change the exported picture and Reset undoes them (${JSON.stringify(s)})`,
+    `ui: the Colour correction sliders change the exported picture and Reset undoes them (${JSON.stringify(s)})`,
   );
   check(
     !!sx?.curve?.stored && bright(sx.curve.mean) < bright(s?.plain) - 3,
@@ -757,7 +786,7 @@ function checkUi() {
     `ui: a speed ramp cuts the clip into pieces with their own speeds (${JSON.stringify(sx?.ramp)})`,
   );
   check(
-    (sx?.pasted ?? []).includes('grade') && sx.pasted.includes('sepia'),
+    (sx?.pasted ?? []).includes('colour-correction') && sx.pasted.includes('sepia'),
     `ui: effects and colour copy from one clip to another (${JSON.stringify(sx?.pasted)})`,
   );
   check(sx?.everyClip === true, 'ui: "use this colour on every clip" reaches every video clip');
@@ -768,7 +797,7 @@ function checkUi() {
   check(
     JSON.stringify(u.soundClicks) === '[["echo"],["echo","bass"],["echo","lofi"],["echo","phone"]]' ||
       JSON.stringify(u.soundClicks) === '[["echo"],["echo","bass"],["echo","lofi"],["echo","telephone"]]',
-    `ui: a sound effect and a sound filter go on the clip's sound, one filter at a time, and can be dragged onto the clip (${JSON.stringify(u.soundClicks)})`,
+    `ui: a sound effect and a sound filter go on the clip's sound, one filter at a time, dragged onto the clip (${JSON.stringify(u.soundClicks)})`,
   );
   const sc = Object.entries(u.soundChanges ?? {});
   check(
@@ -777,11 +806,12 @@ function checkUi() {
   );
   check(
     /Echo/.test(u.soundStack ?? '') && /Sound filter/i.test(u.soundStack ?? ''),
-    `ui: the Inspector lists a clip's sound effects and filter under Sound effects (${u.soundStack})`,
+    `ui: Properties lists a clip's sound effects and filter under Sound effects (${u.soundStack})`,
   );
   const loud = Object.entries(u.soundLoudness ?? {});
   check(
-    loud.length >= 20 && loud.every(([, [level, peak]]) => level >= 0.4 && level <= 1.5 && peak <= 1),
+    // The limiter is there to make things louder; it must still not clip.
+    loud.length >= 20 && loud.every(([k, [level, peak]]) => level >= 0.4 && (level <= 1.5 || k === 'limiter') && peak <= 1),
     `ui: no sound effect or filter makes a voice much louder or quieter, or clips it (${loud.map(([k, [l, p]]) => `${k} ${l}/${p}`).join(', ')})`,
   );
   const an = u.anchors;
@@ -977,32 +1007,29 @@ function checkMusic() {
   const searches = asked.filter((r) => r.path === '/v1/audio/');
   const param = (r, k) => new URLSearchParams(r.query).get(k);
   check(
-    m.safeRows >= 3 && m.safeBadges.every((b) => /^(CC0|CC BY( 4\.0)?|CC BY-SA( 4\.0)?|Public Domain)/.test(b) && !/NC|ND/.test(b)),
-    `music: a search from the box lists only licences safe to monetize (${m.safeRows} tracks: ${[...new Set(m.safeBadges)].join(', ')})`,
+    m.rows === 11 && m.badges.every((b) => /^(CC0( 1\.0)?|CC BY( 4\.0)?|CC BY-SA( 4\.0)?|Public Domain)$/.test(b)),
+    `music: a search lists only tracks that can be used (${m.rows} tracks: ${[...new Set(m.badges)].join(', ')})`,
   );
-  check(m.defaultLicence === 'safe', `music: the default licence filter is "safe" (${m.defaultLicence})`);
+  check(m.sources?.includes('audius') && m.sources.includes('jamendo'), `music: one search shows both sources (${m.sources?.join(', ')})`);
+  check(m.filters === 0, `music: there is a search box and no filters (${m.filters} filter controls)`);
+  const musicReqs = searches.filter((r) => param(r, 'q') === 'upbeat piano' && param(r, 'category') === 'music');
+  const musicReq = musicReqs[0] ?? { query: '' };
   check(
-    m.anyRows > m.safeRows && m.anyBadges.some((b) => /NC/.test(b)) && m.ncWarning === true,
-    `music: "Any licence" adds non-commercial tracks (${m.safeRows} to ${m.anyRows}) and warns`,
+    param(musicReq, 'license_type') === 'commercial,modification' && param(musicReq, 'mature') === 'false',
+    `music: the request asks for music, commercial + modification, nothing mature (${musicReq.query})`,
   );
+  check(musicReqs.length === 1, `music: the same search a second time is answered from the saved results (${musicReqs.length} request)`);
+  const songReq = asked.find((r) => r.path === '/audius/v1/tracks/search' && param(r, 'query') === 'upbeat piano');
   check(
-    m.shortOnly?.length > 0 && m.shortOnly.every((d) => d < 30_000),
-    `music: the length filter keeps tracks under 30 s (${m.shortOnly?.join(', ')} ms)`,
+    param(songReq ?? { query: '' }, 'app_name') === 'TheClipper',
+    `music: songs are searched with the app name and no key (${songReq?.query})`,
   );
-  check(m.chip === 'chill', `music: a mood chip runs its saved search ("${m.chip}")`);
-  const musicReq = searches.find((r) => param(r, 'q') === 'upbeat piano');
+  const sfxReq = searches.find((r) => param(r, 'q') === 'whoosh' && param(r, 'source') === 'freesound');
   check(
-    param(musicReq ?? { query: '' }, 'category') === 'music' &&
-      param(musicReq ?? { query: '' }, 'license_type') === 'commercial,modification' &&
-      param(musicReq ?? { query: '' }, 'mature') === 'false',
-    `music: the request asks for music, commercial + modification, nothing mature (${musicReq?.query})`,
+    !!sfxReq && JSON.stringify(m.sfxSources) === '["freesound"]',
+    `music: sound effects ask the Freesound source only (${m.sfxSources?.join(', ')})`,
   );
-  const anyReq = searches.filter((r) => param(r, 'q') === 'upbeat piano' && !param(r, 'license_type'));
-  check(anyReq.length === 1, `music: "Any licence" sends no licence filter (${anyReq.length} request)`);
-  const sfxReq = searches.find((r) => param(r, 'q') === 'whoosh');
-  check(param(sfxReq ?? { query: '' }, 'source') === 'freesound', `music: sound effects ask the Freesound source (${sfxReq?.query})`);
-  const same = searches.filter((r) => param(r, 'q') === 'upbeat piano' && param(r, 'license_type') === 'commercial,modification');
-  check(same.length === 1, `music: the same search a second time is answered from the saved results (${same.length} request)`);
+  check(m.songPlayed === true, 'music: a song plays in the list');
   check(m.outlineBars >= 50 && m.previewProgress >= 0, `music: preview plays and its outline arrives (${m.outlineBars} bars)`);
   check(m.previewStoppedByPlay === true, 'music: starting the timeline stops the preview');
   const it = m.music?.items?.[0];
@@ -1015,7 +1042,8 @@ function checkMusic() {
     `music: the track sits under the voice at ${it?.volumeDb} dB with a fade-out of ${it?.fadeOut} µs`,
   );
   check(
-    /^Music: "Track \d+ \(chill\)" by Artist \d+ \((CC0|CC BY|CC BY-SA)/.test(m.creditsText) && m.creditsFooter.startsWith('1 credited'),
+    /^Music: "Hit \d+ \(search upbeat piano\)" by Artist \d+ \(CC BY\) https:\/\/audius\.co\//.test(m.creditsText) &&
+      m.creditsFooter.startsWith('1 credited'),
     `music: the credit line is made for the video description (${JSON.stringify(m.creditsText)})`,
   );
   check(m.copyEnabled === true, 'music: "Copy credits" is available once a track is used');
@@ -1042,75 +1070,15 @@ function checkMusic() {
     `music: the sound effect plays at the playhead at full level (${sfx?.start}, ${sfx?.volumeDb ?? 0} dB)`,
   );
   check(m.fileKept === true, `music: the downloaded track is kept in the app's folder (${m.filePath})`);
-  const downloads = asked.filter((r) => r.path.startsWith('/files/'));
+  const downloads = asked.filter((r) => r.path.startsWith('/files/') || r.path.startsWith('/audiofile/'));
   const per = new Map();
   for (const d of downloads) per.set(d.path, (per.get(d.path) ?? 0) + 1);
   check(
-    downloads.length >= 2 && [...per.values()].every((n) => n === 1),
+    downloads.length >= 3 && [...per.values()].every((n) => n === 1),
     `music: each file is downloaded once (${[...per.values()].join(', ')})`,
   );
   check(/break|minute/i.test(m.rateLimit ?? ''), `music: a rate-limited source gives a plain message ("${m.rateLimit}")`);
   check(searches.filter((r) => param(r, 'q') === 'ratelimit').length <= 1, 'music: a rate-limited search is not repeated at once');
-  const tr = m.trending;
-  const aud = (r) => r.path.startsWith('/audius/v1/tracks/');
-  const audReq = (p) => asked.filter((r) => r.path === p);
-  const pq = (r, k) => new URLSearchParams(r.query).get(k);
-  check(
-    tr?.rows === 20 && tr.noTyping === true && tr.previewOnly >= 10 && tr.previewOnly < 20,
-    `trending: the chart opens without typing (${tr?.rows} songs, ${tr?.previewOnly} marked "Preview only")`,
-  );
-  check(
-    asked.some((r) => r.path === '/audius/v1/tracks/trending' && pq(r, 'time') === 'week' && pq(r, 'app_name') === 'TheClipper'),
-    "trending: the first request is this week's chart, with the app name and no key",
-  );
-  check(
-    tr?.addDisabledOnPreviewOnly === true && tr.addEnabledOnCc === true,
-    'trending: "Add to timeline" is off for a song with no licence and on for a CC BY one',
-  );
-  check(
-    tr?.previewPlayed === true && /[\\/]preview[\\/]/.test(tr.previewPath ?? '') && tr.previewUsable === false,
-    `trending: a song that is only for listening plays from the preview folder (${tr?.previewPath})`,
-  );
-  check(
-    tr?.importedAnyway === 0 && tr.mediaBefore === tr.mediaAfter,
-    `trending: that file can't be imported into the project (${tr?.importedAnyway} imported)`,
-  );
-  check(
-    asked.some((r) => r.path === '/audius/v1/tracks/trending' && pq(r, 'genre') === 'Lo-Fi'),
-    'trending: a genre chip narrows the chart',
-  );
-  check(
-    asked.some((r) => r.path === '/audius/v1/tracks/trending' && pq(r, 'time') === 'month'),
-    'trending: the month chart can be chosen',
-  );
-  check(
-    audReq('/audius/v1/tracks/search').some((r) => pq(r, 'sort_method') === 'recent') && tr?.newestHasFuture === false,
-    'trending: "Newest" asks for the recent list and leaves out a release dated next year',
-  );
-  check(
-    audReq('/audius/v1/tracks/search').some((r) => pq(r, 'query') === 'lofi'),
-    'trending: a typed word searches songs',
-  );
-  check(
-    tr?.safeOnly?.every((c) => c === true) && tr.safeOnly.length >= 3,
-    `trending: "Safe to monetize only" keeps only the CC BY songs (${tr?.safeOnly?.length} left)`,
-  );
-  check(
-    tr?.added?.length === 1 &&
-      Math.abs(tr.added[0].start - 1e6) < 1000 &&
-      /^Music: "Hit \d+ \(.*\)" by Artist \d+ \(CC BY\) https:\/\/audius\.co\//.test(tr.credit ?? ''),
-    `trending: a CC BY song is added with its credit (${JSON.stringify(tr?.credit)})`,
-  );
-  check(
-    asked.filter((r) => r.path.startsWith('/audiofile/')).length === (tr?.downloadedIds ?? -1),
-    `trending: each song is downloaded once (${asked.filter((r) => r.path.startsWith('/audiofile/')).length} for ${tr?.downloadedIds})`,
-  );
-  check(
-    audReq('/audius/v1/tracks/search').filter((r) => pq(r, 'query') === 'ratelimit').length <= 1 &&
-      /break|minute/i.test(tr?.rateLimit ?? ''),
-    `trending: a rate-limited chart gives a plain message ("${tr?.rateLimit}")`,
-  );
-  void aud;
   const x = m.export;
   check(
     !!x && x.streams.some((s) => s.startsWith('audio')) && Math.abs((x.durationSec ?? 0) - (m.shortLen ?? 0) / 1e6) <= MAX_DURATION_ERROR,
@@ -1436,7 +1404,7 @@ if (!goldenOnly && !linkOnly) {
     const blue = (p) => !!p && p[2] > 150 && p[0] < 110;
     check(
       l.mode === 'stack' && l.regions === 2 && l.editingSource && l.sourceRects === 2,
-      `layout: 2 stacked picked in the Inspector (${l.mode}, ${l.regions} windows); the preview switched to the source frame with ${l.sourceRects} rectangles`,
+      `layout: 2 stacked picked in Properties (${l.mode}, ${l.regions} windows); the preview switched to the source frame with ${l.sourceRects} rectangles`,
     );
     check(l.srcDragMoved && l.doneClosedSource, 'layout: dragging a speaker rectangle moved it; clicking away returned to the canvas');
     check(l.windows === 2 && l.splitMoved, `layout: ${l.windows} windows on the canvas; dragging the divider changed the split`);

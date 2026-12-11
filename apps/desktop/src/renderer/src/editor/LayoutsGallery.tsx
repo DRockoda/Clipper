@@ -92,7 +92,7 @@ function Picture({ name }: { name: keyof typeof PICTURES }) {
 /**
  * The arrangements of the video's windows: Normal (one picture) and the layouts that split it. One click puts the layout on the
  * clips (the selected ones, or all of them) and shows it in the preview; a canvas preset is taken off first, so the two never clash.
- * What each frame shows and how it looks is set in the Inspector.
+ * What each frame shows and how it looks is set in Properties.
  */
 export function LayoutsGallery() {
   const short = useEditor((s) => activeShort(s));
@@ -111,7 +111,7 @@ export function LayoutsGallery() {
   return (
     <div className="space-y-2 p-2" data-layouts-gallery>
       <p className="text-[11px] leading-snug text-subtle">
-        Split the video into windows. Pick one here, then redraw or reset the frames in the Inspector.
+        Split the video into windows. Pick one here, then redraw or reset the frames in Properties.
       </p>
       <div className="grid grid-cols-2 gap-2">
         {tiles.map((t) => {

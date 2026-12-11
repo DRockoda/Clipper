@@ -127,7 +127,7 @@ Each of the original 14 requirements, and where it is specified:
 Cached files live in `%LOCALAPPDATA%\TheClipper\cache`, keyed by a file fingerprint. Settings has a size limit, automatic cleanup of the oldest files, and a "Clear cache" button.
 
 **Links (YouTube, Twitch, Kick):**
-- A "Paste link" box in the Media tab.
+- A "paste a link" field in the Add media popup of My library (the **+**).
 - Shows the title, duration and thumbnail, plus quality options (Best / 1080p / 720p / audio only).
 - **Download only a section** (e.g. 1:02:00–1:10:00 of a 4-hour stream), so you don't have to download the whole thing.
 - For YouTube, the "most replayed" heatmap and chapters are saved when available. They feed the best-moments finder.
@@ -185,7 +185,7 @@ Context-sensitive sections, each collapsible, and each property **keyframeable**
 | Video/image clip | Transform (position, scale, rotation, opacity, crop, flip), Fit (fill/fit/blur-fill), Mask, Effects, Speed, Blend mode |
 | Layout clip | Mode, Regions, Background fill, Dividers/frames, Auto-follow faces |
 | Text / caption | Content, Font & style, Box/background, Stroke & shadow, Animation, Placement presets |
-| Audio clip | Volume (dB, keyframes), Fade in/out, Pan, Ducking, Noise reduction, Normalize |
+| Audio clip | Volume (dB, keyframes), Fade in/out, Pan, Ducking, Sound effects (clean-up tools included), Normalize |
 | Transition | Type, Duration, Alignment, Parameters |
 | Nothing | Short settings: canvas, fps, background colour, safe-zone platform, export defaults |
 

@@ -364,8 +364,8 @@ function Tools() {
   return (
     <>
       <p className="mb-4 text-[11px] leading-relaxed text-subtle">
-        Importing from YouTube, Twitch and Kick uses two free tools, downloaded the first time you paste a link and checked against their
-        published checksums. Sites change often, so keeping them current is what keeps links working.
+        Importing from a link uses two free tools, downloaded the first time you paste a link and checked against their published checksums.
+        Sites change often, so keeping them current is what keeps links working.
       </p>
       <Group
         title="Installed"

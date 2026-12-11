@@ -166,12 +166,18 @@ describe('tool releases and checksums', () => {
 describe('yt-dlp helpers', () => {
   const tools: ToolPaths = { ytdlp: 'C:\\t\\yt-dlp.exe', deno: 'C:\\t\\deno.exe', ffmpegDir: 'C:\\bin' };
 
-  it('accepts only YouTube, Twitch and Kick links', () => {
+  it('accepts the sites it knows and links straight to a media file, nothing else', () => {
     expect(siteOf('https://www.youtube.com/watch?v=aqz-KE-bpKQ')).toBe('youtube');
     expect(siteOf('https://youtu.be/aqz-KE-bpKQ?t=30')).toBe('youtube');
     expect(siteOf('https://www.twitch.tv/videos/123')).toBe('twitch');
     expect(siteOf('https://clips.twitch.tv/Abc')).toBe('twitch');
     expect(siteOf('https://kick.com/someone/videos/abc')).toBe('kick');
+    expect(siteOf('https://soundcloud.com/someone/a-song')).toBe('soundcloud');
+    expect(siteOf('https://vimeo.com/123456')).toBe('vimeo');
+    expect(siteOf('https://someone.bandcamp.com/track/x')).toBe('bandcamp');
+    expect(siteOf('https://www.mixcloud.com/someone/set/')).toBe('mixcloud');
+    expect(siteOf('https://files.example.org/music/loop.mp3?x=1')).toBe('file');
+    expect(siteOf('https://example.org/page.html')).toBeNull();
     expect(siteOf('https://youtube.com.evil.example/watch')).toBeNull();
     expect(siteOf('https://user:pw@youtube.com/watch')).toBeNull();
     expect(siteOf('file:///C:/x.mp4')).toBeNull();

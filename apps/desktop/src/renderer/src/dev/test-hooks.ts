@@ -69,8 +69,11 @@ export function exposeTestHooks(): void {
           const mix = await render(s);
           out[name] = mix.some((v) => !Number.isFinite(v)) ? -1 : Math.round((rms(mix, from) / level) * 100) / 100;
         };
-        for (const d of core.listEffects().filter((x) => x.kind === 'audio' && x.type !== 'audio-filter'))
-          await change(d.type, withSound([core.newEffect(d.type)]), dry);
+        // Clean-up runs in FFmpeg, not in this mix, and widening does nothing to a mono clip. A flat equaliser is given a setting.
+        for (const d of core
+          .listEffects()
+          .filter((x) => x.kind === 'audio' && !x.cleanup && x.type !== 'audio-filter' && x.type !== 'stereo-width'))
+          await change(d.type, withSound([core.newEffect(d.type, d.type === 'equaliser' ? { low: 9, high: -9 } : {})]), dry);
         for (const [preset] of core.AUDIO_FILTERS) await change(preset, withSound([core.newEffect('audio-filter', { preset })]), dry);
         // Two pieces of the sound meeting at the middle, then each transition on that cut against the plain cut.
         const base = withSound([]);

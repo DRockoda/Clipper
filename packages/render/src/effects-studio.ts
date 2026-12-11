@@ -1,6 +1,6 @@
-import { buildGradeLut, gradeKey, isNeutralGrade, num, str } from '@clipper/core';
+import { buildGradeLut, COLOUR_TOOLS, gradeKey, isNeutralGrade, num, str } from '@clipper/core';
 import type { Compositor, RenderTarget } from './compositor';
-import { filter, gaussianBlur, gpuEffect, registerGpuEffect, type Values } from './effects';
+import { filter, gaussianBlur, gpuEffect, registerGpuEffect, type GpuEffect, type Values } from './effects';
 import { HEADER } from './shaders';
 
 /**
@@ -208,7 +208,8 @@ function overlay(type: string, frag: string, speedKey?: string): void {
 }
 
 export function registerStudioGpuEffects(): void {
-  registerGpuEffect('grade', {
+  // Each colour tool holds its own part of the grade settings, so one routine draws any of them.
+  const grade: GpuEffect = {
     isNoop: (v) => isNeutralGrade(v) && !num(v, 'sharpen') && !num(v, 'clarity') && !num(v, 'vignette'),
     apply: (c, src, v, f) => {
       let cur = src;
@@ -252,7 +253,8 @@ export function registerStudioGpuEffects(): void {
         );
       return cur;
     },
-  });
+  };
+  for (const tool of COLOUR_TOOLS) registerGpuEffect(tool, grade);
   overlay('snow', SNOW, 'speed');
   overlay('rain', RAIN, 'speed');
   overlay('sparkle', SPARKLE);

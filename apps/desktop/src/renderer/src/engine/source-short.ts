@@ -37,7 +37,7 @@ export function resolveMedia(rt: MediaRuntime | undefined, preview = true): Reso
   const base = {
     durationMicros: s.kind === 'image' || s.durationSec === null ? Infinity : Math.round(s.durationSec * 1e6),
     peaks: s.peaks ? { url: s.peaks.url, perSecond: s.peaksPerSecond } : null,
-    denoised: denoisedUrls(rt),
+    cleaned: cleanedUrls(rt),
   };
   if (s.kind === 'image') return { ...base, kind: 'image', videoUrl: s.playable.url, audioUrl: null };
   return {
@@ -48,13 +48,8 @@ export function resolveMedia(rt: MediaRuntime | undefined, preview = true): Reso
   };
 }
 
-function denoisedUrls(rt: MediaRuntime): ResolvedMedia['denoised'] {
-  const out: ResolvedMedia['denoised'] = {};
-  for (const level of ['light', 'strong'] as const) {
-    const url = rt.denoised?.[level]?.url;
-    if (url) out[level] = url;
-  }
-  return out;
+function cleanedUrls(rt: MediaRuntime): ResolvedMedia['cleaned'] {
+  return Object.fromEntries(Object.entries(rt.cleaned ?? {}).flatMap(([key, copy]) => (copy.url ? [[key, copy.url]] : [])));
 }
 
 let lastKey = '';
@@ -68,9 +63,7 @@ export function stableResolver(media: Record<string, MediaRuntime>): MediaResolv
     const r = resolveMedia(rt);
     if (!r) continue;
     table.set(id, r);
-    parts.push(
-      `${id}=${r.kind}|${r.videoUrl ?? ''}|${r.audioUrl ?? ''}|${r.peaks?.url ?? ''}|${r.denoised?.light ?? ''}|${r.denoised?.strong ?? ''}`,
-    );
+    parts.push(`${id}=${r.kind}|${r.videoUrl ?? ''}|${r.audioUrl ?? ''}|${r.peaks?.url ?? ''}|${Object.values(r.cleaned ?? {}).join(',')}`);
   }
   const key = parts.sort().join(';');
   if (key !== lastKey) {

@@ -120,14 +120,16 @@ export function Segmented<T extends string>({
   options,
   onChange,
   className,
+  label,
 }: {
+  label?: string;
   value: T;
   options: Array<{ value: T; label: ReactNode; title?: string; disabled?: boolean }>;
   onChange: (value: T) => void;
   className?: string;
 }) {
   return (
-    <div className={cn('flex rounded-md bg-surface-2 p-0.5', className)} role="radiogroup">
+    <div className={cn('flex rounded-md bg-surface-2 p-0.5', className)} role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button
           key={o.value}

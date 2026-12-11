@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { migrateProject, ProjectVersionError } from './migrations';
-import { createProject } from './project';
+import { createProject, createShort } from './project';
 
 describe('migrateProject', () => {
   it('accepts a current project unchanged', () => {
@@ -51,7 +51,7 @@ describe('migrateProject', () => {
       ],
     };
     const project = migrateProject(JSON.parse(JSON.stringify(v1)));
-    expect(project.schemaVersion).toBe(7);
+    expect(project.schemaVersion).toBe(8);
     const [video, audio] = project.shorts[0]!.tracks;
     expect(video!.transitions).toEqual([]);
     const clip = video!.items[0]!;
@@ -64,7 +64,7 @@ describe('migrateProject', () => {
     expect(text.style).toMatchObject({ font: 'Montserrat', weight: 800, size: 96, strokes: [], highlightWords: [] });
     expect(text.style.highlight.color).toBe('#ffd400');
     expect(text.animation).toEqual({ in: null, out: null, loop: null });
-    expect(sound).toMatchObject({ volumeDb: 0, pan: 0, fadeIn: 0, fadeOut: 0, denoise: 'off', keyframes: {} });
+    expect(sound).toMatchObject({ volumeDb: 0, pan: 0, fadeIn: 0, fadeOut: 0, keyframes: {} });
     expect(sound.duck).toMatchObject({ enabled: false, amountDb: -12 });
   });
 
@@ -84,7 +84,7 @@ describe('migrateProject', () => {
       ],
     };
     const project = migrateProject(JSON.parse(JSON.stringify(v3)));
-    expect(project.schemaVersion).toBe(7);
+    expect(project.schemaVersion).toBe(8);
     const short = project.shorts[0]!;
     expect(short.templateRef).toBeUndefined();
     expect(short.profileRef).toBeUndefined();
@@ -97,5 +97,48 @@ describe('migrateProject', () => {
   it('rejects invalid content after migration', () => {
     const project = { ...createProject(), shorts: [{ id: '', name: 'bad' }] };
     expect(() => migrateProject(project)).toThrow();
+  });
+
+  it('turns noise reduction and the old single grade of a v7 file into effects', () => {
+    const clip = { id: 'a1', start: 0, duration: 1_000_000, mediaId: 'm1', sourceIn: 0 };
+    const v7 = {
+      ...JSON.parse(JSON.stringify(createProject('Old'))),
+      schemaVersion: 7,
+    };
+    v7.shorts = [
+      {
+        ...JSON.parse(JSON.stringify(createShort('One'))),
+        tracks: [
+          {
+            id: 't1',
+            kind: 'video',
+            name: 'Video',
+            items: [
+              {
+                ...clip,
+                id: 'v1',
+                type: 'video',
+                effects: [
+                  { id: 'g', type: 'grade', params: { exposure: 0.5, curveRgb: '0,0 1,0.8', saturation: 0, lutData: '', lutAmount: 1 } },
+                  { id: 'b', type: 'blur', params: {} },
+                ],
+                keyframes: { 'effects.g.liftL': [{ t: 0, v: 0.2 }] },
+              },
+            ],
+          },
+          { id: 't2', kind: 'audio', name: 'Audio', items: [{ ...clip, type: 'audio', denoise: 'strong' }] },
+        ],
+      },
+    ];
+    const items = migrateProject(v7).shorts[0]!.tracks.map((t) => t.items[0]!);
+    const picture = items[0]!;
+    const sound = items[1]!;
+    if (picture.type === 'audio' || sound.type !== 'audio') throw new Error('wrong items');
+    expect(picture.effects.map((e) => e.type)).toEqual(['colour-correction', 'colour-wheels', 'colour-curves', 'blur']);
+    expect(picture.effects[0]!.params).toMatchObject({ exposure: 0.5 });
+    const wheels = picture.effects[1]!.id;
+    expect(Object.keys(picture.keyframes)).toEqual([`effects.${wheels}.liftL`]);
+    expect(sound.effects).toMatchObject([{ type: 'noise-reduction', enabled: true, params: { level: 'strong' } }]);
+    expect('denoise' in sound).toBe(false);
   });
 });

@@ -65,7 +65,7 @@ const ExportMediaRefSchema = z.object({
   audioUrl: mediaUrl.nullable(),
   durationMicros: z.number().nonnegative().nullable(),
   peaks: z.object({ url: mediaUrl, perSecond: z.number().positive() }).nullable(),
-  denoised: z.object({ light: mediaUrl.optional(), strong: mediaUrl.optional() }),
+  cleaned: z.record(z.string().max(200), mediaUrl),
 });
 const ExportOptionsSchema = z.object({
   preset: z.enum(PLATFORM_PRESETS.map((p) => p.id) as [string, ...string[]]),

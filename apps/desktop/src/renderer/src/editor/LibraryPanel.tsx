@@ -27,17 +27,7 @@ import { Plus, Search, Trash2, X } from 'lucide-react';
 import { rasterizeCard } from '@clipper/render';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useContent } from '../state/content';
-import {
-  activeShort,
-  addEffectTo,
-  addSoundEffect,
-  addGraphic,
-  addHeadline,
-  addTextFromPreset,
-  addTransitionAt,
-  applyEffectPresetTo,
-  useEditor,
-} from '../state/editor';
+import { activeShort, addGraphic, addHeadline, addTextFromPreset, useEditor } from '../state/editor';
 import { shortTime } from '../state/playback';
 import { removePreset, saveTextPreset, useTextLibraryTab, usePresets } from '../state/presets';
 import { addTemplateText, useAllTemplates } from '../state/templates';
@@ -49,7 +39,7 @@ import { AnimatedTextCard, animationNames, type PreviewText } from './TextPrevie
 import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, SOUND_EFFECT_DRAG_TYPE, TRANSITION_DRAG_TYPE } from './drag-types';
 import { ColourFilterTiles, ToneFilterTiles, toneChoices, useColourLooks } from './FilterTiles';
 import { SideSwitch, useLibrarySide } from './LibrarySide';
-import { effectSound, transitionSound, type SoundPicture } from './previews/sound';
+import { effectSound, transitionSound, type SoundPicture, sketchSound, SOUND_DEMO } from './previews/sound';
 import { SoundTile } from './previews/SoundTile';
 import { effectPainter, transitionPainter } from './previews/painters';
 import { PreviewTile } from './previews/PreviewTile';
@@ -143,7 +133,7 @@ function TextCard({
   );
 }
 
-/** The first tile of the Text tab: plain text of your own, to type and style in the Inspector. */
+/** The first tile of the Text tab: plain text of your own, to type and style in Properties. */
 function CustomTextTile() {
   return (
     <div>
@@ -157,7 +147,7 @@ function CustomTextTile() {
             playhead(),
           )
         }
-        title="Add your own text at the playhead, then type it and choose the font, size and look in the Inspector"
+        title="Add your own text at the playhead, then type it and choose the font, size and look in Properties"
         className="flex aspect-[2/1] w-full items-center justify-center gap-2 rounded-md border border-dashed border-accent/60 bg-accent/10 text-text hover:border-accent hover:bg-accent/20"
       >
         <span className="text-xl leading-none font-semibold">Aa</span>
@@ -434,7 +424,7 @@ function SavedStyles({
       </button>
       {saved.length === 0 && (
         <p className="mb-2 rounded-md border border-dashed border-border p-3 text-center text-[11px] text-subtle">
-          Nothing saved yet. Select a text on the timeline and save its style here, or use the bookmark in the Inspector.
+          Nothing saved yet. Select a text on the timeline and save its style here, or use the bookmark in Properties.
         </p>
       )}
       {saved.length > 0 && (
@@ -571,11 +561,10 @@ function PresetTile({ preset, onRemove }: { preset: EffectStackPreset; onRemove?
       <PreviewTile
         name={preset.name}
         description={`${preset.effects.length} effect${preset.effects.length === 1 ? '' : 's'}`}
-        label={`Apply ${preset.name} to the selected clips`}
+        label={`${preset.name} preset`}
         paint={effectPainter(preset.effects)}
         dragType={EFFECT_PRESET_DRAG_TYPE}
         dragValue={preset.id}
-        onAdd={() => applyEffectPresetTo(preset, playhead())}
       />
       {onRemove && (
         <IconButton
@@ -645,15 +634,13 @@ export function EffectsLibrary() {
       <SideSwitch list="effects" />
       <SearchBox label="Search effects" value={query} onChange={setQuery} />
       <p className="mb-2 px-0.5 text-[11px] text-subtle">
-        {sound
-          ? 'Click to add it to the selected sound, or the one at the playhead, or drag it onto a clip.'
-          : 'Hover to watch. Click to add it to the selected clip, or the one at the playhead, or drag it onto a clip.'}
+        {sound ? 'Drag one onto a clip on the timeline.' : 'Hover to watch. Drag one onto a clip on the timeline.'}
       </p>
       {none && <p className="px-0.5 py-4 text-center text-xs text-subtle">No effect matches “{query.trim()}”.</p>}
       {!query.trim() && <JumpBar groups={jumps} />}
       {filters.length > 0 && (
         <Group id="filters" title="Filters">
-          <p className="mb-1.5 px-0.5 text-[11px] text-subtle">One filter per clip; None takes it off.</p>
+          <p className="mb-1.5 px-0.5 text-[11px] text-subtle">One filter per clip: dragging another on replaces it.</p>
           <div className={TILE_GRID}>{sound ? <ToneFilterTiles tones={filters} /> : <ColourFilterTiles looks={filters} />}</div>
         </Group>
       )}
@@ -677,6 +664,13 @@ export function EffectsLibrary() {
       )}
       {shown.map((g) => (
         <Group key={g.id} id={g.id} title={g.label}>
+          {g.id === 'advanced' && (
+            <p className="mb-1.5 px-0.5 text-[11px] text-subtle">
+              {sound
+                ? 'Mixing and clean-up tools. Add one and its controls appear in Properties, under Sound effects.'
+                : 'Colour tools. Add one and its controls appear in Properties, under Effects.'}
+            </p>
+          )}
           <div className={TILE_GRID}>
             {g.list.map((d: EffectDef) =>
               sound ? (
@@ -684,22 +678,24 @@ export function EffectsLibrary() {
                   key={d.type}
                   name={d.name}
                   description={d.description}
-                  label={`Add ${d.name} to the selected sound`}
-                  sound={soundOf(`fx:${d.type}`, () => effectSound([{ type: d.type, params: defaultParams(d.params) }]))}
+                  label={`${d.name} sound effect`}
+                  sound={soundOf(
+                    `fx:${d.type}`,
+                    sketchSound(d.type) ??
+                      (() => effectSound([{ type: d.type, params: { ...defaultParams(d.params), ...SOUND_DEMO[d.type] } }])),
+                  )}
                   dragType={SOUND_EFFECT_DRAG_TYPE}
                   dragValue={d.type}
-                  onAdd={() => addSoundEffect(d.type, playhead())}
                 />
               ) : (
                 <PreviewTile
                   key={d.type}
                   name={d.name}
                   description={d.description}
-                  label={`Add ${d.name} to the selected clips`}
+                  label={`${d.name} effect`}
                   paint={effectPainter([{ type: d.type, enabled: true, params: {} }])}
                   dragType={EFFECT_DRAG_TYPE}
                   dragValue={d.type}
-                  onAdd={() => addEffectTo(d.type, playhead())}
                 />
               ),
             )}
@@ -722,8 +718,8 @@ export function TransitionsLibrary() {
       <SearchBox label="Search transitions" value={query} onChange={setQuery} />
       <p className="mb-2 px-0.5 text-[11px] text-subtle">
         {side === 'audio'
-          ? 'Click to use the cut nearest the playhead, or drag onto a cut between sounds. Ctrl+Shift+D adds a cross-fade.'
-          : 'Hover to watch. Click to use the cut nearest the playhead, or drag onto a cut. Ctrl+D adds a cross dissolve.'}
+          ? 'Drag one onto a cut between sounds. Ctrl+Shift+D adds a cross-fade.'
+          : 'Hover to watch. Drag one onto a cut. Ctrl+D adds a cross dissolve.'}
       </p>
       {!list.length && <p className="px-0.5 py-4 text-center text-xs text-subtle">No transition matches “{query.trim()}”.</p>}
       <div className={TILE_GRID}>
@@ -733,22 +729,20 @@ export function TransitionsLibrary() {
               key={d.type}
               name={d.name}
               description={d.description}
-              label={`Add ${d.name} at the nearest cut`}
+              label={`${d.name} transition`}
               sound={soundOf(`transition:${d.type}`, () => transitionSound(d.type))}
               dragType={TRANSITION_DRAG_TYPE}
               dragValue={d.type}
-              onAdd={() => addTransitionAt(playhead(), d.type)}
             />
           ) : (
             <PreviewTile
               key={d.type}
               name={d.name}
               description={d.description}
-              label={`Add ${d.name} at the nearest cut`}
+              label={`${d.name} transition`}
               paint={transitionPainter(d.type)}
               dragType={TRANSITION_DRAG_TYPE}
               dragValue={d.type}
-              onAdd={() => addTransitionAt(playhead(), d.type)}
             />
           ),
         )}

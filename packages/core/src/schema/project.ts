@@ -13,7 +13,7 @@ import { z } from 'zod';
  * media cache by fingerprint.
  */
 
-export const CURRENT_PROJECT_SCHEMA_VERSION = 7;
+export const CURRENT_PROJECT_SCHEMA_VERSION = 8;
 
 export const RationalSchema = z.object({
   num: z.number().int().positive(),
@@ -37,7 +37,7 @@ export const MediaOriginSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('url'),
     url: z.url(),
-    site: z.enum(['youtube', 'twitch', 'kick']),
+    site: z.enum(['youtube', 'twitch', 'kick', 'soundcloud', 'vimeo', 'bandcamp', 'mixcloud', 'file']),
     /** Seconds into the original video, when only a section was downloaded. */
     section: z.object({ start: z.number().nonnegative(), end: z.number().positive() }).optional(),
     /** Where the download was saved. */
@@ -431,8 +431,6 @@ export const AudioItemSchema = ItemBaseSchema.extend({
   pan: z.number().min(-1).max(1).default(0),
   fadeIn: z.number().int().nonnegative().default(0),
   fadeOut: z.number().int().nonnegative().default(0),
-  /** Noise reduction: plays from a cleaned copy made in the background. */
-  denoise: z.enum(['off', 'light', 'strong']).default('off'),
   duck: DuckSchema.prefault({}),
   /** Sound effects and the sound filter, applied in order. */
   effects: z.array(EffectSchema).default([]),

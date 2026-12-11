@@ -1,3 +1,4 @@
+import { COLOUR_TOOLS, isColourTool, type ColourTool } from './colour-tools';
 import { createId } from './ids';
 import { pruneEffectKeyframes, scaleKeyframes } from './keyframes';
 import { newVideoItem } from './project';
@@ -49,7 +50,8 @@ export function setSpeed(short: Short, ids: Iterable<string>, speed: number, fra
     for (const target of sortItems(changed) as SourceItem[]) {
       const current = items.find((i) => i.id === target.id) as SourceItem;
       const sourceLen = current.duration * current.speed;
-      const duration = Math.max(frame, Math.round(sourceLen / s / frame) * frame);
+      // Times are whole microseconds, and a frame (33333.3 at 30 fps) often is not.
+      const duration = Math.max(Math.round(frame), Math.round(Math.round(sourceLen / s / frame) * frame));
       const delta = duration - current.duration;
       const end = itemEnd(current);
       items = items.map((i) => {
@@ -294,9 +296,19 @@ export function newEffect(type: string, params?: Params): Effect {
 }
 
 export function addEffect<T extends EffectsItem>(item: T, effect: Effect, index?: number): T {
+  // Some effects a clip holds only once: adding one again switches the one it has back on.
+  const had = effectDef(effect.type)?.single ? item.effects.find((e) => e.type === effect.type) : undefined;
+  if (had) return updateEffect(item, had.id, (e) => ({ ...e, enabled: true }));
   const effects = [...item.effects];
-  effects.splice(index ?? effects.length, 0, effect);
+  effects.splice(index ?? (isColourTool(effect.type) ? colourPlace(effects, effect.type) : effects.length), 0, effect);
   return { ...item, effects };
+}
+
+/** Colour tools go ahead of the other effects, in the order they work, so filters and effects see the corrected picture. */
+function colourPlace(effects: readonly Effect[], type: ColourTool): number {
+  const rank = (t: string): number => (isColourTool(t) ? COLOUR_TOOLS.indexOf(t) : COLOUR_TOOLS.length);
+  const at = effects.findIndex((e) => rank(e.type) > rank(type));
+  return at < 0 ? effects.length : at;
 }
 
 export function removeEffect<T extends EffectsItem>(item: T, effectId: string): T {
@@ -330,8 +342,8 @@ export function applyEffectStack<T extends EffectsItem>(
     scope: e.scope ?? 'all',
     params: { ...e.params },
   }));
-  // A clip has one colour grade and one blend mode: a preset that brings its own replaces them.
-  const single = new Set(copies.filter((c) => effectDef(c.type)?.hidden).map((c) => c.type));
+  // Where a clip holds only one of something (a colour tool, the blend mode), the preset's own replaces it.
+  const single = new Set(copies.filter((c) => effectDef(c.type)?.single).map((c) => c.type));
   const base = append ? { ...item, effects: item.effects.filter((e) => !single.has(e.type)) } : removeAllEffects(item);
   return { ...base, effects: [...base.effects, ...copies] };
 }

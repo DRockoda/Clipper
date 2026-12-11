@@ -1,5 +1,5 @@
 import { dbToGain } from '@clipper/playback';
-import { keyframeTimes, layoutLabel, type Item, type MediaAsset, effectDef } from '@clipper/core';
+import { keyframeTimes, layoutLabel, type Item, type MediaAsset, effectDef, isColourTool } from '@clipper/core';
 import { cn } from '@clipper/ui';
 import { Link2, Music, Snowflake, Type } from 'lucide-react';
 import { memo, useEffect, useRef } from 'react';
@@ -144,8 +144,8 @@ function clipBadges(item: Item): string[] {
     else if (item.speed !== 1) out.push(`${Math.round(item.speed * 100) / 100}×`);
   }
   if (item.type !== 'audio') {
-    const active = item.effects.filter((e) => e.enabled && !effectDef(e.type)?.hidden).length;
-    if (item.effects.some((e) => e.enabled && e.type === 'grade')) out.push('Colour');
+    const active = item.effects.filter((e) => e.enabled && !effectDef(e.type)?.hidden && !isColourTool(e.type)).length;
+    if (item.effects.some((e) => e.enabled && isColourTool(e.type))) out.push('Colour');
     if (active) out.push(`fx${active > 1 ? ` ${active}` : ''}`);
   }
   return out;

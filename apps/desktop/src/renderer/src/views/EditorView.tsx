@@ -4,7 +4,7 @@ import { ContextMenuHost } from '../editor/ContextMenu';
 import { Notices, UnsavedPrompt } from '../editor/Dialogs';
 import { ExportDialog } from '../editor/ExportDialog';
 import { ExportQueue } from '../editor/ExportQueue';
-import { LinkImportDialog } from '../editor/LinkImportDialog';
+import { AddMediaDialog } from '../editor/AddMediaDialog';
 import { PreviewPanel } from '../editor/PreviewPanel';
 import { Inspector } from '../editor/Inspector';
 import { SidePanel } from '../editor/SidePanel';
@@ -55,7 +55,7 @@ export function EditorView() {
     <>
       {hasDoc ? <Workspace /> : <WelcomeView />}
       {dialog === 'export' && hasDoc && <ExportDialog onClose={() => openDialog(null)} />}
-      {dialog === 'link' && hasDoc && <LinkImportDialog onClose={() => openDialog(null)} />}
+      {dialog === 'link' && hasDoc && <AddMediaDialog onClose={() => openDialog(null)} />}
       {hasDoc && <TemplateDialogs />}
       <ContextMenuHost />
       <UnsavedPrompt />

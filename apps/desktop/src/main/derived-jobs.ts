@@ -1,4 +1,5 @@
-import { denoisedPath, makeDenoisedCopy, makeSeekCopy, type DenoiseLevel, type IngestResult, type IngestTools } from '@clipper/media';
+import { cleanupKey, type CleanupStep } from '@clipper/core';
+import { cleanedPath, makeCleanedCopy, makeSeekCopy, type IngestResult, type IngestTools } from '@clipper/media';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { DerivedEvent } from '../shared/ipc';
@@ -13,7 +14,7 @@ interface DerivedDeps {
 }
 
 interface Job {
-  /** Unique per output: `seek:<fp>` or `denoise-light:<fp>`. */
+  /** Unique per output: `seek:<fp>` or `clean-<steps>:<fp>`. */
   key: string;
   fingerprint: string;
   run: (signal: AbortSignal) => Promise<void>;
@@ -22,7 +23,7 @@ interface Job {
 
 /**
  * Background queue for derived files: seek-friendly copies (docs/adr/0002) and cleaned audio
- * (noise reduction). One job at a time, at low process priority, so editing stays smooth while a
+ * (noise reduction and the other clean-up effects). One job at a time, at low process priority, so editing stays smooth while a
  * long podcast is re-encoded.
  */
 export class DerivedJobs {
@@ -57,29 +58,29 @@ export class DerivedJobs {
     return true;
   }
 
-  /** Queues a noise-reduced copy of a file's sound. Already-made copies are announced at once. */
-  enqueueDenoise(result: IngestResult, level: DenoiseLevel): void {
+  /** Queues a cleaned copy of a file's sound. Already-made copies are announced at once. */
+  enqueueCleanup(result: IngestResult, steps: readonly CleanupStep[]): void {
     const { fingerprint } = result;
     const name = basename(result.source);
+    const key = cleanupKey(steps);
+    const ready = (path: string): void =>
+      this.deps.emit({ type: 'clean-ready', fingerprint, key, audio: this.deps.registry.register(path, `${name} (cleaned)`) });
     // Made in an earlier session: no need to wait behind other jobs.
-    const done = denoisedPath(this.deps.cacheRoot(), fingerprint, level);
-    if (existsSync(done)) {
-      this.deps.emit({ type: 'denoise-ready', fingerprint, level, audio: this.deps.registry.register(done, `${name} (cleaned)`) });
-      return;
-    }
+    const done = cleanedPath(this.deps.cacheRoot(), fingerprint, steps);
+    if (existsSync(done)) return ready(done);
     this.add({
-      key: `denoise-${level}:${fingerprint}`,
+      key: `clean-${key}:${fingerprint}`,
       fingerprint,
       run: async (signal) => {
         const t0 = performance.now();
-        const path = await makeDenoisedCopy(result, this.deps.tools(), this.deps.cacheRoot(), level, {
+        const path = await makeCleanedCopy(result, this.deps.tools(), this.deps.cacheRoot(), steps, {
           signal,
-          onProgress: throttle((fraction) => this.deps.emit({ type: 'denoise-progress', fingerprint, level, fraction })),
+          onProgress: throttle((fraction) => this.deps.emit({ type: 'clean-progress', fingerprint, key, fraction })),
         });
-        log.info(`${level} noise reduction for ${name} took ${Math.round(performance.now() - t0)} ms`);
-        this.deps.emit({ type: 'denoise-ready', fingerprint, level, audio: this.deps.registry.register(path, `${name} (cleaned)`) });
+        log.info(`audio clean-up ${key} for ${name} took ${Math.round(performance.now() - t0)} ms`);
+        ready(path);
       },
-      fail: (message) => this.deps.emit({ type: 'denoise-error', fingerprint, level, message }),
+      fail: (message) => this.deps.emit({ type: 'clean-error', fingerprint, key, message }),
     });
   }
 

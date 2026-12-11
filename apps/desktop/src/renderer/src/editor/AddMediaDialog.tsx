@@ -1,13 +1,24 @@
 import { formatClock, parseClock } from '@clipper/core';
 import { Badge, Button, cn, ProgressBar, Toggle } from '@clipper/ui';
-import { CheckCircle2, Download, Flame, Link2, LoaderCircle, ShieldCheck } from 'lucide-react';
-import { useRef, useState } from 'react';
-import type { LinkChapter, LinkHeatPoint, LinkProbe, LinkQuality, LinkSite, ToolsStatus } from '../../../shared/ipc';
-import { errorText, notify } from '../state/editor';
+import { CheckCircle2, Download, Flame, Link2, LoaderCircle, ShieldCheck, Upload } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { create } from 'zustand';
+import type { LinkChapter, LinkHeatPoint, LinkProbe, LinkQuality, LinkSite } from '../../../shared/ipc';
+import { errorText, importFiles, notify } from '../state/editor';
 import { updateSettings, useServices } from '../state/services';
+import { useApp } from '../store';
 import { Modal, Segmented, SectionTitle } from './common';
 
-export const SITE_NAME: Record<LinkSite, string> = { youtube: 'YouTube', twitch: 'Twitch', kick: 'Kick' };
+export const SITE_NAME: Record<LinkSite, string> = {
+  youtube: 'YouTube',
+  twitch: 'Twitch',
+  kick: 'Kick',
+  soundcloud: 'SoundCloud',
+  vimeo: 'Vimeo',
+  bandcamp: 'Bandcamp',
+  mixcloud: 'Mixcloud',
+  file: 'Web link',
+};
 
 /** Long videos open with "only a part" switched on. */
 const SECTION_BY_DEFAULT_SEC = 10 * 60;
@@ -19,17 +30,88 @@ interface Range {
 }
 
 /**
- * Paste a YouTube, Twitch or Kick link, pick a quality and optionally a part of it, and queue the
- * download. The first time, it shows the rights notice and installs yt-dlp and Deno.
+ * `audio`: the popup was opened to bring in sound, so links download as sound only. `link`: what is in the link field, kept
+ * so that a link pasted before the tools were set up is still there after.
  */
-export function LinkImportDialog({ onClose }: { onClose: () => void }) {
-  const accepted = useServices((s) => s.settings.linkRightsAccepted);
-  const tools = useServices((s) => s.tools);
-  if (!accepted || !tools?.ready) return <SetupDialog accepted={accepted} tools={tools} onClose={onClose} />;
-  return <LookupDialog onClose={onClose} />;
+const useAddMedia = create<{ audio: boolean; link: string }>(() => ({ audio: false, link: '' }));
+
+export function openAddMedia(audio = false): void {
+  useAddMedia.setState({ audio });
+  useApp.getState().openDialog('link');
 }
 
-function SetupDialog({ accepted, tools, onClose }: { accepted: boolean; tools: ToolsStatus | null; onClose: () => void }) {
+/**
+ * Add media: choose or drop files, or paste a link, pick a quality and optionally a part of it, and queue the download.
+ * The first time a link is used it shows the rights notice and installs yt-dlp and Deno.
+ */
+export function AddMediaDialog({ onClose }: { onClose: () => void }) {
+  const audio = useAddMedia((s) => s.audio);
+  const accepted = useServices((s) => s.settings.linkRightsAccepted);
+  const tools = useServices((s) => s.tools);
+  const ready = accepted && !!tools?.ready;
+  const close = (): void => {
+    useAddMedia.setState({ audio: false, link: '' });
+    onClose();
+  };
+
+  // Files dropped anywhere are imported by the editor; the popup only has to get out of the way.
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    const onDrop = (e: DragEvent): void => {
+      if (e.dataTransfer?.types.includes('Files')) latest.current();
+    };
+    window.addEventListener('drop', onDrop);
+    return () => window.removeEventListener('drop', onDrop);
+  }, []);
+
+  return ready ? <LinkLookup audio={audio} onClose={close} /> : <LinkSetup audio={audio} onClose={close} />;
+}
+
+/** The upload box and the "or paste a link" divider that open the popup. */
+function UploadBox({ onClose }: { onClose: () => void }) {
+  const [over, setOver] = useState(false);
+  const choose = async (): Promise<void> => {
+    const paths = await window.clipper.media.pick();
+    if (!paths.length) return;
+    onClose();
+    await importFiles(paths);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        data-upload
+        onClick={() => void choose()}
+        onDragEnter={() => setOver(true)}
+        onDragLeave={() => setOver(false)}
+        className={cn(
+          'flex w-full flex-col items-center gap-2 rounded-lg border-2 border-dashed px-4 py-7 text-center transition-colors',
+          over ? 'border-accent bg-accent-soft' : 'border-border-strong bg-surface-2 hover:border-accent',
+        )}
+      >
+        <span className="flex size-10 items-center justify-center rounded-full bg-accent text-accent-fg">
+          <Upload size={18} aria-hidden />
+        </span>
+        <span className="text-[13px] font-semibold text-text">Upload or drag files here</span>
+        <span className="text-[11px] text-subtle">Video, audio and pictures</span>
+      </button>
+      <div className="flex items-center gap-2 text-[11px] text-subtle">
+        <span className="h-px flex-1 bg-border" />
+        or paste a link
+        <span className="h-px flex-1 bg-border" />
+      </div>
+    </>
+  );
+}
+
+const linkPrompt = (audio: boolean): string =>
+  audio ? 'Paste a YouTube, SoundCloud or audio file link' : 'Paste a YouTube, Twitch, Kick or video link';
+
+function LinkSetup({ audio, onClose }: { audio: boolean; onClose: () => void }) {
+  const accepted = useServices((s) => s.settings.linkRightsAccepted);
+  const tools = useServices((s) => s.tools);
+  const link = useAddMedia((s) => s.link);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const working = starting || tools?.state === 'installing' || tools?.state === 'checking';
@@ -51,21 +133,28 @@ function SetupDialog({ accepted, tools, onClose }: { accepted: boolean; tools: T
 
   return (
     <Modal
-      title="Import from a link"
+      title="Add media"
       size="lg"
       onClose={onClose}
       footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {working ? 'Close' : 'Cancel'}
-          </Button>
-          <Button variant="primary" disabled={working} onClick={() => void start()}>
-            {failed ? 'Try again' : accepted ? 'Set up' : 'Agree and set up'}
-          </Button>
-        </>
+        <Button variant="ghost" onClick={onClose}>
+          {working ? 'Close' : 'Cancel'}
+        </Button>
       }
     >
       <div className="space-y-4">
+        <UploadBox onClose={onClose} />
+        <label className="flex h-8 items-center gap-2 rounded-md border border-border bg-surface-2 px-2 focus-within:border-accent">
+          <Link2 size={14} className="shrink-0 text-subtle" />
+          <input
+            aria-label="Link"
+            placeholder={linkPrompt(audio)}
+            className="h-full min-w-0 flex-1 bg-transparent text-text outline-none"
+            value={link}
+            onChange={(e) => useAddMedia.setState({ link: e.target.value })}
+          />
+        </label>
+        <p className="text-xs">The first link needs the set-up below, once.</p>
         {!accepted && (
           <section className="flex gap-3 rounded-md border border-border bg-surface-2 p-3">
             <ShieldCheck size={18} className="mt-0.5 shrink-0 text-accent-text" />
@@ -111,12 +200,16 @@ function SetupDialog({ accepted, tools, onClose }: { accepted: boolean; tools: T
           </div>
         )}
         {failed && !working && <p className="text-xs text-danger">{failed}</p>}
+        <Button variant="primary" className="w-full" disabled={working} onClick={() => void start()}>
+          {failed ? 'Try again' : accepted ? 'Set up' : 'Agree and set up'}
+        </Button>
       </div>
     </Modal>
   );
 }
 
-const QUALITY_LABEL: Record<LinkQuality, string> = { best: 'Best', '1080': '1080p', '720': '720p', audio: 'Audio only' };
+/** A link straight to a sound file. */
+const SOUND_FILE = /\.(?:mp3|m4a|aac|wav|ogg|opus|flac)(?:$|[?#])/i;
 
 function qualityOptions(probe: LinkProbe): Array<{ value: LinkQuality; label: string; title?: string; disabled?: boolean }> {
   const top = probe.heights[0] ?? 0;
@@ -149,10 +242,11 @@ function around(center: number, length: number, duration: number): Range {
   return { start, end: Math.min(duration, start + len) };
 }
 
-function LookupDialog({ onClose }: { onClose: () => void }) {
+function LinkLookup({ audio, onClose }: { audio: boolean; onClose: () => void }) {
   const preferred = useServices((s) => s.settings.linkQuality);
   const folder = useServices((s) => s.settings.downloadsFolder);
-  const [url, setUrl] = useState('');
+  const url = useAddMedia((s) => s.link);
+  const setUrl = (link: string): void => useAddMedia.setState({ link });
   const [probing, setProbing] = useState(false);
   const [probe, setProbe] = useState<LinkProbe | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -175,7 +269,9 @@ function LookupDialog({ onClose }: { onClose: () => void }) {
       const p = await window.clipper.links.probe(link);
       if (id !== request.current) return;
       setProbe(p);
-      setQuality(pickQuality(preferred, p));
+      // A link with no picture, or any link when sound is what is wanted, downloads as sound.
+      const soundOnly = p.hasAudio && (p.site === 'file' ? SOUND_FILE.test(link) : audio || p.heights.length === 0);
+      setQuality(soundOnly ? 'audio' : pickQuality(preferred, p));
       const d = p.durationSec;
       setSectionOn(d !== null && d > SECTION_BY_DEFAULT_SEC);
       setRange(
@@ -196,7 +292,8 @@ function LookupDialog({ onClose }: { onClose: () => void }) {
     setError(null);
     try {
       await window.clipper.links.enqueue(url.trim(), quality, sectionOn ? range : null);
-      if (quality !== preferred) void updateSettings({ linkQuality: quality });
+      // The quality to start with next time is the one chosen for a video.
+      if (quality !== preferred && quality !== 'audio') void updateSettings({ linkQuality: quality });
       notify(`Downloading “${probe.title}”. It is added to the project when it finishes.`);
       onClose();
     } catch (err) {
@@ -209,7 +306,7 @@ function LookupDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal
-      title="Import from a link"
+      title="Add media"
       size="lg"
       onClose={onClose}
       footer={
@@ -225,6 +322,7 @@ function LookupDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="space-y-4">
+        <UploadBox onClose={onClose} />
         <form
           className="flex gap-2"
           onSubmit={(e) => {
@@ -237,14 +335,14 @@ function LookupDialog({ onClose }: { onClose: () => void }) {
             <input
               autoFocus
               className="min-w-0 flex-1 bg-transparent text-[13px] text-text outline-none placeholder:text-subtle"
-              placeholder="Paste a YouTube, Twitch or Kick link"
+              placeholder={linkPrompt(audio)}
               value={url}
               spellCheck={false}
               onChange={(e) => {
                 setUrl(e.target.value);
                 if (probe) setProbe(null);
               }}
-              aria-label="Video link"
+              aria-label="Link"
             />
           </label>
           <Button
@@ -523,5 +621,3 @@ function TimeInput({ label, value, onCommit }: { label: string; value: number; o
     </label>
   );
 }
-
-export { QUALITY_LABEL };

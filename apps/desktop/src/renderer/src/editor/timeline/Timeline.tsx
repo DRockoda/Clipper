@@ -735,6 +735,12 @@ function TimelineBody({ short }: { short: Short }) {
   const onNewRow = (e: React.DragEvent): boolean =>
     !!(e.target as HTMLElement).closest('[data-ghost-row]') || !!laneAt(toContent(e).y)?.ghost;
 
+  /** Dropped on one of several picked clips, it goes on all of them; otherwise only on the clip under the pointer. */
+  const onlyThis = (id: string): string | undefined => {
+    const picked = useEditor.getState().selection;
+    return picked.length > 1 && picked.includes(id) ? undefined : id;
+  };
+
   const onDrop = (e: React.DragEvent): void => {
     const toNewRows = onNewRow(e);
     setMediaDrag(null);
@@ -749,9 +755,10 @@ function TimelineBody({ short }: { short: Short }) {
       if (!id) return;
       e.preventDefault();
       setMode('timeline');
-      if (soundFx) addSoundEffect(soundFx, 0, id);
-      else applySoundFilter(soundFilter, 0, id);
-      select([id]);
+      const on = onlyThis(id);
+      if (soundFx) addSoundEffect(soundFx, 0, on);
+      else applySoundFilter(soundFilter, 0, on);
+      if (on) select([id]);
       return;
     }
     const fx = e.dataTransfer.getData(EFFECT_DRAG_TYPE);
@@ -762,15 +769,16 @@ function TimelineBody({ short }: { short: Short }) {
       if (!id) return;
       e.preventDefault();
       setMode('timeline');
-      if (look) applyLook(look, 0, id);
-      else if (fx) addEffectTo(fx, 0, id);
+      const on = onlyThis(id);
+      if (look) applyLook(look, 0, on);
+      else if (fx) addEffectTo(fx, 0, on);
       else {
         const preset =
           usePresets.getState().effects.find((p) => p.id === fxPreset) ??
           useContent.getState().library.effectPresets.find((p) => p.id === fxPreset);
-        if (preset) applyEffectPresetTo(preset, 0, id);
+        if (preset) applyEffectPresetTo(preset, 0, on);
       }
-      select([id]);
+      if (on) select([id]);
       return;
     }
     if (e.dataTransfer.types.includes(TRANSITION_DRAG_TYPE)) {

@@ -1,3 +1,4 @@
+import { CLEANUP_LEVELS, type CleanupType } from '../cleanup';
 import type { EffectCategory, EffectDef } from './effects';
 import { n, select } from './helpers';
 import type { NumberParam } from './params';
@@ -36,7 +37,60 @@ export const AUDIO_FILTERS: Array<[string, string]> = [
   ['lofi', 'Lo-fi'],
 ];
 
+/** A clean-up step: its only setting is how hard it works. */
+const cleanup = (type: CleanupType, name: string, label: string, description: string): EffectDef => ({
+  ...fx(type, name, 'advanced', description, [
+    select('level', label, [...CLEANUP_LEVELS[type]] as Array<[string, string]>, CLEANUP_LEVELS[type][0]![0]),
+  ]),
+  single: true,
+  cleanup: true,
+});
+
+const decibels = (key: string, label: string, min: number, max: number, def: number): NumberParam =>
+  knob(key, label, min, max, def, { step: 0.5, unit: 'dB' });
+
+/** Mixing tools for the sound, kept apart from the effects that are for fun. */
+const ADVANCED_AUDIO: EffectDef[] = [
+  cleanup('noise-reduction', 'Noise reduction', 'Strength', 'Takes out steady hiss, fans and room noise.'),
+  cleanup('noise-gate', 'Noise gate', 'Strength', 'Quietens what is left between words: breaths, keyboard, room.'),
+  cleanup('auto-gain', 'Auto gain', 'Strength', 'Evens out the volume, so quiet and loud parts sit close together.'),
+  cleanup('de-esser', 'De-esser', 'Strength', 'Softens sharp s and sh sounds.'),
+  cleanup('hum-removal', 'Hum removal', 'Mains', 'Removes the low buzz picked up from mains electricity.'),
+  cleanup('rumble-filter', 'Wind and rumble filter', 'Strength', 'Cuts wind, traffic and handling noise below the voice.'),
+  {
+    ...fx('equaliser', 'Equaliser', 'advanced', 'Turn bass, body, presence and air up or down.', [
+      decibels('low', 'Bass', -12, 12, 0),
+      decibels('lowMid', 'Low mids', -12, 12, 0),
+      decibels('highMid', 'Presence', -12, 12, 0),
+      decibels('high', 'Treble', -12, 12, 0),
+    ]),
+    single: true,
+  },
+  {
+    ...fx('compressor', 'Compressor', 'advanced', 'Holds loud parts down so the whole clip can be louder.', [
+      decibels('threshold', 'Threshold', -50, 0, -22),
+      knob('ratio', 'Ratio', 1, 12, 3, { step: 0.5, unit: 'x' }),
+      decibels('output', 'Output', -12, 12, 0),
+    ]),
+    single: true,
+  },
+  {
+    ...fx('limiter', 'Limiter', 'advanced', 'Makes the sound louder without letting it pass a ceiling.', [
+      decibels('boost', 'Boost', 0, 18, 4),
+      decibels('ceiling', 'Ceiling', -12, 0, -1),
+    ]),
+    single: true,
+  },
+  {
+    ...fx('stereo-width', 'Stereo width', 'advanced', 'From mono, through as recorded, to wider.', [
+      knob('width', 'Width', 0, 2, 1.4, { unit: 'percent' }),
+    ]),
+    single: true,
+  },
+];
+
 export const AUDIO_EFFECTS: EffectDef[] = [
+  ...ADVANCED_AUDIO,
   fx('chipmunk', 'Chipmunk', 'voice', 'A higher, quicker-sounding voice at the same speed.', [
     knob('pitch', 'Pitch', 1.15, 2, 1.55, { unit: 'x' }),
   ]),

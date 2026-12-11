@@ -22,7 +22,7 @@ function resolverFor(media: Record<string, ExportMediaRef>): MediaResolver {
       audioUrl: m.audioUrl,
       durationMicros: m.durationMicros ?? Infinity,
       peaks: m.peaks,
-      denoised: m.denoised,
+      cleaned: m.cleaned,
     });
   }
   return (id) => table.get(id) ?? null;

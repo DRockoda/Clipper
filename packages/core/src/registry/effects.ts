@@ -17,7 +17,7 @@ import { resolveStatic, type ParamDef } from './params';
  */
 
 export type EffectCategory =
-  'blur' | 'color' | 'motion' | 'stylize' | 'distort' | 'fade' | 'key' | 'overlay' | 'voice' | 'space' | 'wobble' | 'tone';
+  'blur' | 'color' | 'motion' | 'stylize' | 'distort' | 'fade' | 'key' | 'overlay' | 'advanced' | 'voice' | 'space' | 'wobble' | 'tone';
 /** 'audio' effects shape the sound; the others change the picture. */
 export type EffectKind = 'pixel' | 'geometry' | 'opacity' | 'composite' | 'audio';
 
@@ -34,6 +34,10 @@ export interface EffectDef {
   stage?: 'post-mask';
   /** Has its own controls in the Inspector, so it is left out of the library and the effects list. */
   hidden?: boolean;
+  /** A clip holds at most one of it. */
+  single?: boolean;
+  /** A sound clean-up step: made into a cleaned copy of the file instead of being applied live (cleanup.ts). */
+  cleanup?: boolean;
 }
 
 const effects = new Map<string, EffectDef>();
@@ -59,6 +63,7 @@ export const EFFECT_CATEGORIES: ReadonlyArray<{ id: EffectCategory; label: strin
   { id: 'distort', label: 'Distort' },
   { id: 'key', label: 'Keying' },
   { id: 'overlay', label: 'Weather and film' },
+  { id: 'advanced', label: 'Advanced' },
   { id: 'voice', label: 'Voice' },
   { id: 'space', label: 'Echo and space' },
   { id: 'wobble', label: 'Wobble' },
@@ -80,11 +85,11 @@ export function effectValues(effect: Effect, item: Item, local: Micros): Record<
   return out;
 }
 
-/** The sound effects switched on for an audio clip, in order, with their settings. */
+/** The live sound effects switched on for an audio clip, in order, with their settings. */
 export function audioEffects(item: AudioItem): Array<{ type: string; params: Record<string, ParamValue> }> {
   return item.effects.flatMap((e) => {
     const def = effects.get(e.type);
-    return e.enabled && def?.kind === 'audio' ? [{ type: e.type, params: resolveStatic(def.params, e.params) }] : [];
+    return e.enabled && def?.kind === 'audio' && !def.cleanup ? [{ type: e.type, params: resolveStatic(def.params, e.params) }] : [];
   });
 }
 

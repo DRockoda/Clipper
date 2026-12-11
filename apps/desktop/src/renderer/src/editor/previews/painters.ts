@@ -1,4 +1,14 @@
-import { addMask, ellipsePoints, newEffect, newMask, VideoItemSchema, type Effect, type Params, type VideoItem } from '@clipper/core';
+import {
+  addMask,
+  ellipsePoints,
+  encodeLut,
+  newEffect,
+  newMask,
+  VideoItemSchema,
+  type Effect,
+  type Params,
+  type VideoItem,
+} from '@clipper/core';
 import { drawFilter, drawStack, drawTransition } from './engine';
 import type { TilePainter } from './PreviewTile';
 
@@ -39,9 +49,30 @@ export const transitionPainter = (type: string): TilePainter =>
 const EFFECT_LOOP = 3;
 const EFFECT_REST: Record<string, number> = { fade: 0.2, dip: 0.15, flash: 0.1, 'punch-in': 1.4, 'ken-burns': 2.2, shake: 0.55 };
 
+/** A small teal-and-orange table, so the LUT tile shows what a LUT does. */
+function demoLut(): string {
+  const size = 9;
+  const rgba = new Uint8Array(size ** 3 * 4);
+  const byte = (v: number): number => Math.round(clamp(v) * 255);
+  for (let b = 0; b < size; b++)
+    for (let g = 0; g < size; g++)
+      for (let r = 0; r < size; r++) {
+        const [x, y, z] = [r / (size - 1), g / (size - 1), b / (size - 1)];
+        const light = x * 0.2126 + y * 0.7152 + z * 0.0722;
+        const warm = (light - 0.45) * 0.45;
+        rgba.set([byte(x + warm), byte(y + 0.02), byte(z - warm), 255], (b * size * size + g * size + r) * 4);
+      }
+  return encodeLut(rgba);
+}
+
 /** Settings that make an effect show on a tile, where its own defaults change nothing. */
 const DEMO: Record<string, Params> = {
   color: { contrast: 0.3, saturation: 0.45, temperature: 0.3 },
+  'colour-correction': { exposure: 0.2, contrast: 0.35, temperature: 0.45, saturation: 0.3, vignette: 0.45 },
+  'colour-wheels': { liftX: -0.55, liftY: -0.45, gainX: 0.5, gainY: 0.3 },
+  'colour-curves': { curveRgb: '0,0 0.28,0.14 0.72,0.88 1,1', curveB: '0,0.12 1,0.86' },
+  'colour-hsl': { hsl_blue_h: -0.8, hsl_green_h: 0.8, hsl_blue_s: 0.6, hsl_red_s: 0.6, hsl_orange_s: 0.5, hsl_yellow_h: -0.6 },
+  'colour-lut': { lutData: demoLut(), lutName: 'Demo' },
 };
 
 type Stack = ReadonlyArray<Pick<Effect, 'type' | 'enabled' | 'params'> & Partial<Pick<Effect, 'scope'>>>;

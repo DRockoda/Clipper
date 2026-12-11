@@ -1,3 +1,4 @@
+import { CLEANUP_TYPES, cleanupSteps } from '@clipper/core';
 import {
   ingestFile,
   isIngestCancelled,
@@ -199,13 +200,19 @@ export function registerIpc({ getWindow, registry, bench }: IpcDeps): { derived:
     }
   });
 
-  handle(IPC.denoise, (_e, fingerprint: unknown, level: unknown) => {
+  handle(IPC.cleanAudio, (_e, fingerprint: unknown, wanted: unknown) => {
     const fp = z.string().min(1).max(200).parse(fingerprint);
-    const lvl = z.enum(['light', 'strong']).parse(level);
+    const asked = z
+      .array(z.object({ type: z.enum(CLEANUP_TYPES), level: z.string().max(20) }))
+      .min(1)
+      .max(CLEANUP_TYPES.length)
+      .parse(wanted);
+    // Rebuilt from the list, so only known settings reach FFmpeg, in the right order.
+    const steps = cleanupSteps(asked.map((s) => ({ type: s.type, enabled: true, params: { level: s.level } })));
     const result = ingested.get(fp);
     if (!result) throw new Error('That file is not imported in this session.');
     if (!result.probe.audio) throw new Error('That file has no sound to clean.');
-    derived.enqueueDenoise(result, lvl);
+    derived.enqueueCleanup(result, steps);
   });
 
   /** Export destinations the user chose in a dialog this session. */

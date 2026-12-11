@@ -1,43 +1,39 @@
 import {
-  addEffect,
   autoGrade,
-  createId,
   cubeToRgba8,
   CURVE_CHANNELS,
-  defaultParams,
   effectDef,
   effectValues,
   encodeLut,
   HSL_BANDS,
-  newEffect,
   parseCube,
-  removeEffect,
+  resolveStatic,
   setPropertyValue,
   setStaticValue,
+  updateEffect,
   WHEELS,
+  type ColourTool,
   type CurveChannel,
+  type Effect,
   type HslBand,
   type NumberParam,
   type VideoItem,
 } from '@clipper/core';
 import { Button, cn, IconButton } from '@clipper/ui';
-import { ChevronDown, ChevronRight, CopyCheck, Eye, RotateCcw, Wand2 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { CopyCheck, Eye, RotateCcw, Wand2 } from 'lucide-react';
+import { useState, useRef, type ReactNode } from 'react';
 import { sampleFrame } from '../../engine/sample-frame';
 import { stableResolver } from '../../engine/source-short';
-import { useColourUi, type ColourTab } from '../../state/colour-ui';
+import { useColourUi } from '../../state/colour-ui';
 import { applyGradeToAll, notify, useEditor } from '../../state/editor';
 import { Segmented } from '../common';
 import { ColourWheel, CurveEditor } from './ColourControls';
 import { KeyframeButton, SliderGesture, useItemEdit, useLocalTime, type ItemEdit } from './fields';
 
-const TABS: Array<{ value: ColourTab; label: string; title: string }> = [
-  { value: 'basic', label: 'Basic', title: 'Light, colour and detail' },
-  { value: 'curves', label: 'Curves', title: 'Tone curves: all channels, red, green, blue' },
-  { value: 'wheels', label: 'Wheels', title: 'Colour wheels for shadows, midtones and highlights' },
-  { value: 'hsl', label: 'HSL', title: 'Change one colour at a time' },
-  { value: 'lut', label: 'LUT', title: 'Use a .cube look made in another app' },
-];
+/**
+ * The controls of the advanced colour effects (Colour correction, Curves, Colour wheels, HSL, LUT). Each is shown inside
+ * its own effect in the Inspector, once the effect is on the clip.
+ */
 
 const BASIC: Array<[string, string[]]> = [
   ['Light', ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks']],
@@ -55,128 +51,95 @@ const CHANNELS: Array<{ value: CurveChannel; label: string; colour: string }> = 
 /** Largest imported table kept in a project; bigger files are resampled to it. */
 const MAX_LUT = 33;
 
-const gradeDef = () => effectDef('grade')!;
-const numberDef = (key: string): NumberParam => gradeDef().params.find((p) => p.key === key) as NumberParam;
-
-/** The advanced colour controls of one video clip. */
-export function ColorSection({ item }: { item: VideoItem }) {
-  const { open, tab } = useColourUi();
+export function ColourToolBody({ item, effect }: { item: VideoItem; effect: Effect }) {
+  const tool = effect.type as ColourTool;
+  const def = effectDef(tool)!;
   const edit = useItemEdit<VideoItem>(item.id);
   const { local } = useLocalTime(item);
-  const grade = item.effects.find((e) => e.type === 'grade');
-  // The id the grade will have once a control is first moved, so keyframe paths exist before the effect does.
-  const [nextId] = useState(() => createId('fx'));
-  const id = grade?.id ?? nextId;
-  const values = grade ? effectValues(grade, item, local) : defaultParams(gradeDef().params);
+  const values = effectValues(effect, item, local);
 
-  /** Edits that create the grade (first in the stack, so filters and effects work on the corrected picture). */
-  const gradeEdit: ItemEdit<VideoItem> = useMemo(
-    () => ({
-      start: edit.start,
-      change: (label, fn, final) =>
-        edit.change(
-          label,
-          (it) => fn(it.effects.some((e) => e.type === 'grade') ? it : addEffect(it, { ...newEffect('grade'), id: nextId }, 0)),
-          final,
-        ),
-    }),
-    [edit, nextId],
-  );
-  const path = (key: string): string => `effects.${id}.${key}`;
+  const numberDef = (key: string): NumberParam => def.params.find((p) => p.key === key) as NumberParam;
+  const path = (key: string): string => `effects.${effect.id}.${key}`;
   const setText = (label: string, patch: Record<string, string>, final: boolean): void =>
-    gradeEdit.change(label, (it) => Object.entries(patch).reduce((acc, [k, v]) => setStaticValue(acc, path(k), v), it), final);
+    edit.change(label, (it) => Object.entries(patch).reduce((acc, [k, v]) => setStaticValue(acc, path(k), v), it), final);
   const setNumbers = (label: string, patch: Record<string, number>, final: boolean): void =>
-    gradeEdit.change(label, (it) => Object.entries(patch).reduce((acc, [k, v]) => setPropertyValue(acc, path(k), local, v), it), final);
+    edit.change(label, (it) => Object.entries(patch).reduce((acc, [k, v]) => setPropertyValue(acc, path(k), local, v), it), final);
+  const reset = (): void =>
+    edit.change(
+      `Reset ${def.name}`,
+      (it) => {
+        const keyframes = { ...it.keyframes };
+        for (const p of def.params) delete keyframes[path(p.key)];
+        return updateEffect({ ...it, keyframes }, effect.id, (e) => ({ ...e, params: resolveStatic(def.params, {}) }));
+      },
+      true,
+    );
 
   const num = (key: string): number => Number(values[key] ?? numberDef(key).default);
   const text = (key: string): string => String(values[key] ?? '');
   const slider = (key: string, label = numberDef(key).label) => (
-    <GradeSlider key={key} item={item} path={path(key)} def={numberDef(key)} label={label} value={num(key)} edit={gradeEdit} />
+    <GradeSlider key={key} item={item} path={path(key)} def={numberDef(key)} label={label} value={num(key)} edit={edit} />
   );
 
   return (
-    <section data-colour>
-      <div className="flex items-center justify-between">
-        <button
-          type="button"
-          aria-expanded={open}
-          className="flex items-center gap-1 text-[11px] font-semibold tracking-wide text-subtle uppercase hover:text-text"
-          onClick={() => useColourUi.setState({ open: !open })}
+    <div className="space-y-2" data-colour={tool}>
+      <div className="flex items-center justify-end gap-0.5">
+        {tool === 'colour-correction' && <AutoButton item={item} local={local} apply={(patch) => setNumbers('Auto colour', patch, true)} />}
+        <IconButton
+          label="Hold to see the original"
+          size="sm"
+          onPointerDown={() => useColourUi.setState({ compareId: item.id })}
+          onPointerUp={() => useColourUi.setState({ compareId: null })}
+          onPointerLeave={() => useColourUi.setState({ compareId: null })}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && useColourUi.setState({ compareId: item.id })}
+          onKeyUp={() => useColourUi.setState({ compareId: null })}
+          onBlur={() => useColourUi.setState({ compareId: null })}
         >
-          {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          Colour
-          {grade && <span className="size-1.5 rounded-full bg-accent" title="This clip has colour changes" />}
-        </button>
-        {open && (
-          <span className="flex items-center">
-            <AutoButton item={item} local={local} apply={(patch) => setNumbers('Auto colour', patch, true)} />
-            <IconButton
-              label="Hold to see the original"
-              size="sm"
-              disabled={!grade}
-              onPointerDown={() => useColourUi.setState({ compareId: item.id })}
-              onPointerUp={() => useColourUi.setState({ compareId: null })}
-              onPointerLeave={() => useColourUi.setState({ compareId: null })}
-              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && useColourUi.setState({ compareId: item.id })}
-              onKeyUp={() => useColourUi.setState({ compareId: null })}
-              onBlur={() => useColourUi.setState({ compareId: null })}
-            >
-              <Eye size={13} />
-            </IconButton>
-            <IconButton label="Use this colour on every clip" size="sm" onClick={() => applyGradeToAll(item.id)}>
-              <CopyCheck size={13} />
-            </IconButton>
-            <IconButton
-              label="Reset colour"
-              size="sm"
-              disabled={!grade}
-              onClick={() => grade && edit.change('Reset colour', (it) => removeEffect(it, grade.id), true)}
-            >
-              <RotateCcw size={13} />
-            </IconButton>
-          </span>
-        )}
+          <Eye size={13} />
+        </IconButton>
+        <IconButton label="Use this colour on every clip" size="sm" onClick={() => applyGradeToAll(item.id)}>
+          <CopyCheck size={13} />
+        </IconButton>
+        <IconButton label={`Reset ${def.name}`} size="sm" onClick={reset}>
+          <RotateCcw size={13} />
+        </IconButton>
       </div>
-      {open && (
-        <div className="mt-2 space-y-2">
-          <Segmented<ColourTab> value={tab} onChange={(t) => useColourUi.setState({ tab: t })} options={TABS} />
-          {tab === 'basic' &&
-            BASIC.map(([title, keys]) => (
-              <div key={title} className="space-y-1.5">
-                <div className="text-[11px] text-subtle">{title}</div>
-                {keys.map((k) => slider(k))}
-              </div>
-            ))}
-          {tab === 'curves' && <Curves text={text} start={edit.start} set={setText} />}
-          {tab === 'wheels' && (
-            <div className="space-y-3">
-              {WHEELS.map((w) => (
-                <div key={w.id} className="space-y-1.5">
-                  <div className="text-center text-[11px] text-subtle">{w.label}</div>
-                  <ColourWheel
-                    label={w.label}
-                    x={num(`${w.id}X`)}
-                    y={num(`${w.id}Y`)}
-                    onStart={edit.start}
-                    onChange={(x, y, final) => setNumbers(`${w.label} colour`, { [`${w.id}X`]: x, [`${w.id}Y`]: y }, final)}
-                  />
-                  {slider(`${w.id}L`, 'Level')}
-                </div>
-              ))}
+
+      {tool === 'colour-correction' &&
+        BASIC.map(([title, keys]) => (
+          <div key={title} className="space-y-1.5">
+            <div className="text-[11px] text-subtle">{title}</div>
+            {keys.map((k) => slider(k))}
+          </div>
+        ))}
+      {tool === 'colour-curves' && <Curves text={text} start={edit.start} set={setText} />}
+      {tool === 'colour-wheels' && (
+        <div className="space-y-3">
+          {WHEELS.map((w) => (
+            <div key={w.id} className="space-y-1.5">
+              <div className="text-center text-[11px] text-subtle">{w.label}</div>
+              <ColourWheel
+                label={w.label}
+                x={num(`${w.id}X`)}
+                y={num(`${w.id}Y`)}
+                onStart={edit.start}
+                onChange={(x, y, final) => setNumbers(`${w.label} colour`, { [`${w.id}X`]: x, [`${w.id}Y`]: y }, final)}
+              />
+              {slider(`${w.id}L`, 'Level')}
             </div>
-          )}
-          {tab === 'hsl' && <Hsl slider={slider} />}
-          {tab === 'lut' && (
-            <Lut
-              name={text('lutName')}
-              loaded={!!text('lutData')}
-              set={(patch) => setText('Imported LUT', patch, true)}
-              strength={slider('lutAmount', 'Strength')}
-            />
-          )}
+          ))}
         </div>
       )}
-    </section>
+      {tool === 'colour-hsl' && <Hsl slider={slider} />}
+      {tool === 'colour-lut' && (
+        <Lut
+          name={text('lutName')}
+          loaded={!!text('lutData')}
+          set={(patch) => setText('Imported LUT', patch, true)}
+          strength={slider('lutAmount', 'Strength')}
+        />
+      )}
+    </div>
   );
 }
 
@@ -266,7 +229,7 @@ function Curves({
   );
 }
 
-function Hsl({ slider }: { slider: (key: string, label?: string) => React.ReactNode }) {
+function Hsl({ slider }: { slider: (key: string, label?: string) => ReactNode }) {
   const [band, setBand] = useState<HslBand>('red');
   return (
     <div className="space-y-2">
@@ -301,7 +264,7 @@ function Lut({
   name: string;
   loaded: boolean;
   set: (patch: Record<string, string>) => void;
-  strength: React.ReactNode;
+  strength: ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const load = async (file: File): Promise<void> => {

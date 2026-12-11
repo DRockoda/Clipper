@@ -74,6 +74,54 @@ export function effectSound(effects: readonly AudioFx[]): Promise<SoundPicture> 
   });
 }
 
+/** The trouble each clean-up tool deals with: what it does to a sample of the voice, before and after. */
+const TROUBLE: Record<string, (v: number, t: number, hiss: number) => [number, number]> = {
+  'noise-reduction': (v, _t, hiss) => [v + hiss * 0.14, v],
+  'noise-gate': (v, _t, hiss) => (Math.abs(v) < 0.03 ? [v + hiss * 0.3, 0] : [v, v]),
+  'auto-gain': (v, t) => [v * (t < 1.2 ? 0.3 : 1.7), v],
+  'de-esser': (v, t, hiss) => {
+    const s = t % 0.5 < 0.07 ? hiss : 0;
+    return [v + s * 0.9, v + s * 0.25];
+  },
+  'hum-removal': (v, t) => [v + 0.2 * Math.sin(2 * Math.PI * 50 * t), v],
+  'rumble-filter': (v, t) => [v + 0.35 * Math.sin(2 * Math.PI * 3 * t), v],
+};
+
+/** Stereo width shows the two sides a little apart: a mono voice itself would look unchanged. */
+const SIDES = 'stereo-width';
+
+/**
+ * The clean-up tools run in FFmpeg, not in the browser, so their tiles are a sketch: the voice with the trouble and the voice
+ * without it, side by side. Null for effects whose tile is the real thing.
+ */
+export function sketchSound(type: string): (() => Promise<SoundPicture>) | null {
+  const trouble = TROUBLE[type];
+  if (!trouble && type !== SIDES) return null;
+  return () =>
+    kept(`sketch:${type}`, async () => {
+      const ctx = new OfflineAudioContext(1, 1, RATE);
+      const clean = voice(ctx, 2.4, 150);
+      const from = clean.getChannelData(0);
+      const sides = [0, 1].map(() => ctx.createBuffer(1, clean.length, RATE));
+      let seed = 0x1d872b41;
+      for (let i = 0; i < clean.length; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+        const [before, after] = trouble
+          ? trouble(from[i]!, i / RATE, seed / 0x80000000)
+          : [from[i]!, (from[i - Math.round(0.11 * RATE)] ?? 0) * 0.75];
+        sides[0]!.getChannelData(0)[i] = before;
+        sides[1]!.getChannelData(0)[i] = after;
+      }
+      return sides;
+    });
+}
+
+/** Settings that make an effect show on its tile, where its own defaults change nothing or very little. */
+export const SOUND_DEMO: Record<string, Record<string, number>> = {
+  equaliser: { low: 10, lowMid: -6, highMid: 8, high: -8 },
+  limiter: { boost: 12, ceiling: -6 },
+};
+
 const CLIP = 1.5;
 const OVERLAP = 0.9;
 

@@ -93,7 +93,7 @@ export async function exportShorts(
         audioUrl: r.audioUrl,
         durationMicros: Number.isFinite(r.durationMicros) ? r.durationMicros : null,
         peaks: r.peaks,
-        denoised: r.denoised ?? {},
+        cleaned: r.cleaned ?? {},
       };
     }
     requests.push({

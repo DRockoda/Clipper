@@ -1,3 +1,4 @@
+import { cleanupKey, type CleanupStep } from '@clipper/core';
 import { rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IngestResult, IngestTools } from './ingest';
@@ -5,21 +6,40 @@ import { runProcess } from './run';
 
 const PROGRESS = ['-progress', 'pipe:1', '-nostats'];
 
-// ------------------------------------------------------------------ noise reduction
+// ------------------------------------------------------------------ clean-up (noise, gate, level, hiss, hum, rumble)
 
-export type DenoiseLevel = 'light' | 'strong';
+/** The FFmpeg filters of one clean-up step. */
+function stepFilter({ type, level }: CleanupStep): string {
+  const strong = level === 'strong';
+  switch (type) {
+    // Narrow notches at the mains frequency and its first harmonics.
+    case 'hum-removal':
+      return [1, 2, 3, 4].map((k) => `bandreject=f=${Number(level) * k}:width_type=h:width=4`).join(',');
+    case 'rumble-filter':
+      return strong ? 'highpass=f=150,highpass=f=150' : 'highpass=f=100';
+    // FFT noise reduction with an adaptive noise floor (`tn=1` follows noise that changes over time, like a fan speeding up).
+    // A gentle high-pass removes rumble first. "Strong" cuts deeper and runs a second, milder pass over what the first leaves.
+    case 'noise-reduction':
+      return strong ? 'highpass=f=90,afftdn=nr=24:nf=-42:tn=1,afftdn=nr=8:nf=-50:tn=1' : 'highpass=f=70,afftdn=nr=12:nf=-50:tn=1';
+    case 'noise-gate':
+      if (level === 'light') return 'agate=threshold=0.01:ratio=2:range=0.12:attack=8:release=220';
+      if (level === 'medium') return 'agate=threshold=0.018:ratio=4:range=0.05:attack=8:release=200';
+      return 'agate=threshold=0.028:ratio=9:range=0.01:attack=6:release=160';
+    case 'de-esser':
+      return strong ? 'deesser=i=0.9:m=0.8' : 'deesser=i=0.4';
+    // Follows the loudness and turns each stretch towards the same peak; a long window is gentle, a short one firm.
+    case 'auto-gain':
+      return strong ? 'dynaudnorm=f=150:g=11:m=15:p=0.9' : 'dynaudnorm=f=250:g=31:m=6:p=0.9';
+  }
+}
 
-/**
- * FFT noise reduction with an adaptive noise floor (`tn=1` follows noise that changes over time,
- * like a fan speeding up). A gentle high-pass removes rumble first. "Strong" cuts deeper and runs
- * a second, milder pass to clean up what the first leaves behind.
- */
-export function denoiseFilter(level: DenoiseLevel): string {
-  return level === 'light' ? 'highpass=f=70,afftdn=nr=12:nf=-50:tn=1' : 'highpass=f=90,afftdn=nr=24:nf=-42:tn=1,afftdn=nr=8:nf=-50:tn=1';
+/** The whole clean-up as one filter chain, in the order the steps are given (cleanupSteps puts them in order). */
+export function cleanupFilter(steps: readonly CleanupStep[]): string {
+  return steps.map(stepFilter).join(',');
 }
 
 /** Cleaned copy of a file's first audio stream: lossless FLAC at 48 kHz, starting at time 0 like the source. */
-export function denoiseArgs(input: string, output: string, level: DenoiseLevel): string[] {
+export function cleanupArgs(input: string, output: string, steps: readonly CleanupStep[]): string[] {
   return [
     '-hide_banner',
     '-y',
@@ -29,7 +49,7 @@ export function denoiseArgs(input: string, output: string, level: DenoiseLevel):
     '0:a:0',
     '-vn',
     '-af',
-    denoiseFilter(level),
+    cleanupFilter(steps),
     '-ar',
     '48000',
     '-c:a',
@@ -39,28 +59,28 @@ export function denoiseArgs(input: string, output: string, level: DenoiseLevel):
   ];
 }
 
-export function denoisedPath(cacheRoot: string, fingerprint: string, level: DenoiseLevel): string {
-  return join(cacheRoot, fingerprint, `denoise-${level}.flac`);
+export function cleanedPath(cacheRoot: string, fingerprint: string, steps: readonly CleanupStep[]): string {
+  return join(cacheRoot, fingerprint, `clean-${cleanupKey(steps)}.flac`);
 }
 
 /**
- * Makes (or finds) the noise-reduced copy of a file's sound in its cache folder. Preview and
- * export both play this copy, so they sound the same (SPEC §6.8).
+ * Makes (or finds) the cleaned copy of a file's sound in its cache folder. Preview and export both play this copy, so they
+ * sound the same (SPEC §6.8).
  */
-export async function makeDenoisedCopy(
+export async function makeCleanedCopy(
   result: Pick<IngestResult, 'fingerprint' | 'playablePath' | 'probe'>,
   tools: IngestTools,
   cacheRoot: string,
-  level: DenoiseLevel,
+  steps: readonly CleanupStep[],
   options: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
 ): Promise<string> {
-  const output = denoisedPath(cacheRoot, result.fingerprint, level);
+  const output = cleanedPath(cacheRoot, result.fingerprint, steps);
   if (await exists(output)) return output;
   // Written under a temporary name and renamed when complete, so a cancelled job never leaves a
   // half file that looks finished.
   const partial = output.replace(/\.flac$/, '.part.flac');
   try {
-    await runProcess(tools.ffmpeg, denoiseArgs(result.playablePath, partial, level), {
+    await runProcess(tools.ffmpeg, cleanupArgs(result.playablePath, partial, steps), {
       durationSec: result.probe.durationSec,
       signal: options.signal,
       onProgress: options.onProgress,

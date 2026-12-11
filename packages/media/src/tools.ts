@@ -48,7 +48,7 @@ export function toolDefs(arch: string = process.arch): Record<ToolId, ToolDef> {
       zipped: false,
       licence: 'Unlicense',
       homepage: 'https://github.com/yt-dlp/yt-dlp',
-      purpose: 'Downloads videos from YouTube, Twitch and Kick links.',
+      purpose: 'Downloads video and sound from links.',
     },
     deno: {
       id: 'deno',

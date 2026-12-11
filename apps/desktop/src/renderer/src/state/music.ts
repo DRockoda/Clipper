@@ -4,36 +4,26 @@ import {
   placeAudioTrack,
   shortCredits,
   shortDuration,
-  type DurationFilter,
-  type LicenceFilter,
   type MediaAsset,
   type MusicCredit,
   type MusicKind,
 } from '@clipper/core';
 import { create } from 'zustand';
-import type { MusicSearchRequest, MusicService, MusicTrack, TrendingSort } from '../../../shared/ipc';
+import type { MusicSearchRequest, MusicTrack } from '../../../shared/ipc';
 import { activeShort, commitProject, errorText, importPaths, notify, replaceShort, useEditor } from './editor';
 import { pause, shortTime, usePlayback } from './playback';
 
 /**
- * The music and sound-effect browser (SPEC §6.13): what is searched, what was found, the track being
+ * The music and sound-effect search (SPEC §6.13): what is searched, what was found, the track being
  * previewed, and adding a track to the project with its credit. The source is reached through main.
  */
 
 type Status = 'idle' | 'loading' | 'ready' | 'error';
 
 interface MusicState {
-  /** "free": the licensed library; "trending": what is new and popular, mostly for listening. */
-  service: MusicService;
-  /** Trending only. */
-  sort: TrendingSort;
-  genre: string | null;
   kind: MusicKind;
   /** What is typed in the search box. */
   query: string;
-  collectionId: string | null;
-  licence: LicenceFilter;
-  duration: DurationFilter;
   results: MusicTrack[];
   /** The kind the results were found for (the box may have changed since). */
   resultsKind: MusicKind;
@@ -56,14 +46,8 @@ interface MusicState {
 }
 
 const initial: MusicState = {
-  service: 'free',
-  sort: 'week',
-  genre: null,
   kind: 'music',
   query: '',
-  collectionId: null,
-  licence: 'safe',
-  duration: 'any',
   results: [],
   resultsKind: 'music',
   resultsKey: null,
@@ -86,103 +70,54 @@ const get = useMusic.getState;
 
 let searchSeq = 0;
 
-const requestOf = (page: number): MusicSearchRequest => {
-  const s = get();
-  return {
-    service: s.service,
-    query: s.query.trim(),
-    ...(s.service === 'trending' ? { sort: s.sort, ...(s.genre ? { genre: s.genre } : {}) } : {}),
-    kind: s.service === 'trending' ? 'music' : s.kind,
-    licence: s.licence,
-    duration: s.duration,
-    page,
-  };
+/**
+ * What is asked for one page. Only tracks that may be used in a video that earns money are wanted, so every search carries
+ * the "safe" licence rule. Music comes from the song source as well as the free library; sound effects from the library.
+ */
+const requestsOf = (page: number): MusicSearchRequest[] => {
+  const { kind, query } = get();
+  const base = { query: query.trim(), kind, licence: 'safe', duration: 'any', page } as const;
+  return [...(kind === 'music' ? [{ ...base, service: 'trending' } as const] : []), { ...base, service: 'free' }];
 };
 
-/** The free library needs a word; the chart can be shown without one. */
-const canSearch = (): boolean => get().service === 'trending' || get().query.trim().length > 0;
-
-const keyOf = (r: MusicSearchRequest): string => JSON.stringify(r);
-
-/** Switches between the licensed library and the trending chart. Each starts with the licence filter that suits it. */
-export function setService(service: MusicService): void {
-  if (get().service === service) return;
-  stopPreview();
-  searchSeq++;
-  set({
-    service,
-    kind: 'music',
-    query: '',
-    collectionId: null,
-    licence: service === 'trending' ? 'any' : 'safe',
-    results: [],
-    resultsKey: null,
-    total: 0,
-    page: 1,
-    pageCount: 0,
-    status: 'idle',
-    error: null,
-    more: false,
-  });
-  if (service === 'trending') void searchMusic();
-}
-
-export function setSort(sort: TrendingSort): void {
-  set({ sort });
-  void searchMusic();
-}
-
-export function setGenre(genre: string | null): void {
-  set({ genre: get().genre === genre ? null : genre });
-  void searchMusic();
+/** Both sources' answers as one list. One source failing leaves the other's tracks; both failing is an error. */
+async function fetchPage(page: number): Promise<{ tracks: MusicTrack[]; total: number; pageCount: number }> {
+  const answers = await Promise.allSettled(requestsOf(page).map((r) => window.clipper.music.search(r)));
+  const found = answers.flatMap((a) => (a.status === 'fulfilled' ? [a.value] : []));
+  if (!found.length) throw (answers[0] as PromiseRejectedResult).reason;
+  const tracks = found.flatMap((r) => r.tracks).filter((t) => t.canUse);
+  return {
+    tracks,
+    total: found.reduce((sum, r) => sum + r.total, 0),
+    pageCount: Math.max(...found.map((r) => r.pageCount)),
+  };
 }
 
 export function setKind(kind: MusicKind): void {
   if (get().kind === kind) return;
-  set({ kind, collectionId: null });
-  if (canSearch()) void searchMusic();
+  stopPreview();
+  searchSeq++;
+  set({ kind, results: [], resultsKey: null, total: 0, page: 1, pageCount: 0, status: 'idle', error: null, more: false });
+  if (get().query.trim()) void searchMusic();
 }
 
 export function setQuery(query: string): void {
-  set({ query, collectionId: null });
-}
-
-export function setLicence(licence: LicenceFilter): void {
-  set({ licence });
-  if (canSearch()) void searchMusic();
-}
-
-export function setDuration(duration: DurationFilter): void {
-  set({ duration });
-  if (canSearch()) void searchMusic();
-}
-
-/** A mood or sound-effect set: its saved search. */
-export function pickCollection(collection: { id: string; kind: MusicKind; query: string }): void {
-  set({ kind: collection.kind, query: collection.query, collectionId: collection.id });
-  void searchMusic();
+  set({ query });
 }
 
 /** Runs the search in the box. The same search already shown or under way is not run twice. */
 export async function searchMusic(options: { force?: boolean } = {}): Promise<void> {
-  if (!canSearch()) return;
-  const request = requestOf(1);
-  const key = keyOf(request);
+  const { kind, query } = get();
+  if (!query.trim()) return;
+  const key = `${kind}|${query.trim()}`;
   const s = get();
   if (!options.force && s.resultsKey === key && (s.status === 'ready' || s.status === 'loading')) return;
   const mine = ++searchSeq;
   set({ status: 'loading', error: null, resultsKey: key, more: false });
   try {
-    const r = await window.clipper.music.search(request);
+    const r = await fetchPage(1);
     if (mine !== searchSeq) return;
-    set({
-      results: r.tracks,
-      resultsKind: request.kind,
-      total: r.total,
-      page: r.page,
-      pageCount: r.pageCount,
-      status: 'ready',
-    });
+    set({ results: r.tracks, resultsKind: kind, total: r.total, page: 1, pageCount: r.pageCount, status: 'ready' });
   } catch (err) {
     if (mine !== searchSeq) return;
     set({ status: 'error', error: errorText(err), results: [], total: 0, pageCount: 0, resultsKey: null });
@@ -193,16 +128,16 @@ export async function searchMusic(options: { force?: boolean } = {}): Promise<vo
 export async function loadMoreMusic(): Promise<void> {
   const s = get();
   if (s.more || s.status !== 'ready' || s.page >= s.pageCount) return;
-  const request = requestOf(s.page + 1);
+  const page = s.page + 1;
   const mine = searchSeq;
   set({ more: true });
   try {
-    const r = await window.clipper.music.search(request);
+    const r = await fetchPage(page);
     if (mine !== searchSeq) return;
     const have = new Set(get().results.map((t) => t.id));
     set((cur) => ({
       results: [...cur.results, ...r.tracks.filter((t) => !have.has(t.id))],
-      page: r.page,
+      page,
       pageCount: r.pageCount,
       more: false,
     }));
@@ -341,7 +276,7 @@ export async function addTrack(track: MusicTrack, to: 'timeline' | 'media'): Pro
     if (wantTimeline && placed.id)
       notify(problem ?? `Added "${track.title}" to the timeline. The credit is in the Music tab.`, problem ? 'error' : 'info');
     else if (wantTimeline) notify(`"${track.title}" has no sound to add.`, 'error');
-    else notify(`Added "${track.title}" to Media.`);
+    else notify(`Added "${track.title}" to My library.`);
   } catch (err) {
     notify(errorText(err), 'error');
   } finally {

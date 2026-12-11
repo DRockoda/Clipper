@@ -13,8 +13,8 @@ export interface ResolvedMedia {
   durationMicros: number;
   /** Waveform peaks, for ducking. */
   peaks: { url: string; perSecond: number } | null;
-  /** Noise-reduced copies of the sound that are ready. */
-  denoised?: Partial<Record<'light' | 'strong', string>>;
+  /** Cleaned copies of the sound that are ready, by the clean-up steps that made them (core cleanupKey). */
+  cleaned?: Record<string, string>;
 }
 
 export type MediaResolver = (mediaId: string) => ResolvedMedia | null;

@@ -58,7 +58,7 @@ export function applySpeedRamp(short: Short, itemId: string, rampId: string, fra
   const ids = [item.id];
   let last = item.id;
   for (let i = 1; i < pieces; i++) {
-    const time = item.start + Math.round((item.duration * i) / pieces / frame) * frame;
+    const time = item.start + Math.round(Math.round((item.duration * i) / pieces / frame) * frame);
     const cut = splitAt(out, time, linkedTo(out, last));
     const right = cut.rightIds.find((id) => findItem(cut.short, id)?.track.id === ref.track.id);
     if (!right) return none;
