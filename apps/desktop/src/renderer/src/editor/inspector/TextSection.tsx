@@ -587,7 +587,11 @@ export function PlacementSection({ item, edit }: { item: TextItem; edit: ItemEdi
   const canvas = activeShort()?.canvas;
   if (!canvas) return null;
   return (
-    <Section id="placement" title="Placement">
+    <Section
+      id="placement"
+      title="Placement"
+      info={['Each spot is clear of app buttons and captions.', 'Turn on safe zones in the preview to see them.']}
+    >
       <div className="grid grid-cols-3 gap-1">
         {PLACEMENTS.map((p) => (
           <Button
@@ -609,7 +613,6 @@ export function PlacementSection({ item, edit }: { item: TextItem; edit: ItemEdi
           </Button>
         ))}
       </div>
-      <p className="mt-1 text-[11px] text-subtle">Clear of app buttons and captions (turn on safe zones in the preview to see them).</p>
     </Section>
   );
 }

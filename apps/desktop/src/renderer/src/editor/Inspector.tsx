@@ -39,7 +39,7 @@ import {
   type VideoItem,
   type VisualItem,
 } from '@clipper/core';
-import { Button, EmptyState, IconButton, Panel } from '@clipper/ui';
+import { Button, EmptyState, IconButton, Panel, cn } from '@clipper/ui';
 import type { ReactNode } from 'react';
 import {
   AlignCenterHorizontal,
@@ -68,6 +68,7 @@ import { Row, Section, SelectRow, SliderRow, SwitchRow } from './controls';
 import { alignDelta, itemGeometry, type Align } from './geometry';
 import { SITE_NAME } from './AddMediaDialog';
 import { EffectsSection } from './inspector/EffectsSection';
+import { CLIP_COLORS, clipKind } from './timeline/TimelineItem';
 import {
   BlurFillControls,
   EaseControl,
@@ -101,7 +102,7 @@ export function Inspector({ title = 'Properties' }: { title?: ReactNode }) {
 
   return (
     <Panel title={title}>
-      <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
+      <div key={selection.join()} className="min-h-0 flex-1 animate-fade divide-y divide-border overflow-y-auto">
         {refs.length > 0 && (
           <ClipHeader
             item={(text ?? video ?? audio ?? refs[0]!.item) as Item}
@@ -136,10 +137,14 @@ function ClipHeader({ item, count }: { item: Item; count: number }) {
   const media = useEditor((s) => mediaAsset(item.type === 'text' ? null : item.mediaId, s));
   const name = item.type === 'text' ? (item.card ? (cardDef(item.card.kind)?.name ?? 'Card') : 'Text') : (media?.name ?? 'Clip');
   const Icon = item.type === 'text' ? (item.card ? Shapes : Type) : item.type === 'audio' ? Music : Film;
+  const kind = clipKind(item, media ?? undefined);
   return (
-    <div className="flex items-center gap-2.5 px-3 py-3">
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-text">
-        <Icon size={16} aria-hidden />
+    <div className="flex items-center gap-2.5 px-3 py-2.5" data-clip-header>
+      <span
+        className={cn('grid size-8 shrink-0 place-items-center rounded-lg', kind === 'preset' ? 'text-white' : 'text-(--clip-ink)')}
+        style={{ background: CLIP_COLORS[kind] }}
+      >
+        <Icon size={15} aria-hidden />
       </span>
       <div className="min-w-0">
         <div className="truncate text-[13px] font-semibold" title={name}>
@@ -193,7 +198,7 @@ function alignSelection(to: Align): void {
 
 function AlignRow() {
   return (
-    <div className="flex items-center justify-between px-3 py-1.5" role="toolbar" aria-label="Align on the canvas">
+    <div className="flex items-center justify-between px-2.5 py-1" role="toolbar" aria-label="Align on the canvas">
       {ALIGN_BUTTONS.map((a, i) => (
         <IconButton key={a.to} label={a.label} size="sm" className={i === 3 ? 'ml-3' : undefined} onClick={() => alignSelection(a.to)}>
           <a.icon size={15} />
@@ -443,6 +448,7 @@ function AudioSection({ item }: { item: AudioItem }) {
     <Section
       id="audio"
       title="Audio"
+      info={['Duck under other audio: turns this clip down while other sound plays, like music under speech.']}
       action={
         <IconButton
           label="Reset audio"
@@ -477,9 +483,7 @@ function AudioSection({ item }: { item: AudioItem }) {
           {duckRow('Attack', item.duck.attack / 1000, 0, 2000, 10, 'ms', 200, (v, f) => setDuck({ attack: Math.round(v * 1000) }, f))}
           {duckRow('Release', item.duck.release / 1000, 0, 5000, 10, 'ms', 500, (v, f) => setDuck({ release: Math.round(v * 1000) }, f))}
         </>
-      ) : (
-        <p className="text-[11px] text-subtle">Turns this clip down while other audio plays, like music under speech.</p>
-      )}
+      ) : null}
     </Section>
   );
 }
@@ -493,9 +497,22 @@ function TimeSection({ item }: { item: VideoItem | AudioItem }) {
   const setTo = (speed: number): void =>
     commitShort('Speed', (s) => setSpeed(s, expandLinked(s, [item.id]), Math.min(MAX_SPEED, Math.max(MIN_SPEED, speed)), frame));
   return (
-    <Section id="speed" title="Speed" defaultOpen={frozen || item.speed !== 1}>
+    <Section
+      id="speed"
+      title="Speed"
+      defaultOpen={frozen || item.speed !== 1}
+      info={
+        frozen
+          ? ['This is a held frame.', 'Trim it to change how long it holds.']
+          : [
+              'Changing speed makes the clip shorter or longer.',
+              'The sound changes pitch with it.',
+              'A ramp cuts the clip into pieces with their own speeds. Undo puts it back.',
+            ]
+      }
+    >
       {frozen ? (
-        <p className="text-[11px] text-subtle">A held frame. Trim it to change how long it holds.</p>
+        <p className="text-[11px] text-subtle">Frozen frame.</p>
       ) : (
         <>
           <div className="grid grid-cols-4 gap-1">
@@ -517,7 +534,6 @@ function TimeSection({ item }: { item: VideoItem | AudioItem }) {
               onChange={(v, f) => f && setTo(v)}
             />
           </div>
-          <p className="text-[11px] text-subtle">The clip gets shorter or longer; its sound changes pitch with it.</p>
           <SelectRow label="Speed ramp" value="" onChange={(v) => applySpeedRampTo(item.id, v)}>
             <option value="" disabled>
               Choose a ramp…
@@ -528,7 +544,6 @@ function TimeSection({ item }: { item: VideoItem | AudioItem }) {
               </option>
             ))}
           </SelectRow>
-          <p className="text-[11px] text-subtle">A ramp cuts the clip into pieces with their own speeds. Undo puts it back.</p>
           {item.type === 'video' && (
             <Button
               size="sm"
@@ -579,6 +594,14 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
     <Section
       id="transition"
       title="Transition"
+      info={[
+        ...(def ? [def.description] : []),
+        t.edge === 'in'
+          ? 'This one is at the start of the clip: it comes in from nothing.'
+          : t.edge === 'out'
+            ? 'This one is at the end of the clip: it goes out to nothing.'
+            : 'Before, Centre and After place it on the cut.',
+      ]}
       action={
         <IconButton label="Remove transition" size="sm" onClick={() => commitShort('Remove transition', (s) => removeTransitions(s, [id]))}>
           <Trash2 size={13} />
@@ -587,7 +610,7 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
     >
       <select
         aria-label="Transition type"
-        className="h-8 w-full rounded-lg border border-border bg-surface-2 px-2 text-xs outline-none focus:border-accent"
+        className="h-8 w-full rounded-lg border border-transparent bg-surface-3 px-2 text-xs outline-none focus:border-accent"
         value={t.type}
         onChange={(e) => {
           const next = transitionDef(e.target.value);
@@ -600,7 +623,6 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
           </option>
         ))}
       </select>
-      {def && <p className="text-[11px] text-subtle">{def.description}</p>}
       <SliderRow
         label="Length"
         value={t.duration / 1e6}
@@ -611,11 +633,7 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
         onStart={edit.start}
         onChange={(v, f) => update('Transition length', (x) => ({ ...x, duration: Math.max(1000, Math.round(v * 1e6)) }), f)}
       />
-      {t.edge ? (
-        <p className="text-[11px] text-subtle">
-          {t.edge === 'in' ? 'At the start of the clip: it comes in from nothing.' : 'At the end of the clip: it goes out to nothing.'}
-        </p>
-      ) : (
+      {!t.edge && (
         <Segmented<Transition['alignment']>
           value={t.alignment}
           onChange={(alignment) => update('Transition alignment', (x) => ({ ...x, alignment }))}
@@ -645,7 +663,7 @@ function ShortName({ short }: { short: Short }) {
           key={short.id + short.name}
           defaultValue={short.name}
           aria-label="Short name"
-          className="mt-1 h-8 w-full rounded-lg border border-border bg-surface-2 px-2.5 text-[13px] font-medium text-text outline-none focus:border-accent"
+          className="mt-1 h-8 w-full rounded-lg border border-transparent bg-surface-3 px-2.5 text-[13px] font-medium text-text outline-none focus:border-accent"
           onBlur={(e) => {
             const name = e.target.value.trim();
             if (name && name !== short.name) updateShort(short.id, 'Rename short', (s) => ({ ...s, name }));

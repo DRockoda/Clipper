@@ -1,3 +1,4 @@
+import { InfoTip } from '@clipper/ui';
 import { isMediaValue, type MediaAsset, type Slot, type SlotValue, type SlotValues, type Template } from '@clipper/core';
 import { FilePlus2, Upload, X } from 'lucide-react';
 import { useState } from 'react';
@@ -240,7 +241,11 @@ function MediaControl({
           onChange={(v) => onChange({ mediaId: current.mediaId, sourceIn: Math.round(Math.max(0, v) * 1e6) })}
         />
       )}
-      {slot.hint && <p className="text-[11px] text-subtle">{slot.hint}</p>}
+      {slot.hint && (
+        <div className="flex justify-end">
+          <InfoTip label={slot.label.toLowerCase()} points={[slot.hint]} />
+        </div>
+      )}
     </div>
   );
 }

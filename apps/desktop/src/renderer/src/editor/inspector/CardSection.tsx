@@ -32,8 +32,7 @@ export function CardSection({ item }: { item: TextItem }) {
     );
   return (
     <>
-      <Section id="card" title={def?.name ?? 'Card'}>
-        {def && <p className="text-[11px] text-subtle">{def.description}</p>}
+      <Section id="card" title={def?.name ?? 'Card'} info={def ? [def.description] : undefined}>
         {fields.map((f) => (
           <FieldEditor
             key={f.key}

@@ -710,6 +710,20 @@ function checkUi() {
       lb.back.open === 1,
     `ui: the library is as tall as the window, and folds away from the button under the tools or a second click on the open tool (${JSON.stringify(lb)})`,
   );
+  const tl = u.tools?.timeline;
+  check(
+    !!tl && tl.added === 1 && tl.glow.clip >= 1 && tl.glow.row === 1 && tl.after === 0 && tl.kinds.includes('video'),
+    `ui: the + beside the timecode adds a row, and an effect held over a clip lights the clip and its row (${JSON.stringify(tl)})`,
+  );
+  check(
+    !!tl && tl.bar.over <= 0 && tl.bar.name >= 40,
+    `ui: the whole timeline bar fits, with the short's name still showing (${JSON.stringify(tl?.bar)})`,
+  );
+  const home = u.home;
+  check(
+    !!home && home.tiles >= 1 && home.rows === home.tiles,
+    `ui: a saved project shows on the home screen with its picture, as a tile or in a list (${JSON.stringify(home)})`,
+  );
   const zm = u.tools?.zoom;
   check(
     !!zm &&

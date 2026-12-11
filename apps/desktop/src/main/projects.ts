@@ -110,8 +110,21 @@ export class RecentProjects {
 
   async add(path: string, name: string, now = new Date()): Promise<void> {
     const key = norm(path);
-    const rest = (await this.list()).filter((i) => norm(i.path) !== key);
-    await this.write([{ path, name, openedAt: now.toISOString(), missing: false }, ...rest].slice(0, RECENT_LIMIT));
+    const items = await this.list();
+    const rest = items.filter((i) => norm(i.path) !== key);
+    // Opening or saving again keeps the picture it had.
+    const thumbnail = items.find((i) => norm(i.path) === key)?.thumbnail;
+    await this.write(
+      [{ path, name, openedAt: now.toISOString(), missing: false, ...(thumbnail ? { thumbnail } : {}) }, ...rest].slice(0, RECENT_LIMIT),
+    );
+  }
+
+  /** The picture shown for a project already in the list; for any other path nothing happens. */
+  async setThumbnail(path: string, thumbnail: string): Promise<void> {
+    const key = norm(path);
+    const items = await this.list();
+    if (!items.some((i) => norm(i.path) === key)) return;
+    await this.write(items.map((i) => (norm(i.path) === key ? { ...i, thumbnail } : i)));
   }
 
   async remove(path: string): Promise<void> {

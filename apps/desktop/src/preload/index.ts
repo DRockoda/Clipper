@@ -60,6 +60,7 @@ const api: ClipperApi = {
     save: (request) => ipcRenderer.invoke(IPC.projectSave, request),
     recent: () => ipcRenderer.invoke(IPC.projectRecent),
     removeRecent: (path) => ipcRenderer.invoke(IPC.projectRemoveRecent, path),
+    setThumbnail: (path, dataUrl) => ipcRenderer.invoke(IPC.projectThumbnail, path, dataUrl),
     autosave: (project, path) => ipcRenderer.invoke(IPC.projectAutosave, project, path),
     discard: (projectId) => ipcRenderer.invoke(IPC.projectDiscard, projectId),
     recoverable: () => ipcRenderer.invoke(IPC.projectRecoverable),

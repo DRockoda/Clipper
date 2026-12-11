@@ -1,5 +1,5 @@
 import { isFacecam, isFramed, layoutModeInfo, LAYOUT_CHOICES, type LayoutMode } from '@clipper/core';
-import { cn } from '@clipper/ui';
+import { cn, InfoTip } from '@clipper/ui';
 import { activeShort, useEditor } from '../state/editor';
 import { applyShortLayout, layoutModeOf, layoutTargets } from '../state/layout-edit';
 import { previewPhoto } from './templates/preview-photos';
@@ -45,47 +45,43 @@ const PICTURES: Record<string, Array<[number, number, number, number]>> = {
   ],
 };
 
+/** Where a window's number sits: its top left corner, kept clear of the frame's own. */
+function Badge({ n, x, y }: { n: number; x: number; y: number }) {
+  return (
+    <span
+      className="absolute grid size-4 place-items-center rounded-full bg-white text-[9px] leading-none font-bold text-(--clip-ink) shadow"
+      style={{ left: `calc(${x * 100}% + 3px)`, top: `calc(${y * 100}% + 3px)` }}
+    >
+      {n}
+    </span>
+  );
+}
+
+/**
+ * The layout as the short will show it: the windows apart from each other by a dark seam, each numbered in the order
+ * they are listed in Properties. The pictures stand in for the video.
+ */
 function Picture({ name }: { name: keyof typeof PICTURES }) {
   const boxes = PICTURES[name]!;
   const photos = boxes.map((_, i) => previewPhoto(`layout-${name}-${i + 1}`));
-  if (photos.every((p) => p !== null))
-    return (
-      <div className="relative aspect-[3/4] w-full overflow-hidden rounded-md bg-surface" aria-hidden data-layout-photos>
-        {boxes.map(([x, y, w, h], i) => (
-          <img
-            key={i}
-            src={photos[i]!}
-            alt=""
-            draggable={false}
-            className="absolute object-cover"
-            style={{
-              left: `${x * 100}%`,
-              top: `${y * 100}%`,
-              width: `${w * 100}%`,
-              height: `${h * 100}%`,
-              borderRadius: name === 'pip' && i === 1 ? 6 : name === 'custom' ? 4 : 1,
-              border: name === 'pip' && i === 1 ? '1.5px solid #fff' : undefined,
-            }}
-          />
-        ))}
-      </div>
-    );
+  const real = photos.every((p) => p !== null);
+  // A window lying over another one gets a white edge, so it reads as being on top.
+  const floating = (i: number): boolean => i > 0 && (name === 'pip' || name === 'custom');
   return (
-    <svg viewBox="0 0 60 80" className="aspect-[3/4] w-full rounded-md bg-surface" aria-hidden>
-      {boxes.map(([x, y, w, h], i) => (
-        <rect
-          key={i}
-          x={x * 60}
-          y={y * 80}
-          width={w * 60}
-          height={h * 80}
-          rx={name === 'pip' && i === 1 ? 5 : name === 'custom' ? 3 : 1}
-          className={i === 0 ? 'fill-accent/40' : 'fill-accent/80'}
-          stroke="var(--color-surface)"
-          strokeWidth={name === 'pip' && i === 1 ? 1.5 : 0}
-        />
-      ))}
-    </svg>
+    <div className="aspect-[3/4] w-full rounded-lg bg-(--clip-ink) p-[3px]" aria-hidden data-layout-photos={real || undefined}>
+      <div className="relative size-full overflow-hidden rounded-[5px]">
+        {boxes.map(([x, y, w, h], i) => {
+          const style = { left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` };
+          const edge = floating(i) ? 'rounded-md border-2 border-white shadow-md' : 'rounded-[3px]';
+          return real ? (
+            <img key={i} src={photos[i]!} alt="" draggable={false} className={cn('absolute object-cover', edge)} style={style} />
+          ) : (
+            <span key={i} className={cn('absolute', edge, i === 0 ? 'bg-(--clip-video)' : 'bg-(--clip-image)')} style={style} />
+          );
+        })}
+        {boxes.length > 1 && boxes.map(([x, y], i) => <Badge key={i} n={i + 1} x={x} y={y} />)}
+      </div>
+    </div>
   );
 }
 
@@ -110,9 +106,17 @@ export function LayoutsGallery() {
   tiles.splice(2, 0, { id: 'facecam', mode: 'facecam', label: 'Face cam + screen', hint: 'Your camera on top, the game or screen below' });
   return (
     <div className="space-y-2 p-2" data-layouts-gallery>
-      <p className="text-[11px] leading-snug text-subtle">
-        Split the video into windows. Pick one here, then redraw or reset the frames in Properties.
-      </p>
+      <div className="flex items-center justify-between px-0.5">
+        <span className="text-xs font-semibold text-text">Split the video</span>
+        <InfoTip
+          label="layouts"
+          points={[
+            'Click a layout to put it on the video.',
+            'Numbers are the windows, as listed in Properties.',
+            'Draw frames there to choose what each one shows.',
+          ]}
+        />
+      </div>
       <div className="grid grid-cols-2 gap-2">
         {tiles.map((t) => {
           const on =
@@ -133,12 +137,12 @@ export function LayoutsGallery() {
               disabled={!enabled}
               onClick={() => applyShortLayout(t.mode)}
               className={cn(
-                'flex flex-col gap-1 rounded-lg border bg-surface-2 p-1.5 text-left hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-60',
-                active ? 'border-accent' : 'border-border',
+                'flex flex-col gap-1.5 rounded-xl border-2 bg-surface-2 p-1.5 text-left transition-[border-color,transform] enabled:hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60',
+                active ? 'border-accent' : 'border-transparent enabled:hover:border-border-strong',
               )}
             >
               <Picture name={t.id} />
-              <span className="px-0.5 text-xs font-medium text-text">{t.label}</span>
+              <span className="px-0.5 pb-0.5 text-center text-xs font-semibold text-text">{t.label}</span>
             </button>
           );
         })}

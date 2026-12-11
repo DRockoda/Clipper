@@ -50,7 +50,7 @@ export function Notices() {
           key={n.id}
           role={n.kind === 'error' ? 'alert' : 'status'}
           className={cn(
-            'pointer-events-auto flex items-start gap-2 rounded-md border bg-surface-2 py-2 pr-1 pl-3 text-xs shadow-panel',
+            'pointer-events-auto flex animate-rise items-start gap-2 rounded-xl border bg-surface py-2 pr-1 pl-3 text-xs shadow-panel',
             n.kind === 'error' ? 'border-danger/50' : 'border-border',
           )}
         >

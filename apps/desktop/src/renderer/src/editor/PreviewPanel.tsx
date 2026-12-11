@@ -25,7 +25,7 @@ import {
 import { NumberField, Segmented, useElementSize } from './common';
 import { LayoutWindows, SourceRects, useLayoutItem } from './LayoutOverlay';
 import { MaskOverlay } from './MaskOverlay';
-import { ShapeButton, ShapeDrawLayer } from './shape-tool';
+import { ShapeDrawLayer } from './shape-tool';
 import { ShortNameTag } from './ShortNameTag';
 import { useStageView } from './stage-view';
 import { setShortFormat, showCanvasOptions } from '../state/templates';
@@ -269,10 +269,7 @@ export function PreviewPanel() {
           )}
         </div>
         {short && mode === 'timeline' && !editingItem && !maskOverlay && (
-          <>
-            <ShapeDrawLayer shortId={short.id} canvas={short.canvas} picture={{ ...origin, ...display }} />
-            <ShapeButton />
-          </>
+          <ShapeDrawLayer shortId={short.id} canvas={short.canvas} picture={{ ...origin, ...display }} />
         )}
         {moved && (
           <button
@@ -350,7 +347,7 @@ function FormatButtons({ short }: { short: Short }) {
               onClick={() => setShortFormat(f.width, f.height)}
               className={cn(
                 'grid size-6 place-items-center rounded',
-                on ? 'bg-accent text-white' : 'text-muted hover:bg-surface-2 hover:text-text',
+                on ? 'bg-accent text-accent-fg' : 'text-muted hover:bg-surface-2 hover:text-text',
               )}
             >
               <f.icon size={14} />

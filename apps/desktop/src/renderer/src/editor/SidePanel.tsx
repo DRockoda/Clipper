@@ -12,6 +12,7 @@ import {
   Type,
   type LucideIcon,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { EffectsLibrary, GraphicsLibrary, TextLibrary, TransitionsLibrary } from './LibraryPanel';
 import { MediaPanel } from './MediaPanel';
@@ -70,6 +71,14 @@ export function SidePanel() {
   const tab = useSideTab((s) => s.tab);
   const open = useSideTab((s) => s.open);
   const label = TABS.find((t) => t.id === tab)?.label ?? '';
+  // The panel stays drawn while it slides shut, and goes once the column has closed over it.
+  const [drawn, setDrawn] = useState(open);
+  if (open && !drawn) setDrawn(true);
+  useEffect(() => {
+    if (open) return;
+    const timer = window.setTimeout(() => setDrawn(false), 220);
+    return () => window.clearTimeout(timer);
+  }, [open]);
 
   const rail = (
     <div className="flex shrink-0 flex-col border-r border-border bg-surface p-1.5" style={{ width: RAIL_WIDTH }}>
@@ -91,8 +100,8 @@ export function SidePanel() {
               title={active ? `Close ${t.label}` : t.label}
               onClick={() => (active ? setLibraryOpen(false) : openSideTab(t.id))}
               className={cn(
-                'flex shrink-0 flex-col items-center gap-1 rounded-lg px-0.5 py-2 text-[10px] leading-none font-semibold transition-colors',
-                active ? 'bg-accent-soft text-accent-text' : 'text-muted hover:bg-surface-3 hover:text-text',
+                'flex shrink-0 flex-col items-center gap-1 rounded-xl px-0.5 py-2 text-[10px] leading-none font-semibold transition-[color,background-color,transform] active:scale-95',
+                active ? 'bg-primary text-on-primary' : 'text-muted hover:bg-surface-3 hover:text-text',
               )}
             >
               <Icon size={18} aria-hidden />
@@ -115,9 +124,13 @@ export function SidePanel() {
   );
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 bg-surface">
+    <div className="flex h-full min-h-0 min-w-0 overflow-hidden bg-surface">
       {rail}
-      {open && <div className="grid min-h-0 min-w-0 flex-1">{content(tab, label)}</div>}
+      {drawn && (
+        <div key={tab} className={cn('grid min-h-0 min-w-0 flex-1 animate-fade overflow-hidden', !open && 'pointer-events-none')}>
+          {content(tab, label)}
+        </div>
+      )}
     </div>
   );
 }

@@ -170,10 +170,10 @@ export function PlayheadFlag({ x, scrubbing, label, rulerHeight, onGrab, onMove,
         onPointerUp={onRelease}
         onPointerCancel={onRelease}
       >
-        <div className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-accent" />
+        <div className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-highlight" />
         <div
           className={cn(
-            'pointer-events-none absolute top-0 h-[18px] w-[14px] bg-accent transition-transform group-hover:scale-110',
+            'pointer-events-none absolute top-0 h-[18px] w-[14px] bg-highlight transition-transform group-hover:scale-110',
             scrubbing && 'scale-110',
           )}
           style={{ clipPath: 'polygon(0 0, 100% 0, 100% 58%, 50% 100%, 0 58%)' }}
@@ -181,7 +181,7 @@ export function PlayheadFlag({ x, scrubbing, label, rulerHeight, onGrab, onMove,
       </div>
       {scrubbing && (
         <span
-          className="tabular pointer-events-none absolute z-30 -translate-x-1/2 rounded-sm bg-accent px-1 font-mono text-[10px] leading-[14px] whitespace-nowrap text-white"
+          className="tabular pointer-events-none absolute z-30 -translate-x-1/2 rounded-sm bg-highlight px-1 font-mono text-[10px] leading-[14px] whitespace-nowrap text-white"
           style={{ left: x, top: 0 }}
         >
           {label}

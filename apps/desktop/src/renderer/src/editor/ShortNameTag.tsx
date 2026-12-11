@@ -1,13 +1,12 @@
 import type { Short } from '@clipper/core';
 import { cn } from '@clipper/ui';
-import { Pencil } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { updateShort, useEditor } from '../state/editor';
 import { showCanvasOptions } from '../state/templates';
 
 /**
  * The short's name over its canvas (as a frame is labelled in design tools): a click opens the canvas settings in
- * Properties, a double-click or the pencil renames it here.
+ * Properties, a double-click renames it here.
  */
 export function ShortNameTag({ short, left, top, maxWidth }: { short: Short; left: number; top: number; maxWidth: number }) {
   const [editing, setEditing] = useState(false);
@@ -40,29 +39,18 @@ export function ShortNameTag({ short, left, top, maxWidth }: { short: Short; lef
           }}
         />
       ) : (
-        <>
-          <button
-            type="button"
-            title="Click for the canvas settings, double-click to rename"
-            onClick={showCanvasOptions}
-            onDoubleClick={() => setEditing(true)}
-            className={cn(
-              'min-w-0 truncate rounded-md px-1.5 py-0.5 text-xs font-semibold',
-              selected ? 'bg-accent-soft text-accent-text' : 'text-muted hover:bg-surface-3 hover:text-text',
-            )}
-          >
-            {short.name}
-          </button>
-          <button
-            type="button"
-            aria-label="Rename this short"
-            title="Rename"
-            onClick={() => setEditing(true)}
-            className="grid size-6 shrink-0 place-items-center rounded-md text-subtle hover:bg-surface-3 hover:text-text"
-          >
-            <Pencil size={12} />
-          </button>
-        </>
+        <button
+          type="button"
+          title="Click for the canvas settings, double-click to rename"
+          onClick={showCanvasOptions}
+          onDoubleClick={() => setEditing(true)}
+          className={cn(
+            'min-w-0 truncate rounded-full px-2.5 py-0.5 text-xs font-semibold',
+            selected ? 'bg-primary text-on-primary' : 'text-muted hover:bg-surface-3 hover:text-text',
+          )}
+        >
+          {short.name}
+        </button>
       )}
     </div>
   );

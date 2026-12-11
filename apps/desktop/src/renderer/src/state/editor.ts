@@ -70,6 +70,7 @@ import type {
   RecoverableProject,
 } from '../../../shared/ipc';
 import { onLinkJobs, settings } from './services';
+import { saveThumbnail } from './thumbnails';
 
 /**
  * The document being edited, its undo history, selection, and the runtime state of its media
@@ -959,6 +960,13 @@ export function newProject(): void {
 /** Back to the welcome screen. */
 export function closeProject(): void {
   guardUnsaved('Close this project?', () => {
+    const { doc, media } = get();
+    // The home screen shows how the project looked when it was left.
+    if (doc?.path) {
+      void saveThumbnail(doc.saved ?? doc.project, doc.path, media).then((made) => {
+        if (made) void refreshRecents();
+      });
+    }
     history.clear();
     gestureBase = null;
     set({
@@ -1018,6 +1026,7 @@ export async function saveProject(saveAs: boolean): Promise<boolean> {
     });
     notify(`Saved ${result.name}`);
     void refreshRecents();
+    void saveThumbnail(savedProject, result.path, get().media);
     return true;
   } catch (err) {
     notify(`Couldn't save: ${errorText(err)}`, 'error');

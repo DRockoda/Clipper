@@ -1,4 +1,4 @@
-import { cn, Slider, Toggle } from '@clipper/ui';
+import { cn, InfoTip, Slider, Toggle } from '@clipper/ui';
 import { ChevronDown, RotateCcw } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 
@@ -10,13 +10,17 @@ import { useRef, useState, type ReactNode } from 'react';
 const sectionKey = (id: string): string => `clipper.section.${id}`;
 
 /**
- * A titled group of settings that folds away. `defaultOpen` can follow what the clip has (a crop section opens when the
+ * A titled group of settings that folds away. One with nothing in it yet (`empty`) is only its heading and its "+".
+ * Instructions go in `info`, behind a small "i", not on the panel. `defaultOpen` can follow what the clip has (a crop section opens when the
  * clip is cropped); once the user folds or unfolds it, their choice is kept.
  */
 export function Section({
   id,
   title,
   action,
+  info,
+  infoLabel,
+  empty = false,
   defaultOpen = true,
   className,
   children,
@@ -25,9 +29,14 @@ export function Section({
   id: string;
   title: ReactNode;
   action?: ReactNode;
+  /** Instructions, as short points, shown from the "i" by the title. */
+  info?: ReadonlyArray<ReactNode>;
+  /** What the "i" is about, when the title isn't plain text. */
+  infoLabel?: string;
+  empty?: boolean;
   defaultOpen?: boolean;
   className?: string;
-  children: ReactNode;
+  children?: ReactNode;
 } & Omit<React.HTMLAttributes<HTMLElement>, 'id' | 'title'>) {
   const [stored, setStored] = useState(() => localStorage.getItem(sectionKey(id)));
   const open = stored === null ? defaultOpen : stored === '1';
@@ -37,15 +46,31 @@ export function Section({
     setStored(next);
   };
   return (
-    <section {...rest} data-section={id} className={cn('px-3 py-2', className)}>
-      <header className="flex h-8 items-center justify-between gap-2">
-        <button type="button" aria-expanded={open} onClick={toggle} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
-          <ChevronDown size={14} aria-hidden className={cn('shrink-0 text-subtle transition-transform', !open && '-rotate-90')} />
-          <span className="truncate text-[13px] font-semibold text-text">{title}</span>
+    <section {...rest} data-section={id} className={cn('px-3 py-1.5', className)}>
+      <header className="flex h-8 items-center gap-1">
+        <button type="button" aria-expanded={open} onClick={toggle} className="flex h-full min-w-0 items-center text-left">
+          <span className="truncate text-xs font-semibold text-text">{title}</span>
         </button>
+        {info && <InfoTip label={infoLabel ?? (typeof title === 'string' ? title.toLowerCase() : id)} points={info} />}
+        <span className="flex-1" />
         {action}
+        {!empty && (
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-hidden
+            onClick={toggle}
+            className="grid size-6 shrink-0 place-items-center rounded-full text-subtle hover:bg-surface-3 hover:text-text"
+          >
+            <ChevronDown size={14} className={cn('transition-transform duration-200', !open && '-rotate-90')} />
+          </button>
+        )}
       </header>
-      {open && <div className="space-y-2.5 pt-1 pb-2">{children}</div>}
+      {open && !empty && (
+        <div className="fold">
+          <div className="space-y-2 pt-0.5 pb-2">{children}</div>
+        </div>
+      )}
     </section>
   );
 }
@@ -87,7 +112,7 @@ function ValueBox({
   return (
     <span
       className={cn(
-        'flex h-6 w-[58px] shrink-0 items-center rounded-md border border-transparent bg-surface-3/70 px-1.5 focus-within:border-accent focus-within:bg-surface',
+        'flex h-6 w-[58px] shrink-0 items-center rounded-lg border border-transparent bg-surface-3 px-1.5 focus-within:border-accent focus-within:bg-surface',
         changed ? 'text-text' : 'text-muted',
       )}
     >
@@ -249,7 +274,7 @@ export function SelectRow({
         value={value}
         style={style}
         onChange={(e) => onChange(e.target.value)}
-        className="h-7 w-full min-w-0 rounded-lg border border-border bg-surface-2 px-2 text-xs text-text outline-none focus:border-accent"
+        className="h-7 w-full min-w-0 rounded-lg border border-transparent bg-surface-3 px-2 text-xs text-text outline-none focus:border-accent"
       >
         {children}
       </select>

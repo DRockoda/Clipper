@@ -318,15 +318,17 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
       <svg className="pointer-events-none absolute inset-0 size-full overflow-visible">
         {guides.x !== null && <line x1={guides.x} x2={guides.x} y1={0} y2={height} stroke="#f472b6" strokeWidth={1} />}
         {guides.y !== null && <line y1={guides.y} y2={guides.y} x1={0} x2={width} stroke="#f472b6" strokeWidth={1} />}
-        {corners && <polygon points={corners.map((c) => `${c.x},${c.y}`).join(' ')} fill="none" stroke="var(--accent)" strokeWidth={1.5} />}
-        {top && edgeTop && <line x1={edgeTop.x} y1={edgeTop.y} x2={top.x} y2={top.y} stroke="var(--accent)" strokeWidth={1.5} />}
+        {corners && (
+          <polygon points={corners.map((c) => `${c.x},${c.y}`).join(' ')} fill="none" stroke="var(--highlight)" strokeWidth={1.5} />
+        )}
+        {top && edgeTop && <line x1={edgeTop.x} y1={edgeTop.y} x2={top.x} y2={top.y} stroke="var(--highlight)" strokeWidth={1.5} />}
       </svg>
       {corners?.map((c, i) => (
         <div
           key={i}
           data-handle="scale"
           title="Drag to scale"
-          className="absolute size-2.5 -translate-1/2 rounded-sm border-2 border-accent bg-white"
+          className="absolute size-2.5 -translate-1/2 rounded-sm border-2 border-highlight bg-white"
           style={{ left: c.x, top: c.y, cursor: i % 2 === 0 ? 'nwse-resize' : 'nesw-resize' }}
         />
       ))}
@@ -337,7 +339,7 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
             data-handle={`${sides}-${m.edge}`}
             title={sides === 'crop' ? 'Drag to crop' : 'Drag to resize (Alt: from the middle)'}
             className={cn(
-              'absolute -translate-1/2 rounded-sm border border-accent bg-white',
+              'absolute -translate-1/2 rounded-sm border border-highlight bg-white',
               m.edge === 'left' || m.edge === 'right' ? 'h-4 w-1.5' : 'h-1.5 w-4',
             )}
             style={{
@@ -352,7 +354,7 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
         <div
           data-handle="rotate"
           title="Drag to rotate (Shift: 15° steps)"
-          className="absolute size-3 -translate-1/2 cursor-grab rounded-full border-2 border-accent bg-white"
+          className="absolute size-3 -translate-1/2 cursor-grab rounded-full border-2 border-highlight bg-white"
           style={{ left: top.x, top: top.y }}
         />
       )}

@@ -11,6 +11,8 @@ export const devDialogs: {
   /** Where the next profile export is saved, and which .clipprofile the next import reads. */
   profileExport: string | null;
   profileImport: string | null;
+  /** Where the next first save of a project goes. */
+  projectSave: string | null;
 } = {
   nextPick: null,
   exportDir: null,
@@ -18,4 +20,5 @@ export const devDialogs: {
   profileAsset: null,
   profileExport: null,
   profileImport: null,
+  projectSave: null,
 };

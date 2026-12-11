@@ -58,12 +58,12 @@ type Draft =
   | { kind: 'free'; tool: 'lasso'; pts: Point[] };
 
 const HINTS: Record<MaskShape, string> = {
-  rect: 'Drag to draw a rectangle. Shift: square. Alt: from the centre. Esc cancels.',
-  roundrect: 'Drag to draw a rounded rectangle. Shift: square. Alt: from the centre. Esc cancels.',
-  ellipse: 'Drag to draw an ellipse. Shift: circle. Alt: from the centre. Esc cancels.',
-  polygon: 'Click the corners. Click the first one or press Enter to close. Backspace removes the last point.',
-  pen: 'Click for corners, click and drag for curves. Click the first point or press Enter to close.',
-  lasso: 'Press and draw around the area, then let go.',
+  rect: 'Drag a box · Shift: square',
+  roundrect: 'Drag a box · Shift: square',
+  ellipse: 'Drag an oval · Shift: circle',
+  polygon: 'Click the corners · Enter closes',
+  pen: 'Click or drag points · Enter closes',
+  lasso: 'Draw around the area',
 };
 
 /** The box a drag from a to b makes (picture fractions), with Shift squared up on screen and Alt from the centre. */
@@ -431,7 +431,7 @@ export function MaskOverlay({ item, width, height }: { item: VideoItem; width: n
 
   // ---- picture
 
-  const stroke = 'var(--accent)';
+  const stroke = 'var(--highlight)';
   let draftPath = '';
   if (draft?.kind === 'box')
     draftPath = pathD(boxPoints(draft.tool, dragBox(draft.a, draft.b, draft.shift, draft.alt, aspect), aspect), toCanvas);
@@ -477,7 +477,7 @@ export function MaskOverlay({ item, width, height }: { item: VideoItem; width: n
             <path
               key={mask.id}
               d={pathD(pts, toCanvas)}
-              fill={selected ? 'var(--accent)' : 'none'}
+              fill={selected ? 'var(--highlight)' : 'none'}
               fillOpacity={selected ? 0.12 : 0}
               stroke={selected ? stroke : 'rgba(255,255,255,0.75)'}
               strokeWidth={selected ? 1.5 : 1}
@@ -526,7 +526,13 @@ export function MaskOverlay({ item, width, height }: { item: VideoItem; width: n
           </>
         )}
         {draft && (
-          <path d={draftPath} fill={draft.kind === 'box' ? 'var(--accent)' : 'none'} fillOpacity={0.15} stroke={stroke} strokeWidth={1.5} />
+          <path
+            d={draftPath}
+            fill={draft.kind === 'box' ? 'var(--highlight)' : 'none'}
+            fillOpacity={0.15}
+            stroke={stroke}
+            strokeWidth={1.5}
+          />
         )}
         {draft?.kind === 'poly' &&
           draft.pts.map((q, i) => {
@@ -545,8 +551,13 @@ export function MaskOverlay({ item, width, height }: { item: VideoItem; width: n
               key={i}
               data-handle={`point:${i}`}
               title="Drag to move. Double-click: smooth or sharp. Alt+click: delete"
-              className="absolute size-2.5 -translate-1/2 cursor-move border-2 border-accent"
-              style={{ left: c.x, top: c.y, background: selected ? 'var(--accent)' : 'white', borderRadius: isSmoothPoint(q) ? '50%' : 2 }}
+              className="absolute size-2.5 -translate-1/2 cursor-move border-2 border-highlight"
+              style={{
+                left: c.x,
+                top: c.y,
+                background: selected ? 'var(--highlight)' : 'white',
+                borderRadius: isSmoothPoint(q) ? '50%' : 2,
+              }}
             />
           );
         })}
@@ -563,7 +574,7 @@ export function MaskOverlay({ item, width, height }: { item: VideoItem; width: n
               key={kind}
               data-handle={`${kind}:${point}`}
               title="Drag to bend the curve. Alt: move one side only"
-              className="absolute size-2 -translate-1/2 cursor-pointer rounded-full border-2 border-accent bg-white"
+              className="absolute size-2 -translate-1/2 cursor-pointer rounded-full border-2 border-highlight bg-white"
               style={{
                 left: toCanvas({ x: selPoint.x + hx, y: selPoint.y + hy }).x,
                 top: toCanvas({ x: selPoint.x + hx, y: selPoint.y + hy }).y,
@@ -576,7 +587,7 @@ export function MaskOverlay({ item, width, height }: { item: VideoItem; width: n
           key={i}
           data-handle="scale"
           title="Drag to scale the mask"
-          className="absolute size-2.5 -translate-1/2 rounded-sm border-2 border-accent bg-white"
+          className="absolute size-2.5 -translate-1/2 rounded-sm border-2 border-highlight bg-white"
           style={{ left: c.x, top: c.y, cursor: i % 2 === 0 ? 'nwse-resize' : 'nesw-resize' }}
         />
       ))}
@@ -584,7 +595,7 @@ export function MaskOverlay({ item, width, height }: { item: VideoItem; width: n
         <div
           data-handle="rotate"
           title="Drag to rotate the mask (Shift: 15° steps)"
-          className="absolute size-3 -translate-1/2 cursor-grab rounded-full border-2 border-accent bg-white"
+          className="absolute size-3 -translate-1/2 cursor-grab rounded-full border-2 border-highlight bg-white"
           style={{ left: frame.knob.x, top: frame.knob.y }}
         />
       )}
@@ -592,16 +603,16 @@ export function MaskOverlay({ item, width, height }: { item: VideoItem; width: n
       <div data-ui className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-1.5">
         <p className="rounded bg-black/70 px-1.5 py-1 text-[10px] leading-snug text-white/90">
           {!inside
-            ? 'Move the playhead over the clip to edit its masks.'
+            ? 'Move the playhead onto the clip'
             : tool
               ? HINTS[tool]
               : sel
-                ? 'Drag inside to move, corners to scale, the knob to rotate. Double-click the outline to add a point. Esc to finish.'
-                : 'Click a mask to edit it. Esc to finish.'}
+                ? 'Drag to move · Esc when done'
+                : 'Click a mask to edit it'}
         </p>
         <button
           type="button"
-          className="pointer-events-auto flex h-6 shrink-0 items-center gap-1 rounded bg-accent px-2 text-[11px] font-medium text-white"
+          className="pointer-events-auto flex h-6 shrink-0 items-center gap-1 rounded bg-highlight px-2 text-[11px] font-medium text-white"
           onClick={() => (draft ? finishDraft() : stopMaskEditing())}
         >
           <Check size={12} />

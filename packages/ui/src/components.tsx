@@ -19,9 +19,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variantClass: Record<ButtonVariant, string> = {
-  // The glossy pill: ink with a light falling on its top half.
-  primary:
-    'bg-primary text-on-primary bg-linear-to-b from-(--gloss) to-transparent to-60% shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_1px_4px_rgb(0_0_0/0.18)] hover:opacity-90',
+  // Ink on paper: the one filled pill. Everything else is a quieter pill beside it.
+  primary: 'bg-primary text-on-primary hover:opacity-85',
   secondary: 'bg-surface text-text border border-border-strong hover:bg-surface-3',
   ghost: 'bg-transparent text-muted hover:bg-surface-3 hover:text-text',
   danger: 'bg-danger text-white hover:opacity-90',
@@ -41,7 +40,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-full font-semibold whitespace-nowrap transition',
+        'inline-flex shrink-0 items-center justify-center rounded-full font-semibold whitespace-nowrap transition active:scale-[0.97]',
         'disabled:pointer-events-none disabled:opacity-45',
         variantClass[variant],
         sizeClass[size],
@@ -61,7 +60,7 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   size?: 'sm' | 'md';
 }
 
-/** Square icon-only button. `label` is required: it becomes the accessible name and tooltip. */
+/** Round icon-only button. `label` is required: it becomes the accessible name and tooltip. */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
   { label, active, size = 'md', className, children, type = 'button', ...props },
   ref,
@@ -74,10 +73,10 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
         aria-label={label}
         aria-pressed={active}
         className={cn(
-          'inline-flex shrink-0 items-center justify-center rounded-md text-muted transition-colors',
+          'inline-flex shrink-0 items-center justify-center rounded-full text-muted transition-[color,background-color,transform] active:scale-90',
           'hover:bg-surface-3 hover:text-text disabled:pointer-events-none disabled:opacity-45',
           size === 'sm' ? 'size-7' : 'size-8',
-          active && 'bg-accent-soft text-accent-text hover:bg-accent-soft hover:text-accent-text',
+          active && 'bg-primary text-on-primary hover:bg-primary hover:text-on-primary',
           className,
         )}
         {...props}
@@ -116,9 +115,66 @@ export function Tooltip({
         <RadixTooltip.Content
           side={side}
           sideOffset={6}
-          className="z-50 rounded-md border border-border bg-surface-2 px-2 py-1 text-xs text-text shadow-panel"
+          className="z-50 max-w-72 animate-pop rounded-lg bg-primary px-2.5 py-1 text-xs text-on-primary shadow-panel"
         >
           {content}
+        </RadixTooltip.Content>
+      </RadixTooltip.Portal>
+    </RadixTooltip.Root>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// InfoTip
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Instructions kept out of the way: a small "i" that shows them as short points on hover or keyboard focus. `label` says
+ * what they are about.
+ */
+export function InfoTip({
+  label,
+  points,
+  side = 'left',
+  className,
+}: {
+  label: string;
+  points: ReadonlyArray<ReactNode>;
+  side?: 'top' | 'bottom' | 'left' | 'right';
+  className?: string;
+}) {
+  return (
+    <RadixTooltip.Root delayDuration={0}>
+      <RadixTooltip.Trigger asChild>
+        <button
+          type="button"
+          aria-label={`About ${label}`}
+          data-info={label}
+          // A click keeps it open instead of closing it.
+          onClick={(e) => e.preventDefault()}
+          onPointerDown={(e) => e.preventDefault()}
+          className={cn('grid size-5 shrink-0 place-items-center rounded-full text-subtle hover:text-text', className)}
+        >
+          <span
+            aria-hidden
+            className="grid size-3.5 place-items-center rounded-full border border-current text-[9px] leading-none font-bold"
+          >
+            i
+          </span>
+        </button>
+      </RadixTooltip.Trigger>
+      <RadixTooltip.Portal>
+        <RadixTooltip.Content
+          side={side}
+          sideOffset={6}
+          collisionPadding={8}
+          className="z-50 w-64 animate-pop rounded-xl border border-border bg-surface p-3 text-xs leading-snug text-text shadow-panel"
+        >
+          <ul className="list-disc space-y-1 pl-4 marker:text-subtle">
+            {points.map((p, i) => (
+              <li key={i}>{p}</li>
+            ))}
+          </ul>
         </RadixTooltip.Content>
       </RadixTooltip.Portal>
     </RadixTooltip.Root>
@@ -139,7 +195,7 @@ export function Panel({ title, actions, className, children, ...props }: PanelPr
     <section className={cn('flex min-h-0 min-w-0 flex-col bg-surface', className)} {...props}>
       {(title || actions) && (
         <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
-          <h2 className="truncate font-serif text-[18px] font-medium tracking-[-0.01em] text-text">{title}</h2>
+          <h2 className="truncate text-sm font-semibold tracking-[-0.01em] text-text">{title}</h2>
           <div className="flex items-center gap-1">{actions}</div>
         </header>
       )}
@@ -163,8 +219,8 @@ export function TabsTrigger({ className, ...props }: RadixTabs.TabsTriggerProps)
   return (
     <RadixTabs.Trigger
       className={cn(
-        'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted transition-colors',
-        'hover:text-text data-[state=active]:bg-surface-3 data-[state=active]:text-text',
+        'inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-muted transition-colors',
+        'hover:text-text data-[state=active]:bg-primary data-[state=active]:text-on-primary',
         className,
       )}
       {...props}
@@ -240,11 +296,14 @@ export function Toggle({
         onClick={() => onChange(!checked)}
         className={cn(
           'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-accent',
-          checked ? 'bg-accent' : 'bg-surface-3',
+          checked ? 'bg-accent' : 'bg-border-strong',
         )}
       >
         <span
-          className={cn('block size-3 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-3.5' : 'translate-x-0.5')}
+          className={cn(
+            'block size-3 rounded-full shadow transition-transform',
+            checked ? 'translate-x-3.5 bg-accent-fg' : 'translate-x-0.5 bg-white',
+          )}
         />
       </button>
       {children}
@@ -331,7 +390,10 @@ export function MenuContent({ className, align = 'start', sideOffset = 4, ...pro
       <RadixMenu.Content
         align={align}
         sideOffset={sideOffset}
-        className={cn('z-50 min-w-48 rounded-md border border-border bg-surface-2 p-1 text-xs text-text shadow-panel', className)}
+        className={cn(
+          'z-50 min-w-48 animate-pop rounded-xl border border-border bg-surface p-1.5 text-xs text-text shadow-panel',
+          className,
+        )}
         {...props}
       />
     </RadixMenu.Portal>
@@ -342,7 +404,7 @@ export function MenuItem({ className, shortcut, children, ...props }: RadixMenu.
   return (
     <RadixMenu.Item
       className={cn(
-        'flex h-7 cursor-default items-center gap-2 rounded px-2 outline-none select-none',
+        'flex h-7 cursor-default items-center gap-2 rounded-lg px-2 outline-none select-none',
         'data-[disabled]:opacity-40 data-[highlighted]:bg-surface-3',
         className,
       )}

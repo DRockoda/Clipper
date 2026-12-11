@@ -20,7 +20,7 @@ import {
   type NumberParam,
   type VideoItem,
 } from '@clipper/core';
-import { Button, cn, IconButton } from '@clipper/ui';
+import { Button, cn, IconButton, InfoTip } from '@clipper/ui';
 import { CopyCheck, Eye, RotateCcw, Wand2 } from 'lucide-react';
 import { useState, useRef, type ReactNode } from 'react';
 import { sampleFrame } from '../../engine/sample-frame';
@@ -388,9 +388,17 @@ function Lut({
           {strength}
         </>
       ) : (
-        <p className="text-[11px] text-subtle">
-          A LUT is a colour look exported by another editor. It is saved inside your project. Ready-made looks are under Effects, Filters.
-        </p>
+        <div className="flex items-center gap-1 text-[11px] text-subtle">
+          No LUT chosen
+          <InfoTip
+            label="LUT files"
+            points={[
+              'A LUT is a colour look exported by another editor.',
+              'It is saved inside your project.',
+              'Ready-made looks are under Effects, Filters.',
+            ]}
+          />
+        </div>
       )}
     </div>
   );

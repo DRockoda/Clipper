@@ -1,3 +1,4 @@
+import { cn } from '@clipper/ui';
 import { Upload } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ContextMenuHost } from '../editor/ContextMenu';
@@ -25,6 +26,25 @@ const LEFT = { min: 300, def: 372, max: 600 };
 const RIGHT = { min: 260, def: 320, max: 520 };
 /** The preview in the middle never gets narrower than this. */
 const MIN_PREVIEW = 340;
+
+/** How long the library takes to slide shut or open. */
+const SLIDE_MS = 220;
+
+/** True for a moment after `open` changes: only then do the columns glide (dragging a separator must stay immediate). */
+function useSliding(open: boolean): boolean {
+  const [seen, setSeen] = useState(open);
+  const [sliding, setSliding] = useState(false);
+  if (seen !== open) {
+    setSeen(open);
+    setSliding(true);
+  }
+  useEffect(() => {
+    if (!sliding) return;
+    const timer = window.setTimeout(() => setSliding(false), SLIDE_MS);
+    return () => window.clearTimeout(timer);
+  }, [sliding, open]);
+  return sliding;
+}
 
 const clamp = (v: number, min: number, max: number): number => Math.round(Math.min(max, Math.max(min, v)));
 const saved = (key: string, fallback: number): number => Number(localStorage.getItem(key)) || fallback;
@@ -79,6 +99,7 @@ function Workspace() {
   const [rightWidth, setRightWidth] = useState(() => saved(RIGHT_KEY, RIGHT.def));
   const [boxWidth, setBoxWidth] = useState(() => window.innerWidth);
   const libraryOpen = useLibraryOpen();
+  const sliding = useSliding(libraryOpen);
 
   useEffect(() => {
     const el = container.current;
@@ -134,7 +155,7 @@ function Workspace() {
   return (
     <div ref={container} className="relative h-full">
       <div
-        className="grid h-full gap-px bg-border"
+        className={cn('grid h-full gap-px bg-border', sliding && 'transition-[grid-template-columns] duration-200 ease-out')}
         style={{
           gridTemplateColumns: `${left}px minmax(0,1fr) ${right}px`,
           gridTemplateRows: `minmax(0,1fr) ${timelineHeight}px`,
@@ -176,7 +197,7 @@ function Workspace() {
         aria-orientation="horizontal"
         aria-label="Resize timeline"
         onPointerDown={dragTimeline}
-        className={`${grip} h-1.5 cursor-row-resize`}
+        className={cn(grip, 'h-1.5 cursor-row-resize', sliding && 'transition-[left] duration-200 ease-out')}
         style={{ bottom: timelineHeight - 3, left, right }}
       />
     </div>

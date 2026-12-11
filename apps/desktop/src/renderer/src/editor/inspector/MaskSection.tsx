@@ -11,11 +11,10 @@ import {
   updateMask,
   type Mask,
   type MaskMode,
-  type MaskShape,
   type VideoItem,
 } from '@clipper/core';
-import { Button, cn, IconButton, Toggle } from '@clipper/ui';
-import { Circle, Copy, Lasso, Pentagon, PenTool, Square, SquareRoundCorner, Trash2, type LucideIcon } from 'lucide-react';
+import { Button, cn, IconButton, Toggle, InfoTip, Menu, MenuContent, MenuItem, MenuTrigger } from '@clipper/ui';
+import { Copy, Plus, Trash2 } from 'lucide-react';
 import {
   armMaskTool,
   copyMaskShape,
@@ -29,15 +28,7 @@ import {
 import { NumberField } from '../common';
 import { Section } from '../controls';
 import { EaseControl, KeyedNumber, useItemEdit, useLocalTime } from './fields';
-
-const TOOL_ICONS: Record<MaskShape, LucideIcon> = {
-  rect: Square,
-  roundrect: SquareRoundCorner,
-  ellipse: Circle,
-  polygon: Pentagon,
-  pen: PenTool,
-  lasso: Lasso,
-};
+import { MASK_ICONS } from '../timeline/DrawTools';
 
 /**
  * The clip's masks (SPEC §6.7): draw one with a tool, then shape it in the preview or here. A mask
@@ -46,40 +37,51 @@ const TOOL_ICONS: Record<MaskShape, LucideIcon> = {
  */
 export function MaskSection({ item }: { item: VideoItem }) {
   const edit = useItemEdit<VideoItem>(item.id);
-  const tool = useMaskUi((s) => s.tool);
   const maskId = useMaskUi((s) => s.maskId);
   const mask = item.masks.find((m) => m.id === maskId) ?? null;
 
   return (
-    <Section id="masks" title="Masks" defaultOpen={item.masks.length > 0}>
-      <div className="flex items-center gap-0.5" role="toolbar" aria-label="Mask tools">
-        {MASK_SHAPES.map((s) => {
-          const Icon = TOOL_ICONS[s.shape];
-          return (
-            <IconButton
-              key={s.shape}
-              label={`${s.label}: ${s.hint}`}
-              size="sm"
-              active={tool === s.shape}
-              onClick={() => armMaskTool(tool === s.shape ? null : s.shape)}
-            >
-              <Icon size={14} />
+    <Section
+      id="masks"
+      title="Masks"
+      empty={item.masks.length === 0}
+      info={[
+        'Add one with + or with the mask button above the timeline.',
+        'Then draw it on the preview.',
+        'Up to 8 on a clip. Click a name to edit that one.',
+        'Cut out the clip: only what is inside shows.',
+        'With it off, the mask only limits effects.',
+      ]}
+      action={
+        <Menu>
+          <MenuTrigger asChild>
+            <IconButton label="Add mask" size="sm">
+              <Plus size={14} />
             </IconButton>
-          );
-        })}
-        <span className="ml-1 truncate text-[11px] text-subtle">
-          {tool ? 'Draw in the preview' : item.masks.length === 0 ? 'Pick a shape, then draw it' : `${item.masks.length} of 8`}
-        </span>
-      </div>
-
+          </MenuTrigger>
+          <MenuContent align="end">
+            {MASK_SHAPES.map((m) => {
+              const Icon = MASK_ICONS[m.shape];
+              return (
+                <MenuItem key={m.shape} title={m.hint} onSelect={() => armMaskTool(m.shape)}>
+                  <span className="flex items-center gap-2">
+                    <Icon size={15} aria-hidden /> {m.label}
+                  </span>
+                </MenuItem>
+              );
+            })}
+          </MenuContent>
+        </Menu>
+      }
+    >
       {item.masks.length > 0 && (
         <ul className="space-y-0.5">
           {item.masks.map((m) => (
             <li
               key={m.id}
               className={cn(
-                'flex h-7 items-center gap-1 rounded-md border pr-0.5 pl-1.5',
-                m.id === maskId ? 'border-accent bg-accent/10' : 'border-border',
+                'flex h-8 animate-rise items-center gap-1.5 rounded-lg pr-0.5 pl-2',
+                m.id === maskId ? 'bg-surface-3 ring-1 ring-accent ring-inset' : 'bg-surface-2',
                 !m.enabled && 'opacity-60',
               )}
             >
@@ -126,8 +128,8 @@ function MaskControls({ item, mask }: { item: VideoItem; mask: Mask }) {
   const path = (p: Parameters<typeof maskPath>[1]): string => maskPath(id, p);
 
   return (
-    <div className="space-y-1.5 rounded-md border border-border p-2">
-      <label className="flex h-7 items-center gap-2 rounded-md border border-border bg-surface-2 pl-2 text-xs">
+    <div className="space-y-2 pt-1">
+      <label className="flex h-7 items-center gap-2 rounded-lg bg-surface-3 pl-2 text-xs">
         <span className="shrink-0 text-subtle">Mode</span>
         <select
           className="h-full min-w-0 flex-1 bg-transparent pr-1 text-right text-text outline-none"
@@ -155,11 +157,6 @@ function MaskControls({ item, mask }: { item: VideoItem; mask: Mask }) {
           Cut out the clip
         </Toggle>
       </div>
-      <p className="text-[11px] leading-snug text-subtle">
-        {mask.cut
-          ? 'Only what is inside the masks shows. Turn this off to keep the whole clip and use the masks to limit effects.'
-          : 'The whole clip shows. Set an effect to “inside masks” or “outside masks” in Effects.'}
-      </p>
       <div className="grid grid-cols-2 gap-1.5">
         <KeyedNumber item={item} path={path('feather')} label="Feather" suffix="px" min={0} max={500} step={1} digits={0} edit={edit} />
         <KeyedNumber item={item} path={path('expansion')} label="Expand" suffix="px" min={-500} max={500} step={1} digits={0} edit={edit} />
@@ -252,13 +249,18 @@ function MaskControls({ item, mask }: { item: VideoItem; mask: Mask }) {
             digits={0}
             onChange={(v) => useMaskUi.setState({ popZoom: v })}
           />
-          <Button size="sm" variant="secondary" className="flex-1" onClick={() => popOutMaskArea(item.id, id)}>
-            Copy masked area to new layer
+          <Button size="sm" variant="secondary" className="min-w-0 flex-1" onClick={() => popOutMaskArea(item.id, id)}>
+            Copy to new layer
           </Button>
+          <InfoTip
+            label="copying the masked area"
+            points={[
+              'Puts the masked area on a new layer above.',
+              'It gets a zoom, outline and shadow.',
+              "Change them in the new layer's Effects.",
+            ]}
+          />
         </div>
-        <p className="text-[11px] leading-snug text-subtle">
-          Pops the area out above the clip with a zoom, outline and shadow. Change them in the new layer's Effects.
-        </p>
       </div>
     </div>
   );

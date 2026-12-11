@@ -88,8 +88,7 @@ export function MediaPanel({ title = 'My library' }: { title?: ReactNode }) {
             <Plus size={26} aria-hidden />
           </button>
           <p className="text-xs text-subtle">
-            {shelf === 'audio' ? 'No audio yet.' : shelf === 'video' ? 'No videos yet.' : 'Nothing here yet.'} Drag files anywhere, or press
-            the plus.
+            {shelf === 'audio' ? 'No audio yet.' : shelf === 'video' ? 'No videos yet.' : 'Nothing here yet.'} Drag files in, or press +.
           </p>
         </div>
       ) : (

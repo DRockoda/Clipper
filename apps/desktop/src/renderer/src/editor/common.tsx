@@ -59,7 +59,12 @@ export function NumberField({ label, value, onChange, onScrubStart, step = 1, mi
   };
 
   return (
-    <label className={cn('flex h-7 items-center gap-1.5 rounded-md border border-border bg-surface-2 pr-2 text-xs', className)}>
+    <label
+      className={cn(
+        'flex h-7 items-center gap-1.5 rounded-lg border border-transparent bg-surface-3 pr-2 text-xs focus-within:border-accent focus-within:bg-surface',
+        className,
+      )}
+    >
       <span
         className="flex h-full cursor-ew-resize items-center pl-2 text-subtle select-none"
         onPointerDown={(e) => {
@@ -175,9 +180,16 @@ export function Modal({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6" role="dialog" aria-modal="true" aria-label={title}>
-      <div className={`flex max-h-full w-full ${MODAL_WIDTH[size]} flex-col rounded-xl border border-border bg-surface shadow-panel`}>
-        <h2 className="px-4 pt-4 font-serif text-[20px] font-medium">{title}</h2>
+    <div
+      className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-black/50 p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div
+        className={`flex max-h-full w-full ${MODAL_WIDTH[size]} animate-rise flex-col rounded-xl border border-border bg-surface shadow-panel`}
+      >
+        <h2 className="px-4 pt-4 text-lg font-semibold tracking-[-0.01em]">{title}</h2>
         <div className="min-h-0 overflow-y-auto px-4 py-3 text-[13px] text-muted">{children}</div>
         <div className="flex justify-end gap-2 border-t border-border px-4 py-3">{footer}</div>
       </div>

@@ -1,4 +1,4 @@
-import { cn } from '@clipper/ui';
+import { cn, InfoTip } from '@clipper/ui';
 import { useEffect, useRef, useState } from 'react';
 import { NumberField, Segmented } from './common';
 import { ColorField, SliderRow, SwitchRow } from './controls';
@@ -31,7 +31,8 @@ interface FieldEditorProps {
   bare?: boolean;
 }
 
-const INPUT = 'w-full rounded-lg border border-border bg-surface-2 px-2.5 text-[13px] outline-none focus:border-accent focus:bg-surface';
+const INPUT =
+  'w-full rounded-lg border border-transparent bg-surface-3 px-2.5 text-[13px] outline-none focus:border-accent focus:bg-surface';
 /** A number with a range this wide or narrower gets a slider; a wider one (a count) is typed. */
 const SLIDER_RANGE = 1000;
 const hasSlider = (field: FieldSpec): boolean =>
@@ -42,7 +43,11 @@ export function FieldEditor({ field, value, onChange, onStart, bare }: FieldEdit
     <div className="space-y-1">
       {!bare && !['toggle', 'number', 'color'].includes(field.type) && <div className="text-xs text-muted">{field.label}</div>}
       <Control field={field} value={value} onChange={onChange} onStart={onStart} />
-      {field.hint && <p className="text-[11px] text-subtle">{field.hint}</p>}
+      {field.hint && (
+        <div className="flex justify-end">
+          <InfoTip label={field.label.toLowerCase()} points={[field.hint]} />
+        </div>
+      )}
     </div>
   );
 }

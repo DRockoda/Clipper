@@ -48,6 +48,12 @@ export function EffectsSection({ item, title = 'Effects' }: { item: EffectsItem;
     <Section
       id={sound ? 'sound-effects' : 'effects'}
       title={title}
+      empty={shown.length === 0 && !naming}
+      info={[
+        sound ? 'Press + or drag one from Effects, under Audio.' : 'Press + or drag one from Effects in the library.',
+        'Switch each one on or off.',
+        'They apply from top to bottom.',
+      ]}
       action={
         <span className="flex items-center">
           {!sound && shown.length > 0 && (
@@ -124,13 +130,6 @@ export function EffectsSection({ item, title = 'Effects' }: { item: EffectsItem;
           }}
         />
       )}
-      {shown.length === 0 && (
-        <p className="text-[11px] text-subtle">
-          {sound
-            ? 'No sound effects. Add one with +, or from Effects, under Audio.'
-            : 'No effects. Add one with +, or drag one from Effects in the library.'}
-        </p>
-      )}
       <ul className="space-y-1">
         {shown.map((effect, index) => (
           <EffectRow
@@ -198,7 +197,7 @@ function EffectRow({
   const allCut = masks.length > 0 && masks.every((m) => m.cut || !m.enabled);
 
   return (
-    <li className={cn('overflow-hidden rounded-xl border border-border bg-surface', !effect.enabled && 'opacity-60')}>
+    <li className={cn('animate-rise overflow-hidden rounded-lg bg-surface-2', !effect.enabled && 'opacity-60')}>
       <div className="flex h-9 items-center gap-1 pr-1 pl-2">
         <button
           type="button"
@@ -251,7 +250,7 @@ function EffectRow({
       {open && def && (def.params.length > 0 || scopable) && (
         <div className="space-y-2 border-t border-border p-2.5">
           {scopable && (
-            <label className="flex h-7 items-center gap-2 rounded-md border border-border bg-surface-2 pl-2 text-xs">
+            <label className="flex h-7 items-center gap-2 rounded-lg bg-surface-3 pl-2 text-xs">
               <span className="shrink-0 text-subtle">Applies to</span>
               <select
                 className="h-full min-w-0 flex-1 bg-transparent pr-1 text-right text-text outline-none"

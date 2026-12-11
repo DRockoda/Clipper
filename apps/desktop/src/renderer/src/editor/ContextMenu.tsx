@@ -72,7 +72,7 @@ export function ContextMenuHost() {
     <div
       ref={box}
       role="menu"
-      className="fixed z-[60] min-w-44 rounded-md border border-border bg-surface p-1 shadow-panel"
+      className="fixed z-[60] min-w-44 animate-pop rounded-xl border border-border bg-surface p-1.5 shadow-panel"
       style={{ left: pos.x, top: pos.y }}
       onContextMenu={(e) => e.preventDefault()}
     >

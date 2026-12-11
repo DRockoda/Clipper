@@ -1,12 +1,37 @@
 import { dbToGain } from '@clipper/playback';
 import { keyframeTimes, layoutLabel, type Item, type MediaAsset, effectDef, isColourTool } from '@clipper/core';
 import { cn } from '@clipper/ui';
-import { Link2, Music, Snowflake, Type } from 'lucide-react';
+import { Link2, Music, Shapes, Snowflake, Type } from 'lucide-react';
 import { memo, useEffect, useRef } from 'react';
 import type { FilmstripSummary } from '../../../../shared/ipc';
 import type { MediaRuntime } from '../../state/editor';
 import { tilePosition } from '../MediaPanel';
 import { drawWaveform, loadPeaks } from './peaks';
+
+/** What a clip is, so each kind has a colour of its own on the timeline. */
+export type ClipKind = 'video' | 'image' | 'audio' | 'music' | 'text' | 'card' | 'shape' | 'preset';
+
+export const CLIP_COLORS: Record<ClipKind, string> = {
+  video: 'var(--clip-video)',
+  image: 'var(--clip-image)',
+  audio: 'var(--clip-audio)',
+  music: 'var(--clip-music)',
+  text: 'var(--clip-text)',
+  card: 'var(--clip-card)',
+  shape: 'var(--clip-shape)',
+  preset: 'var(--clip-preset)',
+};
+
+export function clipKind(item: Item, media: MediaAsset | undefined): ClipKind {
+  // Words and cards a preset or template brought in are marked as its own.
+  if (item.type === 'text') return item.slotId ? 'preset' : !item.card ? 'text' : item.card.kind === 'shape' ? 'shape' : 'card';
+  if (item.mediaId.startsWith('slot:')) return 'preset';
+  if (item.type === 'audio') return media?.kind === 'audio' ? 'music' : 'audio';
+  return media?.kind === 'image' ? 'image' : 'video';
+}
+
+/** The name strip along the top of a clip. */
+const STRIP_H = 15;
 
 export interface ItemViewProps {
   item: Item;
@@ -15,6 +40,8 @@ export interface ItemViewProps {
   pxPerSec: number;
   height: number;
   selected: boolean;
+  /** An effect, filter or sound is being dragged over it: it lights up. */
+  target?: boolean;
   locked: boolean;
   /** Visible horizontal range of the timeline, in timeline pixels. */
   viewLeft: number;
@@ -29,6 +56,7 @@ export const TimelineItemView = memo(function TimelineItemView({
   pxPerSec,
   height,
   selected,
+  target = false,
   locked,
   viewLeft,
   viewRight,
@@ -40,69 +68,72 @@ export const TimelineItemView = memo(function TimelineItemView({
   const visTo = Math.min(width, viewRight - left);
   const isText = item.type === 'text';
   const offline = !isText && (runtime?.status === 'offline' || !media);
-  const name = isText ? item.content.replace(/s+/g, ' ').trim() || 'Text' : (media?.name ?? 'Missing media');
-  const isVideo = item.type === 'video';
+  const name = isText ? item.content.replace(/\s+/g, ' ').trim() || 'Text' : (media?.name ?? 'Missing media');
   const badges = clipBadges(item);
   const keyframes = selected ? keyframeTimes(item).filter((t) => t >= 0 && t <= item.duration) : [];
+  const kind = clipKind(item, media);
+  const bodyH = Math.max(0, height - 6 - STRIP_H);
 
   return (
     <div
       data-item-id={item.id}
+      data-clip-kind={kind}
+      data-drop-target={target || undefined}
       className={cn(
-        'absolute top-0.5 overflow-hidden rounded-[5px] border text-[10px] leading-none text-white select-none',
-        isText ? 'bg-[#6b4310]' : isVideo ? 'bg-[#3b2f80]' : 'bg-[#155e4a]',
-        selected
-          ? 'border-white ring-1 ring-white/80'
-          : isText
-            ? 'border-[#f5a524]/70'
-            : isVideo
-              ? 'border-[#6e4fff]/70'
-              : 'border-[#31c48d]/60',
-        offline && 'bg-[repeating-linear-gradient(45deg,#5b1d1d,#5b1d1d_6px,#401414_6px,#401414_12px)]',
+        'absolute top-[3px] overflow-hidden rounded-lg text-[10px] leading-none select-none',
+        kind === 'preset' ? 'text-white' : 'text-(--clip-ink)',
+        offline && 'bg-[repeating-linear-gradient(45deg,#f3b4b4,#f3b4b4_6px,#e99a9a_6px,#e99a9a_12px)]',
         locked && 'opacity-60',
+        target && 'z-[4] animate-glow',
       )}
-      style={{ left, width, height: height - 4 }}
+      style={{ left, width, height: height - 6, backgroundColor: offline ? undefined : CLIP_COLORS[kind] }}
     >
-      {visTo > visFrom && item.type === 'video' && runtime?.summary?.filmstrip && media && (
-        <Filmstrip
-          film={runtime.summary.filmstrip}
-          sourceIn={item.sourceIn / 1e6}
-          duration={item.duration / 1e6}
-          width={width}
-          height={height - 6}
-          visFrom={visFrom}
-          visTo={visTo}
-          still={media.kind === 'image'}
-        />
-      )}
-      {visTo > visFrom && item.type === 'video' && media?.kind === 'image' && runtime?.summary && (
-        <div
-          className="absolute inset-y-0 bg-repeat-x opacity-80"
-          style={{ left: 0, right: 0, backgroundImage: `url("${runtime.summary.playable.url}")`, backgroundSize: 'auto 100%' }}
-        />
+      {visTo > visFrom && item.type === 'video' && (
+        <div className="absolute inset-x-0 overflow-hidden" style={{ top: STRIP_H, height: bodyH }}>
+          {runtime?.summary?.filmstrip && media && (
+            <Filmstrip
+              film={runtime.summary.filmstrip}
+              sourceIn={item.sourceIn / 1e6}
+              duration={item.duration / 1e6}
+              width={width}
+              height={bodyH}
+              visFrom={visFrom}
+              visTo={visTo}
+              still={media.kind === 'image'}
+            />
+          )}
+          {media?.kind === 'image' && runtime?.summary && (
+            <div
+              className="absolute inset-0 bg-repeat-x"
+              style={{ backgroundImage: `url("${runtime.summary.playable.url}")`, backgroundSize: 'auto 100%' }}
+            />
+          )}
+        </div>
       )}
       {visTo > visFrom && item.type === 'audio' && runtime?.summary?.peaks && (
-        <Waveform
-          url={runtime.summary.peaks.url}
-          peaksPerSecond={runtime.summary.peaksPerSecond}
-          sourceIn={item.sourceIn / 1e6}
-          pxPerSec={pxPerSec}
-          height={height - 6}
-          visFrom={visFrom}
-          visTo={visTo}
-          gain={dbToGain(item.volumeDb)}
-        />
+        <div className="absolute inset-x-0" style={{ top: STRIP_H, height: bodyH }}>
+          <Waveform
+            url={runtime.summary.peaks.url}
+            peaksPerSecond={runtime.summary.peaksPerSecond}
+            sourceIn={item.sourceIn / 1e6}
+            pxPerSec={pxPerSec}
+            height={bodyH}
+            visFrom={visFrom}
+            visTo={visTo}
+            gain={dbToGain(item.volumeDb)}
+          />
+        </div>
       )}
       {item.type === 'audio' && (item.fadeIn > 0 || item.fadeOut > 0) && (
-        <Fades width={width} height={height - 4} fadeIn={(item.fadeIn / 1e6) * pxPerSec} fadeOut={(item.fadeOut / 1e6) * pxPerSec} />
+        <Fades width={width} height={height - 6} fadeIn={(item.fadeIn / 1e6) * pxPerSec} fadeOut={(item.fadeOut / 1e6) * pxPerSec} />
       )}
       <div
-        className="pointer-events-none absolute top-0 flex max-w-full items-center gap-1 rounded-br bg-black/45 px-1 py-0.5"
-        style={{ left: Math.min(Math.max(0, visFrom), Math.max(0, width - 40)) }}
+        className="pointer-events-none absolute top-0 flex max-w-full items-center gap-1 px-1.5 font-semibold"
+        style={{ left: Math.min(Math.max(0, visFrom), Math.max(0, width - 40)), height: STRIP_H }}
       >
-        {item.linkGroupId && <Link2 size={9} className="shrink-0 opacity-80" />}
-        {item.type === 'audio' && <Music size={9} className="shrink-0 opacity-80" />}
-        {isText && <Type size={9} className="shrink-0 opacity-80" />}
+        {item.linkGroupId && <Link2 size={9} className="shrink-0 opacity-70" />}
+        {item.type === 'audio' && <Music size={9} className="shrink-0 opacity-70" />}
+        {isText && (item.card ? <Shapes size={9} className="shrink-0 opacity-70" /> : <Type size={9} className="shrink-0 opacity-70" />)}
         <span className="truncate">{offline ? `${name} (offline)` : name}</span>
         {item.type === 'audio' && item.volumeDb !== 0 && (
           <span className="opacity-70">
@@ -111,25 +142,30 @@ export const TimelineItemView = memo(function TimelineItemView({
           </span>
         )}
         {badges.map((b) => (
-          <span key={b} className="flex shrink-0 items-center gap-0.5 rounded-sm bg-white/20 px-0.5 font-medium">
+          <span key={b} className="flex shrink-0 items-center gap-0.5 rounded-full bg-black/12 px-1 py-px text-[9px]">
             {b === 'Freeze' && <Snowflake size={8} />}
             {b}
           </span>
         ))}
       </div>
+      {/* The outline is drawn over the pictures, so the selected clip is plain to see. */}
+      <div
+        className={cn(
+          'pointer-events-none absolute inset-0 rounded-lg',
+          selected ? 'border-2 border-text shadow-[inset_0_0_0_1px_var(--surface)]' : 'border border-black/10',
+        )}
+      />
       {keyframes.length > 0 && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0.5 h-2">
           {keyframes.map((t) => (
             <div
               key={t}
-              className="absolute top-0 size-1.5 -translate-x-1/2 rotate-45 border border-black/60 bg-warning"
+              className="absolute top-0 size-1.5 -translate-x-1/2 rotate-45 border border-black/60 bg-white"
               style={{ left: (t / 1e6) * pxPerSec }}
             />
           ))}
         </div>
       )}
-      {/* Trim handles: hit areas are handled by the timeline, these just show where they are. */}
-      <div className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-white/0 group-hover:bg-white/20" />
     </div>
   );
 });
@@ -215,7 +251,7 @@ function Filmstrip({
       />,
     );
   }
-  return <div className="absolute inset-y-0 left-0 opacity-90">{tiles}</div>;
+  return <div className="absolute inset-y-0 left-0">{tiles}</div>;
 }
 
 function Waveform({
@@ -264,7 +300,7 @@ function Waveform({
         sourceIn + (from + w) / pxPerSec,
         w,
         height,
-        'rgba(180, 255, 220, 0.75)',
+        'rgba(16, 16, 19, 0.5)',
         gain,
       );
     });
@@ -273,5 +309,5 @@ function Waveform({
     };
   }, [url, peaksPerSecond, sourceIn, pxPerSec, height, from, w, gain]);
 
-  return <canvas ref={canvasRef} className="pointer-events-none absolute top-0.5" style={{ left: from, width: w, height }} />;
+  return <canvas ref={canvasRef} className="pointer-events-none absolute top-0" style={{ left: from, width: w, height }} />;
 }

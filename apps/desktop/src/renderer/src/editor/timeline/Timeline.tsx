@@ -31,7 +31,7 @@ import {
   type Track,
   type Transition,
 } from '@clipper/core';
-import { cn, IconButton, Panel, Tooltip } from '@clipper/ui';
+import { cn, IconButton, Menu, MenuContent, MenuItem, MenuTrigger, Panel, Tooltip } from '@clipper/ui';
 import {
   ArrowLeftToLine,
   Columns2,
@@ -92,15 +92,16 @@ import { useContent } from '../../state/content';
 import { usePresets } from '../../state/presets';
 import { MEDIA_DRAG_TYPE, MEDIA_HAS_PICTURE_TYPE, MEDIA_HAS_SOUND_TYPE } from '../MediaPanel';
 import { openContextMenu } from '../ContextMenu';
-import { clipMenu, laneMenu, trackMenu } from './menus';
+import { addTrack, clipMenu, laneMenu, trackMenu } from './menus';
 import { popOutMaskArea, useMaskUi } from '../../state/masks';
 import { rulerLabel, rulerTicks } from './ruler';
 import { TimelineScrollbar, type OverviewBar } from './TimelineScrollbar';
 import { PlayheadFlag, ShortAnchors, type AnchorDrag, type AnchorEdge } from './RulerHandles';
-import { TimelineItemView } from './TimelineItem';
+import { CLIP_COLORS, TimelineItemView } from './TimelineItem';
+import { DrawTools } from './DrawTools';
 
 const HEADER_W = 112;
-const RULER_H = 46;
+const RULER_H = 40;
 const VIDEO_LANE_H = 56;
 const AUDIO_LANE_H = 44;
 /** Distance from a clip edge (px) that grabs the edge for trimming. */
@@ -880,9 +881,9 @@ function TimelineBody({ short }: { short: Short }) {
     const x = t * pxPerSec;
     tickEls.push(
       <div key={t.toFixed(4)} className="absolute bottom-0" style={{ left: x }}>
-        <div className={cn('w-px bg-border-strong', isMajor ? 'h-2.5' : 'h-1.5')} />
+        <div className={cn('w-px bg-border-strong', isMajor ? 'h-2' : 'h-1')} />
         {isMajor && (
-          <span className="tabular absolute bottom-3 left-1 text-[10px] whitespace-nowrap text-subtle">{rulerLabel(t, ticks.major)}</span>
+          <span className="tabular absolute bottom-2.5 left-1 text-[10px] whitespace-nowrap text-subtle">{rulerLabel(t, ticks.major)}</span>
         )}
       </div>,
     );
@@ -929,10 +930,11 @@ function TimelineBody({ short }: { short: Short }) {
               className="sticky left-0 z-30 flex shrink-0 items-center border-r border-b border-border bg-surface px-2"
               style={{ width: HEADER_W }}
             >
-              <span className="tabular font-mono text-[11px] text-accent-text">{formatTimecode(time, fps)}</span>
+              <span className="tabular font-mono text-[11px] font-semibold text-text">{formatTimecode(time, fps)}</span>
+              <AddRowButton short={short} />
             </div>
             <div
-              className="relative flex-1 cursor-pointer border-b border-border bg-surface-2"
+              className="relative flex-1 cursor-pointer border-b border-border bg-surface"
               onPointerDown={(e) => {
                 (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
                 drag.current = { kind: 'scrub', offset: 0 };
@@ -1041,7 +1043,12 @@ function TimelineBody({ short }: { short: Short }) {
               <div key={lane.track.id} className="flex" style={{ height: lane.height }}>
                 <TrackHeader short={short} lane={lane} />
                 <div
-                  className={cn('relative flex-1 border-b border-border/60', lane.track.kind === 'video' ? 'bg-bg/40' : 'bg-bg/20')}
+                  className={cn(
+                    'relative flex-1 border-b border-border transition-[background-color,box-shadow] duration-150',
+                    (dropCut?.trackIndex === lane.index || lane.track.items.some((i) => i.id === dropClip)) &&
+                      'bg-highlight-soft shadow-[inset_0_0_0_1px_var(--highlight),inset_0_0_18px_var(--highlight-soft)]',
+                  )}
+                  data-lane-drop={dropCut?.trackIndex === lane.index || lane.track.items.some((i) => i.id === dropClip) || undefined}
                   onPointerDown={onLanesPointerDown}
                   onPointerMove={onLanesPointerMove}
                   onPointerUp={onLanesPointerUp}
@@ -1059,8 +1066,8 @@ function TimelineBody({ short }: { short: Short }) {
                           key={sp.transition.id}
                           data-transition-id={sp.transition.id}
                           className={cn(
-                            'absolute top-1/2 z-[5] flex h-5 -translate-y-1/2 items-center justify-center overflow-hidden rounded border px-1 text-[9px] font-medium whitespace-nowrap shadow',
-                            isSel ? 'border-white bg-accent text-accent-fg' : 'border-white/60 bg-black/65 text-white',
+                            'absolute top-1/2 z-[5] flex h-5 -translate-y-1/2 items-center justify-center overflow-hidden rounded-full border px-1.5 text-[9px] font-semibold whitespace-nowrap shadow',
+                            isSel ? 'border-surface bg-highlight text-white' : 'border-white/70 bg-black/80 text-white',
                           )}
                           style={{ left, width }}
                           title={`${transitionDef(sp.transition.type)?.name ?? sp.transition.type} · ${(sp.transition.duration / 1e6).toFixed(2)} s (drag an edge to change the length)`}
@@ -1071,7 +1078,7 @@ function TimelineBody({ short }: { short: Short }) {
                     })}
                   {dropCut?.trackIndex === lane.index && (
                     <div
-                      className="pointer-events-none absolute inset-y-0 z-[6] w-1 -translate-x-1/2 rounded bg-accent"
+                      className="pointer-events-none absolute inset-y-1 z-[6] w-1 -translate-x-1/2 animate-glow rounded-full bg-highlight"
                       style={{ left: (dropCut.time / 1e6) * pxPerSec }}
                     />
                   )}
@@ -1087,7 +1094,8 @@ function TimelineBody({ short }: { short: Short }) {
                         runtime={item.type === 'text' ? undefined : runtime[item.mediaId]}
                         pxPerSec={pxPerSec}
                         height={lane.height}
-                        selected={selected.has(item.id) || dropClip === item.id}
+                        selected={selected.has(item.id)}
+                        target={dropClip === item.id}
                         locked={lane.track.locked}
                         viewLeft={viewLeft}
                         viewRight={viewRight}
@@ -1103,7 +1111,7 @@ function TimelineBody({ short }: { short: Short }) {
           <div className="pointer-events-none absolute top-0 bottom-0 z-10" style={{ left: HEADER_W, right: 0 }}>
             {snapLine !== null && <div className="absolute top-0 bottom-0 w-px bg-warning" style={{ left: (snapLine / 1e6) * pxPerSec }} />}
             {razorX !== null && <div className="absolute bottom-0 w-px bg-danger" style={{ left: razorX, top: RULER_H }} />}
-            {dropX !== null && <div className="absolute bottom-0 w-0.5 bg-accent" style={{ left: dropX, top: RULER_H }} />}
+            {dropX !== null && <div className="absolute bottom-0 w-0.5 bg-highlight" style={{ left: dropX, top: RULER_H }} />}
             {box && (
               <div
                 className="absolute border border-accent bg-accent-soft"
@@ -1121,23 +1129,20 @@ function TimelineBody({ short }: { short: Short }) {
                 {shownRange.start > 0 && (
                   <div
                     data-outside="start"
-                    className="absolute bottom-0 bg-black/55 backdrop-grayscale"
+                    className="absolute bottom-0 bg-surface/70 backdrop-grayscale"
                     style={{ top: RULER_H, left: 0, width: (shownRange.start / 1e6) * pxPerSec }}
                   />
                 )}
                 <div
                   data-outside="end"
-                  className="absolute right-0 bottom-0 bg-black/55 backdrop-grayscale"
+                  className="absolute right-0 bottom-0 bg-surface/70 backdrop-grayscale"
                   style={{ top: RULER_H, left: (shownRange.end / 1e6) * pxPerSec }}
                 />
-                <div
-                  className="absolute bottom-0 w-px bg-amber-400/70"
-                  style={{ left: (shownRange.start / 1e6) * pxPerSec, top: RULER_H }}
-                />
-                <div className="absolute bottom-0 w-px bg-amber-400/70" style={{ left: (shownRange.end / 1e6) * pxPerSec, top: RULER_H }} />
+                <div className="absolute bottom-0 w-px bg-text/40" style={{ left: (shownRange.start / 1e6) * pxPerSec, top: RULER_H }} />
+                <div className="absolute bottom-0 w-px bg-text/40" style={{ left: (shownRange.end / 1e6) * pxPerSec, top: RULER_H }} />
               </>
             )}
-            <div className="absolute top-0 bottom-0 w-0.5 -translate-x-1/2 bg-accent" style={{ left: playheadX, top: RULER_H }} />
+            <div className="absolute top-0 bottom-0 w-0.5 -translate-x-1/2 bg-highlight" style={{ left: playheadX, top: RULER_H }} />
           </div>
         </div>
       </div>
@@ -1212,10 +1217,8 @@ function TrackHeader({ short, lane }: { short: Short; lane: Lane }) {
       style={{ width: HEADER_W }}
     >
       <span
-        className={cn(
-          'mr-0.5 inline-flex h-5 min-w-7 items-center justify-center rounded px-1 text-[10px] font-bold',
-          t.kind === 'video' ? 'bg-accent-soft text-accent-text' : 'bg-success/15 text-success',
-        )}
+        className="mr-0.5 inline-flex h-5 min-w-7 items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-(--clip-ink)"
+        style={{ background: t.kind === 'video' ? CLIP_COLORS.video : CLIP_COLORS.audio }}
       >
         {t.name}
       </span>
@@ -1251,6 +1254,28 @@ function TrackHeader({ short, lane }: { short: Short; lane: Lane }) {
   );
 }
 
+/** The "+" beside the timecode: a new video layer or audio row. */
+function AddRowButton({ short }: { short: Short }) {
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <button
+          type="button"
+          aria-label="Add a row"
+          title="Add a row"
+          className="ml-auto grid size-6 shrink-0 place-items-center rounded-full border border-border-strong text-text hover:bg-primary hover:text-on-primary"
+        >
+          <Plus size={13} aria-hidden />
+        </button>
+      </MenuTrigger>
+      <MenuContent>
+        <MenuItem onSelect={() => addTrack(short.id, 'video')}>New video layer</MenuItem>
+        <MenuItem onSelect={() => addTrack(short.id, 'audio')}>New audio row</MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
 function TimelineToolbar({ short }: { short: Short }) {
   const tool = useEditor((s) => s.tool);
   const snapping = useEditor((s) => s.snapping);
@@ -1261,8 +1286,13 @@ function TimelineToolbar({ short }: { short: Short }) {
   const zoomPos = Math.log(pxPerSec / MIN_PX_PER_SEC) / Math.log(MAX_PX_PER_SEC / MIN_PX_PER_SEC);
 
   return (
-    <div className="flex items-center gap-1 normal-case">
-      <span className="mr-2 max-w-40 truncate text-xs font-semibold tracking-normal text-text">{short.name}</span>
+    <div
+      data-timeline-toolbar
+      className="flex items-center gap-0.5 overflow-x-auto py-1 [scrollbar-width:none] normal-case [&>button]:shrink-0"
+    >
+      <span className="mr-1 max-w-40 min-w-14 truncate text-xs font-semibold tracking-normal text-text">{short.name}</span>
+      <DrawTools short={short} />
+      <div className="mx-0.5 h-4 w-px shrink-0 bg-border" />
       <IconButton label="Select tool (V)" size="sm" active={tool === 'select'} onClick={() => useEditor.setState({ tool: 'select' })}>
         <MousePointer2 size={14} />
       </IconButton>
@@ -1290,7 +1320,7 @@ function TimelineToolbar({ short }: { short: Short }) {
       >
         <Columns2 size={14} />
       </IconButton>
-      <div className="mx-1 h-4 w-px bg-border" />
+      <div className="mx-0.5 h-4 w-px shrink-0 bg-border" />
       <IconButton
         label={`Snapping ${snapping ? 'on' : 'off'} (S; hold Shift to invert)`}
         size="sm"
@@ -1305,12 +1335,12 @@ function TimelineToolbar({ short }: { short: Short }) {
         <button
           type="button"
           onClick={() => useEditor.setState({ insertMode: !insertMode })}
-          className="h-6 rounded-md bg-surface-2 px-2 text-[11px] font-medium text-muted hover:text-text"
+          className="h-6 rounded-full bg-surface-3 px-2.5 text-[11px] font-semibold text-muted hover:text-text"
         >
           {insertMode ? 'Insert' : 'Overwrite'}
         </button>
       </Tooltip>
-      <div className="mx-1 h-4 w-px bg-border" />
+      <div className="mx-0.5 h-4 w-px shrink-0 bg-border" />
       <IconButton label="Split at playhead (Ctrl+K)" size="sm" onClick={() => splitAtTime(shortTime(short.id))}>
         <SquareSplitHorizontal size={14} />
       </IconButton>
@@ -1328,7 +1358,7 @@ function TimelineToolbar({ short }: { short: Short }) {
       <IconButton label="Close gaps" size="sm" onClick={closeAllGaps}>
         <ArrowLeftToLine size={14} />
       </IconButton>
-      <div className="mx-1 h-4 w-px bg-border" />
+      <div className="mx-0.5 h-4 w-px shrink-0 bg-border" />
       <IconButton label="Zoom out (-)" size="sm" onClick={() => zoomBy(1 / 1.5)}>
         <ZoomOut size={14} />
       </IconButton>
@@ -1339,7 +1369,7 @@ function TimelineToolbar({ short }: { short: Short }) {
         step={0.001}
         value={zoomPos}
         aria-label="Timeline zoom"
-        className="w-24 accent-[var(--accent)]"
+        className="w-24 min-w-10 shrink accent-[var(--accent)]"
         onChange={(e) =>
           useEditor.setState({ pxPerSec: clampZoom(MIN_PX_PER_SEC * Math.pow(MAX_PX_PER_SEC / MIN_PX_PER_SEC, Number(e.target.value))) })
         }
@@ -1349,7 +1379,7 @@ function TimelineToolbar({ short }: { short: Short }) {
       </IconButton>
       <button
         type="button"
-        className="h-6 rounded-md px-2 text-[11px] font-medium text-muted hover:bg-surface-3 hover:text-text"
+        className="h-6 rounded-full px-2.5 text-[11px] font-semibold text-muted hover:bg-surface-3 hover:text-text"
         onClick={zoomToFit}
       >
         Fit

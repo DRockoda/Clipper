@@ -493,7 +493,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     // Half way through: split the clip and make the second part one speaker.
     await exec(`${T}.playback.seek(5e6)`);
     await sleep(300);
-    await clickButton('Split here', '[data-layout-section]');
+    await exec(`document.querySelector('[aria-label="Split at playhead (Ctrl+K)"]').click()`);
     await sleep(500);
     const ids = await clipIds();
     out['parts'] = ids.length;
@@ -1715,6 +1715,40 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     return out;
   };
 
+  /** The home screen after a save: the project as a tile with its picture, and as a row of the list. */
+  const homeFlow = async (): Promise<Record<string, unknown>> => {
+    devDialogs.projectSave = join(request.dir, 'Home screen test.clip');
+    await exec(`${T}.editor.saveProject(false)`);
+    devDialogs.projectSave = null;
+    await sleep(500);
+    await exec(`${T}.editor.closeProject()`);
+    await waitFor('home', `document.querySelector('[data-home]')`, 5000);
+    await waitFor('project picture', `document.querySelector('[data-recent-grid] img')`, 20_000);
+    await sleep(600);
+    await shot('29-home-grid-dark');
+    const tiles = await exec<number>(`document.querySelectorAll('[data-recent-grid] [data-recent]').length`);
+    await exec(`document.querySelector('[aria-label="List view"]').click()`);
+    await sleep(500);
+    const rows = await exec<number>(`document.querySelectorAll('[data-recent-list] [data-recent]').length`);
+    await shot('29-home-list-dark');
+    await exec(`document.querySelector('[aria-label="Grid view"]').click()`);
+    await sleep(300);
+    // The light theme, on the home screen and in the editor.
+    await exec(`document.documentElement.dataset.theme = 'light'`);
+    await sleep(300);
+    await shot('29-home-grid-light');
+    await exec(`document.querySelector('[data-recent-grid] button').click()`);
+    await waitFor('reopened project', `!document.querySelector('[data-home]')`, 5000);
+    await sleep(1500);
+    await exec(
+      `${T}.editor.setMode('timeline'); ${T}.playback.seek(1e6); ${T}.editor.select([document.querySelector('[data-item-id][data-clip-kind=video]').dataset.itemId])`,
+    );
+    await sleep(700);
+    await shot('29-editor-light');
+    await exec(`document.documentElement.dataset.theme = 'dark'`);
+    return { tiles, rows, picture: true };
+  };
+
   /** My library: the All, Videos and Audio tabs, and the popup behind the plus. */
   const libraryShelves = async (): Promise<Record<string, unknown>> => {
     await exec(
@@ -1832,8 +1866,12 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
         const it = short.tracks.flatMap((t) => t.items).find((i) => ${T}.state().selection.includes(i.id));
         return it?.card ? { kind: it.card.kind, shape: it.card.data.shape, w: it.card.data.width, h: it.card.data.height, x: it.transform.x, y: it.transform.y, canvas: short.canvas.width } : null;
       })()`);
-    await click('[aria-label="Add a shape"]');
-    await click('[role=menu][aria-label=Shapes] [aria-label="Circle"]');
+    await exec(
+      `document.querySelector('[aria-label="Add a shape"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`,
+    );
+    await sleep(300);
+    await shot('27i-shape-menu-dark');
+    await click('[role=menu] [aria-label="Circle"]');
     const picture = await rect('canvas[data-preview]');
     const layer = await rect('[data-shape-draw]');
     const fx = (f: number): number => (picture.x + picture.width * f - layer.x) / layer.width;
@@ -1864,7 +1902,43 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await shot('27k-shape-properties-dark');
     // Undo the four alignments, the resize and the shape itself.
     for (let i = 0; i < 6; i++) await exec(`${T}.editor.undo()`);
-    await exec(`${T}.editor.select([]); ${T}.playback.seek(${playhead})`);
+    await exec(`${T}.editor.select([])`);
+    await sleep(300);
+
+    // The "+" beside the timecode adds a row; an effect held over a clip lights the clip and its row.
+    const tracks = (): Promise<number> => exec<number>(`${T}.editor.activeShort().tracks.length`);
+    const had2 = await tracks();
+    await exec(
+      `document.querySelector('[aria-label="Add a row"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }))`,
+    );
+    await sleep(300);
+    await exec(`[...document.querySelectorAll('[role=menuitem]')].find((x) => x.textContent === 'New video layer')?.click()`);
+    await sleep(300);
+    const added = (await tracks()) - had2;
+    await exec(`${T}.editor.undo()`);
+    await sleep(300);
+    await exec(
+      `(() => { const clip = document.querySelector('[data-item-id][data-clip-kind=video]'); const dt = new DataTransfer(); dt.setData('application/x-clipper-effect', 'invert'); const r = clip.getBoundingClientRect(); clip.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.x + 20, clientY: r.y + r.height / 2 })); })()`,
+    );
+    await sleep(500);
+    const glow = await exec<{ clip: number; row: number }>(
+      `({ clip: document.querySelectorAll('[data-item-id][data-drop-target]').length, row: document.querySelectorAll('[data-lane-drop]').length })`,
+    );
+    await shot('27l-drop-glow-dark');
+    await exec(
+      `document.querySelector('[data-timeline-scroller]').dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: null }))`,
+    );
+    await sleep(300);
+    out['timeline'] = {
+      bar: await exec<{ over: number; name: number }>(
+        `(() => { const b = document.querySelector('[data-timeline-toolbar]'); return { over: b.scrollWidth - b.clientWidth, name: Math.round(b.firstElementChild.getBoundingClientRect().width) }; })()`,
+      ),
+      added,
+      glow,
+      after: await exec<number>(`document.querySelectorAll('[data-drop-target], [data-lane-drop]').length`),
+      kinds: await exec<string[]>(`[...new Set([...document.querySelectorAll('[data-clip-kind]')].map((c) => c.dataset.clipKind))].sort()`),
+    };
+    await exec(`${T}.playback.seek(${playhead})`);
     await sleep(300);
     return out;
   };
@@ -2798,8 +2872,15 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       exec(`${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items[0]`);
     const videoClips = (): Promise<number> =>
       exec<number>(`${T}.editor.activeShort().tracks.filter((t) => t.kind === 'video').reduce((n, t) => n + t.items.length, 0)`);
-    const tool = (label: string): Promise<unknown> =>
-      exec(`document.querySelector('[role=toolbar][aria-label="Mask tools"] button[aria-label^=${JSON.stringify(label)}]')?.click()`);
+    // The mask button of the timeline's bar: a right click shows the shapes.
+    const tool = async (label: string): Promise<void> => {
+      await exec(
+        `document.querySelector('[aria-label="Add a mask"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`,
+      );
+      await sleep(250);
+      await exec(`document.querySelector('[role=menu] [aria-label=${JSON.stringify(label)}]')?.click()`);
+      await sleep(150);
+    };
     /**
      * Where the masked effect is (a desaturate, so grey cells in a colourful picture): centre (0..1) and
      * share of the grid. With `coloured`, the one colourful area in an otherwise grey picture instead.
@@ -2835,7 +2916,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties' && b.getAttribute('aria-selected') !== 'true')?.click()`,
     );
     await sleep(800);
-    out['inspector'] = await exec<boolean>(`!!document.querySelector('[role=toolbar][aria-label="Mask tools"]')`);
+    out['inspector'] = await exec<boolean>(`!!document.querySelector('[data-section=masks]')`);
 
     // The "Exports finished" list pops up when earlier exports end; it is put away so it cannot take the drag.
     await exec(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Clear finished')?.click()`);
@@ -3193,7 +3274,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       }
       if (request.uiOnly) {
         if (!video) throw new Error('No video was imported');
-        report['ui'] = await uiFlow(video.id);
+        report['ui'] = { ...(await uiFlow(video.id)), home: await homeFlow() };
         report['ok'] = true;
         return;
       }

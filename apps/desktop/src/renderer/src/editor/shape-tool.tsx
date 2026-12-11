@@ -1,5 +1,4 @@
 import { cardSummary, defaultCardData, insertText, newTextItem, type Canvas } from '@clipper/core';
-import { cn } from '@clipper/ui';
 import {
   ArrowRight,
   Circle,
@@ -9,20 +8,19 @@ import {
   MessageSquare,
   Minus,
   Pentagon,
-  Shapes,
   Square,
   SquareRoundCorner,
   Star,
   Triangle,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { commitShort } from '../state/editor';
 import { shortTime } from '../state/playback';
 
 /**
- * The shape tool: pick a shape from the button on the preview, then drag on the canvas to draw it (a click puts one
+ * The shape tool: pick a shape from the button in the timeline's bar, then drag on the canvas to draw it (a click puts one
  * down at its usual size). Lines and arrows go from where the drag starts to where it ends.
  */
 
@@ -89,74 +87,6 @@ function addShape(
     const r = insertText(s, item);
     return { short: r.short, select: [r.id] };
   });
-}
-
-/** The button on the preview and its grid of shapes. */
-export function ShapeButton() {
-  const [open, setOpen] = useState(false);
-  const pick = useShapeTool((s) => s.pick);
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const outside = (e: PointerEvent): void => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const key = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      setOpen(false);
-    };
-    window.addEventListener('pointerdown', outside, true);
-    window.addEventListener('keydown', key, true);
-    return () => {
-      window.removeEventListener('pointerdown', outside, true);
-      window.removeEventListener('keydown', key, true);
-    };
-  }, [open]);
-  // Leaving the preview (Source mode, no short) puts the tool down.
-  useEffect(() => () => useShapeTool.setState({ pick: null }), []);
-
-  return (
-    <div ref={root} className="absolute bottom-3 left-3 z-30" data-shape-tool>
-      {open && (
-        <div
-          className="absolute bottom-10 left-0 grid w-52 grid-cols-4 gap-1 rounded-xl border border-border bg-surface p-2 shadow-panel"
-          role="menu"
-          aria-label="Shapes"
-        >
-          {SHAPE_PICKS.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              role="menuitem"
-              aria-label={s.label}
-              title={s.label}
-              onClick={() => {
-                useShapeTool.setState({ pick: s });
-                setOpen(false);
-              }}
-              className="grid h-10 place-items-center rounded-lg text-muted hover:bg-surface-3 hover:text-text"
-            >
-              <s.icon size={18} />
-            </button>
-          ))}
-        </div>
-      )}
-      <button
-        type="button"
-        aria-label="Add a shape"
-        aria-expanded={open}
-        title={pick ? 'Put the shape tool down (Esc)' : 'Draw a shape on the canvas'}
-        onClick={() => (pick ? useShapeTool.setState({ pick: null }) : setOpen(!open))}
-        className={cn(
-          'flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold shadow-panel',
-          pick ? 'border-primary bg-primary text-on-primary' : 'border-border-strong bg-surface text-text hover:bg-surface-3',
-        )}
-      >
-        <Shapes size={14} /> {pick ? `Drag to draw: ${pick.label} · Esc` : 'Shape'}
-      </button>
-    </div>
-  );
 }
 
 /** While a shape is picked, this covers the preview and takes the drag that draws it. */
@@ -261,6 +191,9 @@ export function ShapeDrawLayer({
       }}
       onPointerCancel={() => setDrag(null)}
     >
+      <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 animate-rise rounded-full bg-primary px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-on-primary shadow-panel">
+        Drag to draw: {pick.label} · Esc to stop
+      </div>
       {live && (
         <svg className="pointer-events-none absolute inset-0 size-full">
           {isStroke(pick) ? (
@@ -269,7 +202,7 @@ export function ShapeDrawLayer({
               y1={drag!.y0}
               x2={2 * live.cx - drag!.x0}
               y2={2 * live.cy - drag!.y0}
-              stroke="var(--accent)"
+              stroke="var(--highlight)"
               strokeWidth={2}
             />
           ) : (
@@ -278,9 +211,9 @@ export function ShapeDrawLayer({
               y={live.cy - live.height / 2}
               width={live.width}
               height={live.height}
-              fill="var(--accent)"
+              fill="var(--highlight)"
               fillOpacity={0.15}
-              stroke="var(--accent)"
+              stroke="var(--highlight)"
               strokeWidth={1.5}
             />
           )}

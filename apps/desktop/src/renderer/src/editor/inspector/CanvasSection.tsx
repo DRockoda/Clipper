@@ -1,5 +1,5 @@
 import { mainSlotOf, type Short, type SlotValue, type SlotValues, type Template } from '@clipper/core';
-import { Button } from '@clipper/ui';
+import { Button, InfoTip } from '@clipper/ui';
 import { Moon, Sun } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { swapPresetTheme, themeOfTemplate, type PresetTheme } from '../../state/preset-theme';
@@ -54,13 +54,18 @@ function NoCanvasOptions({ short }: { short: Short }) {
   const blur = canvasBlurOf(short);
   return (
     <div className="space-y-2.5" data-canvas-fill>
-      <p className="text-[11px] text-subtle">
-        {kinds.layouts
-          ? 'Your video as it is. Choose what fills the frame round it, and behind its windows when one is moved away from the edge.'
-          : 'Your video as it is. Choose what fills the frame round it.'}
-      </p>
       <div>
-        <div className="mb-1 text-[11px] text-muted">Fill with</div>
+        <div className="mb-1 flex items-center gap-1 text-[11px] text-muted">
+          Fill with
+          <InfoTip
+            label="filling the frame"
+            points={[
+              'Your video stays as it is.',
+              'This fills the frame round it.',
+              ...(kinds.layouts ? ['It also shows behind windows moved away from the edge.'] : []),
+            ]}
+          />
+        </div>
         <Segmented<CanvasFill>
           value={fill ?? (options.some((o) => o.value === 'crop') ? 'crop' : 'blur')}
           onChange={(v) => setCanvasFill(v)}

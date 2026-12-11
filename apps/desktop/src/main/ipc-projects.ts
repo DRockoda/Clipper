@@ -1,3 +1,4 @@
+import { devDialogs } from './dev-dialogs';
 import { ProjectSchema, ProjectVersionError, type Project } from '@clipper/core';
 import { app, dialog, type BrowserWindow } from 'electron';
 import { join, resolve } from 'node:path';
@@ -28,6 +29,11 @@ const FILTERS = [{ name: 'The Clipper project', extensions: [PROJECT_EXTENSION] 
 
 /** Project files the renderer may write to without a dialog: ones the user opened or saved via a dialog. */
 const knownProjectPaths = new Set<string>();
+/** A project's picture: a small JPEG and nothing else. */
+const THUMBNAIL = z
+  .string()
+  .max(200_000)
+  .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/);
 let projectState: ProjectState | null = null;
 let closeConfirmed = false;
 
@@ -80,7 +86,7 @@ export function registerProjectIpc({ getWindow, registry }: ProjectIpcDeps): voi
   handle(IPC.projectSave, async (_e, request: unknown): Promise<{ path: string; name: string } | null> => {
     const req = z.object({ project: z.unknown(), path: z.string().min(1).nullable(), saveAs: z.boolean() }).parse(request);
     const project = ProjectSchema.parse(req.project);
-    let target = !req.saveAs && req.path && knownProjectPaths.has(key(req.path)) ? req.path : null;
+    let target = !req.saveAs && req.path && knownProjectPaths.has(key(req.path)) ? req.path : devDialogs.projectSave;
     if (!target) {
       const win = getWindow();
       const options: Electron.SaveDialogOptions = {
@@ -103,6 +109,9 @@ export function registerProjectIpc({ getWindow, registry }: ProjectIpcDeps): voi
 
   handle(IPC.projectRecent, () => recents.list());
   handle(IPC.projectRemoveRecent, (_e, path: unknown) => recents.remove(z.string().min(1).parse(path)));
+  handle(IPC.projectThumbnail, (_e, path: unknown, dataUrl: unknown) =>
+    recents.setThumbnail(z.string().min(1).parse(path), THUMBNAIL.parse(dataUrl)),
+  );
 
   handle(IPC.projectAutosave, async (_e, project: unknown, path: unknown) => {
     const p = z.string().min(1).nullable().parse(path);

@@ -31,7 +31,7 @@ A free Windows editor for turning long videos into vertical shorts and reels. Th
 
 - **Top bar:** project name, the **profile** switcher, **Export** and update notices. The theme, Settings, the shortcut sheet and the app version are in the menus: **Edit → Settings**, **Help → Keyboard shortcuts** and the version at the top of **Help**.
 - **Library** down the left: a column of icons for **My library**, **Shorts**, **Templates**, **Text**, **Effects**, **Transitions** and **Music**. Click one to open it beside the icons. The library is as tall as the window; to give the preview and timeline more room, click the open tool again, or the panel button at the very bottom of the column. The same button, or any tool, opens it again.
-- **Preview** in the middle, with the **Source** and **Timeline** switch above it. In Timeline the short's **name** sits over the canvas: click it for the canvas settings, double-click it (or press the pencil) to rename the short.
+- **Preview** in the middle, with the **Source** and **Timeline** switch above it. In Timeline the short's **name** sits over the canvas: click it for the canvas settings, double-click it to rename the short.
 - **Properties** down the right, always there: it shows the settings of whatever is selected, or of the short when nothing is.
 - **Timeline** under the preview: video tracks on top, audio tracks below.
 
@@ -41,7 +41,7 @@ The app starts in its light look; the dark one is in Settings under **Theme**.
 
 **Zoom and move the canvas.** Turn the mouse wheel over the preview to zoom in or out about the pointer, and drag with the middle button to move the picture. The button at the bottom right shows the size; click it to fit the canvas again.
 
-**Shapes.** The **Shape** button at the bottom left of the preview offers rectangles, circles, lines, arrows, stars, hearts, speech bubbles and more. Pick one and drag on the canvas to draw it (hold `Shift` for equal sides, or for a line in steps of 15°; a click puts one down at its usual size; `Esc` cancels). A shape is a clip of its own on the timeline: drag it to move, pull a side to change its width or height (`Alt`: from the middle), a corner to scale it. Properties has its kind, size, fill, outline and rounded corners, with the same animations as text.
+**Shapes.** The **Shape** button in the bar above the timeline offers rectangles, circles, lines, arrows, stars, hearts, speech bubbles and more. Click it to use the last shape, or **right-click or hold it** to pick another, then drag on the canvas to draw it (hold `Shift` for equal sides, or for a line in steps of 15°; a click puts one down at its usual size; `Esc` cancels). A shape is a clip of its own on the timeline: drag it to move, pull a side to change its width or height (`Alt`: from the middle), a corner to scale it. Properties has its kind, size, fill, outline and rounded corners, with the same animations as text.
 
 **Two modes.**
 
@@ -52,7 +52,7 @@ The app starts in its light look; the dark one is in Settings under **Theme**.
 
 **Projects**
 
-- `Ctrl+N` new, `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S` save as. Recent projects are listed on the welcome screen.
+- `Ctrl+N` new, `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S` save as. The home screen has big **New project** and **Open project** tiles and your recent projects under them, as picture tiles or as a list (the two buttons beside **Recent projects** switch). A project gets its picture when you save or close it.
 - The app **autosaves** and offers to **recover** your work after a crash.
 - Undo and redo (`Ctrl+Z`, `Ctrl+Y`) cover almost everything, including mask and keyframe edits. A drag counts as one undo step.
 
@@ -135,6 +135,10 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Zoom.** `=` and `-` zoom in and out. `\` fits the whole short.
 
+**Adding a row.** The **+** beside the time at the left of the ruler adds a video layer or an audio row.
+
+**Colours.** Clips are coloured by what they are: video, pictures, sound, music, text, graphics cards, shapes and presets each have their own. While you drag an effect, filter, sound or transition over a clip, the clip and its row light up to show where it will go.
+
 **The playhead.** The playhead is the line (and the arrow-shaped flag on the ruler) that shows where you are. **Click and hold the flag and drag** to scrub through the short; the grab area is wide, the flag stays under your pointer as you move, a small label shows the time, and the timeline scrolls along when you hold it near the edge. Clicking or dragging anywhere on the ruler does the same, and clips, markers and the ends of the short are snapped to (hold `Shift` to turn snapping off for the drag).
 
 **The short's start and end anchors.** The ruler has an amber **anchor** at the start and one at the end of the short, each with its time on top. Drag them to choose the part of the short that plays: everything outside them is **greyed out** on the timeline (the clips stay exactly where they are) and only the part between them stays in colour, which makes it easy to move around. Drag an anchor back out and the greyed part is in colour again: nothing is ever deleted. Playback runs from the start anchor to the end anchor. When you export, you are asked whether to export the **selected region** or the **whole timeline**. `Esc` cancels a drag, and the move is one Undo step.
@@ -165,11 +169,11 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Moving a clip in the preview.** Select a clip and drag it. Handles on its corners scale it and the top handle rotates it. Smart guides show when it lines up with the centre and edges of the frame. Crop handles trim the sides.
 
-**Properties** shows the controls of whatever is selected. It is made of sections that fold away (click a title; the app remembers). Sliders have a box you can type a value into, and a changed one offers a small arrow to put it back. The six buttons at the top **align** the selected clips on the canvas: left, centre, right, top, middle and bottom.
+**Properties** shows the controls of whatever is selected. It is made of sections that fold away (click a title; the app remembers). A small **i** beside a title or setting explains it: point at it. Sliders have a box you can type a value into, and a changed one offers a small arrow to put it back. The six buttons at the top **align** the selected clips on the canvas: left, centre, right, top, middle and bottom.
 
 For a video clip you will see, top to bottom:
 
-- **Layout** (pick it in the Layouts tab; see [Layouts](#11-layouts-one-or-two-speakers)): redraw and reset the frames.
+- **Layout** (pick it in the Layouts tab; see [Layouts](#11-layouts-one-or-two-speakers)): **Draw frames** and reset the frames.
 - **Position and size:** **Fit**, X, Y, Scale, Rotate, Opacity, Blend and Flip.
   - **Fill** covers the whole frame and crops the sides.
   - **Fit** shows the whole picture with bars.
@@ -375,9 +379,9 @@ In the **Layouts** half, click a tile to put it on your video (on the clips you 
 
 A layout needs a video to go on. A **preset** does not: choose it on a short with no video yet and the canvas switches to it (nothing opens), the space for the video stays blank, and the video you add later is framed by it.
 
-**Choosing who is where.** After picking a layout the preview shows the whole **source frame** with a frame for each window. Drag each frame over its speaker, **pull a corner or a side (the arrows) to reshape it into any rectangle** and use the **round dot** inside the top left corner to round the corners. The main window can be resized too; when you **click outside the frames** (on the empty preview, as in Adobe's apps; there is no button to press) it is fitted into the canvas, bottom aligned, and the space above it is filled with the background. Changes show in the preview at once and **there is nothing to confirm**. Clicking away shows the result on the canvas; from then on the corners can no longer be rounded, only resized. The picture inside a window is never stretched. The frame just reshapes to match. **Draw speakers** in Properties opens this view again, and **Redraw frames** draws all the windows again for the current picture and frame.
+**Choosing who is where.** After picking a layout the preview shows the whole **source frame** with a frame for each window. Drag each frame over its speaker, **pull a corner or a side (the arrows) to reshape it into any rectangle** and use the **round dot** inside the top left corner to round the corners. The main window can be resized too; when you **click outside the frames** (on the empty preview, as in Adobe's apps; there is no button to press) it is fitted into the canvas, bottom aligned, and the space above it is filled with the background. Changes show in the preview at once and **there is nothing to confirm**. Clicking away shows the result on the canvas; from then on the corners can no longer be rounded, only resized. The picture inside a window is never stretched. The frame just reshapes to match. **Draw frames** in Properties opens this view again.
 
-**Moving the window, or the video inside it.** On the canvas a drag on a window **moves the whole window** (with the picture in it) and the four corner handles of the selected one resize it without changing its shape (the shape is set in **Draw speakers**). To move or zoom the **video inside** a window, like in Premiere Pro, **double-click** the window (or press **Position video** in Properties): the whole video shows as a dashed outline and the part the window hides is greyed out around it, so you can see what is cut off. Drag to pan, and pull one of the four **dots beside the window's corners** to zoom. **Click anywhere outside the window** to set it (`Enter` or `Esc` do the same); after that a drag moves the whole window again.
+**Moving the window, or the video inside it.** On the canvas a drag on a window **moves the whole window** (with the picture in it) and the four corner handles of the selected one resize it without changing its shape (the shape is set in **Draw frames**). To move or zoom the **video inside** a window, like in Premiere Pro, **double-click** the window: the whole video shows as a dashed outline and the part the window hides is greyed out around it, so you can see what is cut off. Drag to pan, and pull one of the four **dots beside the window's corners** to zoom. **Click anywhere outside the window** to set it (`Enter` or `Esc` do the same); after that a drag moves the whole window again.
 
 **Stacking the windows.** Like layers in Adobe's apps, the windows in the list under the layout buttons (Main window, Small window, Window 3…) are stacked: the later in the list, the higher it is drawn. **Drag a window along the list** to bring it forward or send it back. The **main window always stays first** (at the bottom) and cannot be moved or covered up by a reorder. Windows keep their places on the canvas; only which one is on top changes (a preset becomes a custom layout).
 
@@ -387,19 +391,19 @@ A layout needs a video to go on. A **preset** does not: choose it on a short wit
 
 **Arranging the windows.** While editing the frames, drag the **divider** between two windows to change the split. In picture in picture, drag the small window anywhere: it stays where you drop it, unless you drop it close to its corner, which it goes back to (**Snap to corner** in Properties does that too). Dragging a window of the other layouts makes the layout hand-made (shown as "2 stacked (edited)").
 
-**Any shape of window.** Properties lists the windows (**Main window**, then the speakers or sections); click one to work on it. On the preview the selected window has a handle on each corner: drag one to make the window bigger or smaller. Its shape never changes this way, so a circle stays a circle and a rectangle keeps its proportions; to change the shape, use **Draw speakers**, where the frames can be pulled into any rectangle and rounded with the round dot (pull it all the way and the frame becomes a perfect circle, whatever shape it was; a window that is a circle stays a perfect circle when you resize it afterwards). While you pull a handle, hold `Alt` to resize from the centre, so the opposite side moves the same distance the other way. On the canvas, `Ctrl` turns the snapping to the frame's edges and centre off.
+**Any shape of window.** Properties lists the windows (**Main window**, then the speakers or sections); click one to work on it. On the preview the selected window has a handle on each corner: drag one to make the window bigger or smaller. Its shape never changes this way, so a circle stays a circle and a rectangle keeps its proportions; to change the shape, use **Draw frames**, where the frames can be pulled into any rectangle and rounded with the round dot (pull it all the way and the frame becomes a perfect circle, whatever shape it was; a window that is a circle stays a perfect circle when you resize it afterwards). While you pull a handle, hold `Alt` to resize from the centre, so the opposite side moves the same distance the other way. On the canvas, `Ctrl` turns the snapping to the frame's edges and centre off.
 
 **Frame sizes.** Every frame starts at the best size for its window: the largest one of the window's shape inside the speaker's share of the picture (several speakers never overlap, and the small window of a picture in picture starts as a small frame at the bottom right, where a face camera usually is). Switching between layouts keeps where each frame is but sizes it again, so frames never get smaller and smaller.
 
 **Reset.** **Reset main window** (or the name of the window you picked) in Properties puts that frame back where its layout has it, with the picture it shows. The circular arrow next to the title **Layout** resets every frame.
 
-**Portrait, landscape and square.** Changing the format (the buttons, or your own width and height) keeps the arrangement and its proportions: it is fitted into the new canvas, bottom aligned, and the layout's background (blur or a colour you choose in Properties) fills the rest. Change back and the original arrangement is exactly as it was. **Redraw frames** (or picking the layout again) makes it fill the new canvas. The phone-app **safe zones** (TikTok and the others) are drawn only on a portrait canvas; in landscape and square there is nothing on top of the preview.
+**Portrait, landscape and square.** Changing the format (the buttons, or your own width and height) keeps the arrangement and its proportions: it is fitted into the new canvas, bottom aligned, and the layout's background (blur or a colour you choose in Properties) fills the rest. Change back and the original arrangement is exactly as it was. Picking the layout again makes it fill the new canvas. The phone-app **safe zones** (TikTok and the others) are drawn only on a portrait canvas; in landscape and square there is nothing on top of the preview.
 
 **Presets in light or dark.** Every look (X, LinkedIn, Threads, the hook, podcast, news, quote, phone, glow, terminal, YouTube and comment looks) comes in light and dark. The tiles show the light version. Put one on your short and the **Theme** switch at the top of Properties swaps it to dark and back, keeping your words.
 
 **Looks.** The Layout section in Properties sets gaps, corner radius, border, shadow, and the **background**: whatever the windows don't cover is filled with a blurred copy of the video, a colour or a gradient.
 
-**Switching speaker at a chosen moment.** Put the playhead where it should change, press **Split here** in the Layout section (or `Ctrl+K`), then pick a different layout for the second part. The sound stays continuous.
+**Switching speaker at a chosen moment.** Put the playhead where it should change, press the split button in the timeline bar (or `Ctrl+K`), then pick a different layout for the second part. The sound stays continuous.
 
 Window positions can be keyframed.
 
@@ -411,8 +415,8 @@ A mask limits a clip to a shape, or limits an effect to a shape. Masks follow th
 
 ### Drawing a mask
 
-1. Select a video clip and open the **Masks** section in Properties.
-2. Pick a tool, then draw in the preview:
+1. Select a video clip (or put the playhead over one).
+2. **Right-click or hold the mask button** in the bar above the timeline and pick a tool (a click uses the last one; the **+** in the **Masks** section of Properties does the same), then draw in the preview:
 
 | Tool | How |
 | --- | --- |

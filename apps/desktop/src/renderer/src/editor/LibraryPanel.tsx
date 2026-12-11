@@ -22,7 +22,7 @@ import {
   type TextStyle,
   type TransitionDef,
 } from '@clipper/core';
-import { cn, IconButton } from '@clipper/ui';
+import { cn, IconButton, InfoTip } from '@clipper/ui';
 import { Plus, Search, Trash2, X } from 'lucide-react';
 import { rasterizeCard } from '@clipper/render';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
@@ -59,33 +59,36 @@ function Group({ id, title, children }: { id?: string; title: string; children: 
 }
 
 /** A search field for a library list. Keys typed in it do not trigger the editor's shortcuts. */
-function SearchBox({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+function SearchBox({ label, value, onChange, info }: { label: string; value: string; onChange: (v: string) => void; info?: string[] }) {
   return (
-    <label className="mb-2 flex h-7 items-center gap-1.5 rounded-md border border-border bg-surface-2 px-2 text-xs focus-within:border-accent">
-      <Search size={12} className="shrink-0 text-subtle" />
-      <input
-        aria-label={label}
-        placeholder={label}
-        className="min-w-0 flex-1 bg-transparent outline-none"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === 'Escape') onChange('');
-        }}
-      />
-      {value && (
-        <button type="button" aria-label="Clear search" className="text-subtle hover:text-text" onClick={() => onChange('')}>
-          <X size={12} />
-        </button>
-      )}
-    </label>
+    <div className="mb-3 flex items-center gap-1">
+      <label className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-full border border-transparent bg-surface-3 px-3 text-xs focus-within:border-accent focus-within:bg-surface">
+        <Search size={12} className="shrink-0 text-subtle" />
+        <input
+          aria-label={label}
+          placeholder={label}
+          className="min-w-0 flex-1 bg-transparent outline-none"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Escape') onChange('');
+          }}
+        />
+        {value && (
+          <button type="button" aria-label="Clear search" className="text-subtle hover:text-text" onClick={() => onChange('')}>
+            <X size={12} />
+          </button>
+        )}
+      </label>
+      {info && <InfoTip label={label.toLowerCase()} points={info} />}
+    </div>
   );
 }
 
 const matches = (query: string, ...fields: string[]): boolean => {
   const q = query.trim().toLowerCase();
-  return !q || q.split(/s+/).every((word) => fields.some((f) => f.toLowerCase().includes(word)));
+  return !q || q.split(/\s+/).every((word) => fields.some((f) => f.toLowerCase().includes(word)));
 };
 
 // ------------------------------------------------------------------ text
@@ -424,7 +427,12 @@ function SavedStyles({
       </button>
       {saved.length === 0 && (
         <p className="mb-2 rounded-md border border-dashed border-border p-3 text-center text-[11px] text-subtle">
-          Nothing saved yet. Select a text on the timeline and save its style here, or use the bookmark in Properties.
+          Nothing saved yet.{' '}
+          <InfoTip
+            label="your own text styles"
+            className="inline-grid align-middle"
+            points={['Select a text on the timeline.', 'Save its style here, or with the bookmark in Properties.']}
+          />
         </p>
       )}
       {saved.length > 0 && (
@@ -604,14 +612,22 @@ export function EffectsLibrary() {
   return (
     <>
       <SideSwitch list="effects" />
-      <SearchBox label="Search effects" value={query} onChange={setQuery} />
-      <p className="mb-2 px-0.5 text-[11px] text-subtle">
-        {sound ? 'Drag one onto a clip on the timeline.' : 'Hover to watch. Drag one onto a clip on the timeline.'}
-      </p>
+      <SearchBox
+        label="Search effects"
+        value={query}
+        onChange={setQuery}
+        info={[
+          sound ? 'Click or hover to listen.' : 'Hover to watch.',
+          'Drag one onto a clip on the timeline.',
+          'One filter per clip: a new one replaces it.',
+          sound
+            ? "Mixing tools' controls show in Properties, under Sound effects."
+            : "Colour tools' controls show in Properties, under Effects.",
+        ]}
+      />
       {none && <p className="px-0.5 py-4 text-center text-xs text-subtle">No effect matches “{query.trim()}”.</p>}
       {filters.length > 0 && (
         <Group id="filters" title="Filters">
-          <p className="mb-1.5 px-0.5 text-[11px] text-subtle">One filter per clip: dragging another on replaces it.</p>
           <div className={TILE_GRID}>{sound ? <ToneFilterTiles tones={filters} /> : <ColourFilterTiles looks={filters} />}</div>
         </Group>
       )}
@@ -635,13 +651,6 @@ export function EffectsLibrary() {
       )}
       {shown.map((g) => (
         <Group key={g.id} id={g.id} title={g.label}>
-          {g.id === 'advanced' && (
-            <p className="mb-1.5 px-0.5 text-[11px] text-subtle">
-              {sound
-                ? 'Mixing and clean-up tools. Add one and its controls appear in Properties, under Sound effects.'
-                : 'Colour tools. Add one and its controls appear in Properties, under Effects.'}
-            </p>
-          )}
           <div className={TILE_GRID}>
             {g.list.map((d: EffectDef) =>
               sound ? (
@@ -686,12 +695,16 @@ export function TransitionsLibrary() {
   return (
     <>
       <SideSwitch list="transitions" />
-      <SearchBox label="Search transitions" value={query} onChange={setQuery} />
-      <p className="mb-2 px-0.5 text-[11px] text-subtle">
-        {side === 'audio'
-          ? 'Drag one onto a cut between sounds. Ctrl+Shift+D adds a cross-fade.'
-          : 'Hover to watch. Drag one onto a cut. Ctrl+D adds a cross dissolve.'}
-      </p>
+      <SearchBox
+        label="Search transitions"
+        value={query}
+        onChange={setQuery}
+        info={
+          side === 'audio'
+            ? ['Drag one onto a cut between sounds.', 'Ctrl+Shift+D adds a cross-fade.']
+            : ['Hover to watch.', 'Drag one onto a cut.', 'Ctrl+D adds a cross dissolve.']
+        }
+      />
       {!list.length && <p className="px-0.5 py-4 text-center text-xs text-subtle">No transition matches “{query.trim()}”.</p>}
       <div className={TILE_GRID}>
         {list.map((d: TransitionDef) =>

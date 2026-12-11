@@ -27,7 +27,7 @@ export function ExportQueue() {
 
   return (
     <section
-      className="fixed bottom-4 left-4 z-40 flex max-h-[40vh] w-[22rem] flex-col rounded-lg border border-border bg-surface shadow-panel"
+      className="fixed bottom-4 left-4 z-40 flex max-h-[40vh] w-[22rem] flex-col rounded-lg border border-border bg-surface shadow-panel animate-rise"
       aria-label="Export queue"
     >
       <div className="flex items-center gap-2 py-1.5 pr-1 pl-3">

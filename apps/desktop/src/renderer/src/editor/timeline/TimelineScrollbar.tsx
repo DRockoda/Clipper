@@ -103,7 +103,7 @@ export function TimelineScrollbar({
             data-overview
             className={cn(
               'pointer-events-none absolute rounded-[1px]',
-              b.kind === 'audio' ? 'bg-emerald-400/50' : b.kind === 'text' ? 'bg-sky-400/50' : 'bg-accent/55',
+              b.kind === 'audio' ? 'bg-(--clip-audio)' : b.kind === 'text' ? 'bg-(--clip-text)' : 'bg-(--clip-video)',
             )}
             style={{
               left: `${(b.left / total) * 100}%`,
@@ -114,10 +114,10 @@ export function TimelineScrollbar({
           />
         ))}
         <div
-          className="pointer-events-none absolute inset-y-0 border-x border-amber-400/80"
+          className="pointer-events-none absolute inset-y-0 border-x border-text/40"
           style={{ left: `${(rangeLeft / total) * 100}%`, width: `${Math.max(0.2, ((rangeRight - rangeLeft) / total) * 100)}%` }}
         />
-        <div className="pointer-events-none absolute inset-y-0 w-px bg-accent" style={{ left: `${(playhead / total) * 100}%` }} />
+        <div className="pointer-events-none absolute inset-y-0 w-px bg-highlight" style={{ left: `${(playhead / total) * 100}%` }} />
         {canScroll && (
           <div
             data-scroll-thumb

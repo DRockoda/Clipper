@@ -43,6 +43,7 @@ export const IPC = {
   projectSave: 'project:save',
   projectRecent: 'project:recent',
   projectRemoveRecent: 'project:remove-recent',
+  projectThumbnail: 'project:thumbnail',
   projectAutosave: 'project:autosave',
   projectDiscard: 'project:discard',
   projectRecoverable: 'project:recoverable',
@@ -208,6 +209,8 @@ export interface RecentProject {
   name: string;
   openedAt: string;
   missing: boolean;
+  /** A small JPEG of the project, as a data URL, for the home screen. */
+  thumbnail?: string;
 }
 
 export interface RecoverableProject {
@@ -582,6 +585,8 @@ export interface ClipperApi {
     save(request: SaveProjectRequest): Promise<{ path: string; name: string } | null>;
     recent(): Promise<RecentProject[]>;
     removeRecent(path: string): Promise<void>;
+    /** Keeps a picture of a recent project for the home screen. */
+    setThumbnail(path: string, dataUrl: string): Promise<void>;
     autosave(project: Project, path: string | null): Promise<void>;
     /** The user threw away unsaved changes: don't offer them for recovery. */
     discard(projectId: string): Promise<void>;

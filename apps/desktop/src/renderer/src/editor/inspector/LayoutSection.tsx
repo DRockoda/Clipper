@@ -1,6 +1,5 @@
 import {
   addRegion,
-  frameDurationMicros,
   layoutLabel,
   makeCustom,
   moveRegion,
@@ -14,26 +13,24 @@ import {
   type PipCorner,
   type VideoItem,
 } from '@clipper/core';
-import { Button, cn, IconButton, Toggle } from '@clipper/ui';
-import { Crop, LayoutPanelTop, Plus, RefreshCw, RotateCcw, Scissors, Trash2 } from 'lucide-react';
+import { Button, cn, IconButton, Toggle, InfoTip } from '@clipper/ui';
+import { Crop, LayoutPanelTop, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { activeShort, mediaAsset, splitAtTime, useEditor } from '../../state/editor';
+import { activeShort, mediaAsset, useEditor } from '../../state/editor';
 import {
   doneEditingSource,
   editSourceRects,
   endContentEdit,
-  redrawLayoutFrames,
   resetAllFrames,
   resetFrame,
   selectRegion,
   showLibraryHalf,
-  startContentEdit,
   useLayoutEdit,
 } from '../../state/layout-edit';
 import { openSideTab } from '../SidePanel';
 import { NumberField, Segmented } from '../common';
 import { ColorField, Row, Section, SliderRow } from '../controls';
-import { EaseControl, KeyedNumber, useItemEdit, useLocalTime, BlurFillControls } from './fields';
+import { EaseControl, KeyedNumber, useItemEdit, BlurFillControls } from './fields';
 
 /** Colours that tell the speakers' rectangles apart (the same on the source frame, the canvas and here). */
 export const REGION_COLORS = ['#6e4fff', '#31c48d', '#f5a524', '#f05252', '#3f83f8', '#e74694', '#14b8a6', '#a3a3a3'];
@@ -54,7 +51,6 @@ export function LayoutSection({ item }: { item: VideoItem }) {
   const short = useEditor((s) => activeShort(s));
   const media = useEditor((s) => mediaAsset(item.mediaId, s));
   const edit = useItemEdit<VideoItem>(item.id);
-  const { local, inside } = useLocalTime(item);
   const editing = useLayoutEdit((s) => s.sourceItemId === item.id);
   const framing = useLayoutEdit((s) => s.contentEditItemId === item.id);
   const activeRegion = useLayoutEdit((s) => s.regionId);
@@ -68,11 +64,22 @@ export function LayoutSection({ item }: { item: VideoItem }) {
   const layout = item.layout;
   const region = layout ? (layout.regions.find((r) => r.id === activeRegion) ?? layout.regions[0]!) : null;
   const regionIndex = layout && region ? layout.regions.indexOf(region) : 0;
-  const frame = frameDurationMicros(canvas.fps);
-  const canSplit = inside && local > frame && item.duration - local > frame;
 
   const params = (patch: Partial<LayoutParams>, label: string, final: boolean): void =>
     edit.change(label, (it) => setLayoutParams(it, patch, canvas, source), final);
+
+  const info: string[] = !layout
+    ? ['Shows one video as several windows, like two speakers stacked.', 'Pick a layout in the library.']
+    : [
+        'Drag a window on the preview to move it.',
+        'Pull a corner to resize it (Alt: from the centre).',
+        'Double-click a window to move and zoom the video inside.',
+        'Draw frames: choose what each window shows.',
+        ...(layout.regions.length > 2 ? ['Drag a window in the list to change which one is on top.'] : []),
+        ...(layout.mode === 'pip' ? ['Pull an edge of the small window to change its shape.'] : []),
+        'For a new layout part way: split the clip at the playhead, then pick one.',
+        'Press ◇ to animate a frame between keyframes.',
+      ];
 
   return (
     <Section
@@ -80,6 +87,8 @@ export function LayoutSection({ item }: { item: VideoItem }) {
       data-layout-section
       defaultOpen={!!layout}
       title={layout ? `Layout: ${layoutLabel(layout)}` : 'Layout'}
+      infoLabel="layouts"
+      info={info}
       action={
         layout && (
           <IconButton label="Reset layout" size="sm" onClick={() => resetAllFrames(item.id)}>
@@ -89,73 +98,39 @@ export function LayoutSection({ item }: { item: VideoItem }) {
       }
     >
       {!layout && (
-        <>
-          <p className="text-[11px] leading-snug text-subtle">
-            Show one video as several windows, like two people from a podcast stacked in a vertical short. Pick a layout in the library.
-          </p>
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<LayoutPanelTop size={13} />}
-            onClick={() => {
-              showLibraryHalf('layouts');
-              openSideTab('templates');
-            }}
-          >
-            Choose a layout
-          </Button>
-        </>
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={<LayoutPanelTop size={13} />}
+          onClick={() => {
+            showLibraryHalf('layouts');
+            openSideTab('templates');
+          }}
+        >
+          Choose a layout
+        </Button>
       )}
 
       {layout && region && (
         <>
-          <div className="flex flex-wrap gap-1">
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<RefreshCw size={13} />}
-              onClick={() => redrawLayoutFrames(item.id)}
-              title="Draw the windows again for the current picture and frame"
-            >
-              Redraw frames
+          <Button
+            size="sm"
+            variant={editing ? 'primary' : 'secondary'}
+            className="w-full"
+            data-keep-edit
+            data-draw-frames
+            icon={<Crop size={13} />}
+            onClick={() => (editing ? doneEditingSource() : editSourceRects(item.id, region.id))}
+            title="Show the whole source frame and draw a box round each speaker"
+          >
+            {editing ? 'Done drawing' : 'Draw frames'}
+          </Button>
+          {editing && <p className="text-center text-[11px] text-subtle">Drag each box over its speaker.</p>}
+          {framing && (
+            <Button size="sm" variant="primary" className="w-full" data-keep-edit data-position-done onClick={() => endContentEdit()}>
+              Done moving the video
             </Button>
-            <Button
-              size="sm"
-              variant={editing ? 'primary' : 'secondary'}
-              className="flex-1"
-              data-keep-edit
-              icon={<Crop size={13} />}
-              onClick={() => (editing ? doneEditingSource() : editSourceRects(item.id, region.id))}
-              title="Show the whole source frame and draw a rectangle round each speaker"
-            >
-              {editing ? 'Done drawing' : 'Draw speakers'}
-            </Button>
-            <Button
-              size="sm"
-              variant={framing ? 'primary' : 'secondary'}
-              data-position-video
-              data-keep-edit
-              onClick={() => (framing ? endContentEdit() : startContentEdit(item.id, region.id))}
-              title="Move and zoom the video inside the window (the same as double-clicking it); click outside the window or press Enter to set it"
-            >
-              {framing ? 'Done' : 'Position video'}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<Scissors size={13} />}
-              disabled={!canSplit}
-              onClick={() => splitAtTime(item.start + local)}
-              title="Cut the clip at the playhead; each part can then have its own layout"
-            >
-              Split here
-            </Button>
-          </div>
-          <p className="text-[11px] leading-snug text-subtle">
-            {editing
-              ? 'Drag each coloured rectangle over its speaker. Scrub the timeline to check other moments.'
-              : 'Drag a window on the preview to move it and pull a corner to resize it (its shape stays; Alt resizes from the centre, and Draw speakers changes the shape); double-click it to move and zoom the video inside it. With three or more windows, drag one along the list below to change which is on top. To change layout part way through, put the playhead there, press Split here, then pick a layout for the new part.'}
-          </p>
+          )}
 
           <div className="flex flex-wrap gap-1">
             {layout.regions.map((r, i) => (
@@ -307,9 +282,6 @@ export function LayoutSection({ item }: { item: VideoItem }) {
               paths={(['x', 'y', 'width', 'height'] as const).map((k) => regionPath(region.id, 'src', k))}
               edit={edit}
             />
-            <p className="text-[11px] leading-snug text-subtle">
-              Press ◇ to animate a rectangle: add keyframes at different moments and the picture glides between them.
-            </p>
           </div>
 
           {layout.mode === 'custom' && <CustomWindow item={item} regionId={region.id} edit={edit} />}
@@ -427,10 +399,6 @@ function ArrangeControls({
               Snap to corner
             </Button>
           )}
-          <p className="text-[11px] leading-snug text-subtle">
-            Drag the window anywhere on the preview and pull its corners or edges to make it any shape. To round the corners, use Draw
-            speakers.
-          </p>
           <div className="grid grid-cols-2 gap-1.5">
             <NumberField
               label="Margin"
@@ -579,7 +547,12 @@ function BackgroundControls({ item, edit }: { item: VideoItem; edit: Edit }) {
   const set = (b: LayoutBackground, label: string, final = true): void => edit.change(label, (it) => setLayoutBackground(it, b), final);
   return (
     <div className="space-y-1.5">
-      <div className="text-[11px] text-subtle">Background</div>
+      <div className="flex items-center gap-1 text-[11px] text-subtle">
+        Background
+        {bg.type === 'none' && (
+          <InfoTip label="no background" points={['Clips on the tracks below show through.', 'Put a picture or video there to use it.']} />
+        )}
+      </div>
       <Segmented<LayoutBackground['type']>
         value={bg.type}
         onChange={(type) =>
@@ -596,11 +569,6 @@ function BackgroundControls({ item, edit }: { item: VideoItem; edit: Edit }) {
         }
         options={BACKGROUNDS}
       />
-      {bg.type === 'none' && (
-        <p className="text-[11px] leading-snug text-subtle">
-          Put a picture or video on a track below this clip to use it as the background.
-        </p>
-      )}
       {bg.type === 'blur' && (
         <BlurFillControls
           amount={bg.amount}
