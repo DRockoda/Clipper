@@ -23,12 +23,13 @@ const MIN_TIMELINE = 160;
 const MIN_TOP = 260;
 /** The library on the left (its icon rail included) and Properties on the right. */
 const LEFT = { min: 300, def: 372, max: 600 };
-const RIGHT = { min: 260, def: 320, max: 520 };
+const RIGHT = { min: 280, def: 340, max: 520 };
 /** The preview in the middle never gets narrower than this. */
 const MIN_PREVIEW = 340;
 
-/** How long the library takes to slide shut or open. */
-const SLIDE_MS = 220;
+/** How long the library takes to slide shut or open, and the curve it follows. */
+const SLIDE_MS = 240;
+const SLIDE = 'duration-[240ms] ease-[cubic-bezier(0.4,0,0.2,1)]';
 
 /** True for a moment after `open` changes: only then do the columns glide (dragging a separator must stay immediate). */
 function useSliding(open: boolean): boolean {
@@ -112,7 +113,9 @@ function Workspace() {
 
   // A narrow window gives the columns up before the preview in the middle.
   const room = Math.max(0, boxWidth - MIN_PREVIEW);
-  const left = libraryOpen ? clamp(leftWidth, LEFT.min, Math.max(LEFT.min, Math.min(LEFT.max, room - RIGHT.min))) : RAIL_WIDTH;
+  // The width the library has when open: it keeps it while it slides shut, so nothing inside it reflows.
+  const openLeft = clamp(leftWidth, LEFT.min, Math.max(LEFT.min, Math.min(LEFT.max, room - RIGHT.min)));
+  const left = libraryOpen ? openLeft : RAIL_WIDTH;
   const right = clamp(rightWidth, RIGHT.min, Math.max(RIGHT.min, Math.min(RIGHT.max, room - left)));
 
   /** Starts dragging a separator; `apply` turns the pointer position into the new size and keeps it. */
@@ -155,14 +158,14 @@ function Workspace() {
   return (
     <div ref={container} className="relative h-full">
       <div
-        className={cn('grid h-full gap-px bg-border', sliding && 'transition-[grid-template-columns] duration-200 ease-out')}
+        className={cn('grid h-full gap-px bg-border', sliding && `transition-[grid-template-columns] ${SLIDE}`)}
         style={{
           gridTemplateColumns: `${left}px minmax(0,1fr) ${right}px`,
           gridTemplateRows: `minmax(0,1fr) ${timelineHeight}px`,
         }}
       >
         <div className="col-start-1 row-span-2 row-start-1 grid min-h-0 min-w-0">
-          <SidePanel />
+          <SidePanel panelWidth={openLeft - RAIL_WIDTH} />
         </div>
         <div className="col-start-2 row-start-1 grid min-h-0 min-w-0">
           <PreviewPanel />
@@ -197,7 +200,7 @@ function Workspace() {
         aria-orientation="horizontal"
         aria-label="Resize timeline"
         onPointerDown={dragTimeline}
-        className={cn(grip, 'h-1.5 cursor-row-resize', sliding && 'transition-[left] duration-200 ease-out')}
+        className={cn(grip, 'h-1.5 cursor-row-resize', sliding && `transition-[left] ${SLIDE}`)}
         style={{ bottom: timelineHeight - 3, left, right }}
       />
     </div>

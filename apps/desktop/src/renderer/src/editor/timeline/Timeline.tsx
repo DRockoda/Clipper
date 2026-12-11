@@ -97,7 +97,7 @@ import { popOutMaskArea, useMaskUi } from '../../state/masks';
 import { rulerLabel, rulerTicks } from './ruler';
 import { TimelineScrollbar, type OverviewBar } from './TimelineScrollbar';
 import { PlayheadFlag, ShortAnchors, type AnchorDrag, type AnchorEdge } from './RulerHandles';
-import { CLIP_COLORS, TimelineItemView } from './TimelineItem';
+import { CLIP_COLORS, CLIP_INKS, TimelineItemView } from './TimelineItem';
 import { DrawTools } from './DrawTools';
 
 const HEADER_W = 112;
@@ -1066,7 +1066,7 @@ function TimelineBody({ short }: { short: Short }) {
                           key={sp.transition.id}
                           data-transition-id={sp.transition.id}
                           className={cn(
-                            'absolute top-1/2 z-[5] flex h-5 -translate-y-1/2 items-center justify-center overflow-hidden rounded-full border px-1.5 text-[9px] font-semibold whitespace-nowrap shadow',
+                            'absolute top-1/2 z-[5] flex h-5 -translate-y-1/2 items-center justify-center overflow-hidden rounded-md border px-1.5 text-[9px] font-semibold whitespace-nowrap shadow',
                             isSel ? 'border-surface bg-highlight text-white' : 'border-white/70 bg-black/80 text-white',
                           )}
                           style={{ left, width }}
@@ -1217,8 +1217,12 @@ function TrackHeader({ short, lane }: { short: Short; lane: Lane }) {
       style={{ width: HEADER_W }}
     >
       <span
-        className="mr-0.5 inline-flex h-5 min-w-7 items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-(--clip-ink)"
-        style={{ background: t.kind === 'video' ? CLIP_COLORS.video : CLIP_COLORS.audio }}
+        className="mr-0.5 inline-flex h-5 min-w-7 items-center justify-center rounded-md px-1.5 text-[10px] font-bold"
+        style={
+          t.kind === 'video'
+            ? { background: CLIP_COLORS.video, color: CLIP_INKS.video }
+            : { background: CLIP_COLORS.audio, color: CLIP_INKS.audio }
+        }
       >
         {t.name}
       </span>
@@ -1263,7 +1267,7 @@ function AddRowButton({ short }: { short: Short }) {
           type="button"
           aria-label="Add a row"
           title="Add a row"
-          className="ml-auto grid size-6 shrink-0 place-items-center rounded-full border border-border-strong text-text hover:bg-primary hover:text-on-primary"
+          className="ml-auto grid size-6 shrink-0 place-items-center rounded-md border border-border-strong text-text hover:bg-primary hover:text-on-primary"
         >
           <Plus size={13} aria-hidden />
         </button>

@@ -16,9 +16,13 @@ export function loadPeaks(url: string): Promise<Float32Array> {
   return entry;
 }
 
+/** Width of a bar of the waveform and of the gap after it, in pixels. */
+const BAR = 2;
+const GAP = 1;
+
 /**
  * Draws the part of a waveform between `fromSec` and `toSec` of the source into a canvas,
- * one column per pixel (max of |min|,|max| across the samples it covers), mirrored around the middle.
+ * as thin bars with a gap between them (the max of |min|,|max| across the samples each covers), mirrored around the middle.
  */
 export function drawWaveform(
   ctx: CanvasRenderingContext2D,
@@ -36,9 +40,9 @@ export function drawWaveform(
   const pairs = peaks.length / 2;
   const mid = height / 2;
   const perPx = ((toSec - fromSec) * peaksPerSecond) / Math.max(1, width);
-  for (let x = 0; x < width; x++) {
+  for (let x = 0; x < width; x += BAR + GAP) {
     const a = Math.floor(fromSec * peaksPerSecond + x * perPx);
-    const b = Math.max(a + 1, Math.floor(fromSec * peaksPerSecond + (x + 1) * perPx));
+    const b = Math.max(a + 1, Math.floor(fromSec * peaksPerSecond + (x + BAR + GAP) * perPx));
     let peak = 0;
     for (let i = Math.max(0, a); i < Math.min(pairs, b); i++) {
       const lo = Math.abs(peaks[i * 2]!);
@@ -46,7 +50,10 @@ export function drawWaveform(
       if (lo > peak) peak = lo;
       if (hi > peak) peak = hi;
     }
-    const h = Math.max(0.5, Math.min(1, peak * gain) * (mid - 1));
-    ctx.fillRect(x, mid - h, 1, h * 2);
+    // Quiet sound is drawn taller than it measures, so speech reads clearly; silence still shows as a row of dots.
+    const h = Math.max(1, Math.pow(Math.min(1, peak * gain), 0.6) * (mid - 2));
+    ctx.beginPath();
+    ctx.roundRect(x, mid - h, BAR, h * 2, BAR / 2);
+    ctx.fill();
   }
 }

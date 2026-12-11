@@ -276,7 +276,7 @@ export function PreviewPanel() {
             type="button"
             onClick={reset}
             title="Fit the canvas to the window again (scroll to zoom, drag with the middle button to move)"
-            className="tabular absolute right-3 bottom-3 z-10 flex h-8 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 text-xs font-semibold text-text shadow-panel hover:bg-surface-3"
+            className="tabular absolute right-3 bottom-3 z-10 flex h-8 items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-text shadow-panel hover:bg-surface-3"
             data-reset-view
           >
             <Maximize size={13} /> {Math.round(view.zoom * 100)}% · Reset

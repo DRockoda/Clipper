@@ -22,6 +22,18 @@ export const CLIP_COLORS: Record<ClipKind, string> = {
   preset: 'var(--clip-preset)',
 };
 
+/** The dark shade of each kind's colour, for its name and waveform. */
+export const CLIP_INKS: Record<ClipKind, string> = {
+  video: 'var(--clip-video-ink)',
+  image: 'var(--clip-image-ink)',
+  audio: 'var(--clip-audio-ink)',
+  music: 'var(--clip-music-ink)',
+  text: 'var(--clip-text-ink)',
+  card: 'var(--clip-card-ink)',
+  shape: 'var(--clip-shape-ink)',
+  preset: 'var(--clip-preset-ink)',
+};
+
 export function clipKind(item: Item, media: MediaAsset | undefined): ClipKind {
   // Words and cards a preset or template brought in are marked as its own.
   if (item.type === 'text') return item.slotId ? 'preset' : !item.card ? 'text' : item.card.kind === 'shape' ? 'shape' : 'card';
@@ -30,8 +42,8 @@ export function clipKind(item: Item, media: MediaAsset | undefined): ClipKind {
   return media?.kind === 'image' ? 'image' : 'video';
 }
 
-/** The name strip along the top of a clip. */
-const STRIP_H = 15;
+/** The strip along the top of a clip that holds its name. */
+const STRIP_H = 18;
 
 export interface ItemViewProps {
   item: Item;
@@ -68,7 +80,13 @@ export const TimelineItemView = memo(function TimelineItemView({
   const visTo = Math.min(width, viewRight - left);
   const isText = item.type === 'text';
   const offline = !isText && (runtime?.status === 'offline' || !media);
-  const name = isText ? item.content.replace(/\s+/g, ' ').trim() || 'Text' : (media?.name ?? 'Missing media');
+  const credit = media?.credit;
+  // Music from the library reads as "Title · Artist".
+  const name = isText
+    ? item.content.replace(/\s+/g, ' ').trim() || 'Text'
+    : credit?.title
+      ? [credit.title, credit.creator].filter(Boolean).join(' · ')
+      : (media?.name ?? 'Missing media');
   const badges = clipBadges(item);
   const keyframes = selected ? keyframeTimes(item).filter((t) => t >= 0 && t <= item.duration) : [];
   const kind = clipKind(item, media);
@@ -80,13 +98,21 @@ export const TimelineItemView = memo(function TimelineItemView({
       data-clip-kind={kind}
       data-drop-target={target || undefined}
       className={cn(
-        'absolute top-[3px] overflow-hidden rounded-lg text-[10px] leading-none select-none',
-        kind === 'preset' ? 'text-white' : 'text-(--clip-ink)',
+        'absolute top-[3px] overflow-hidden rounded-lg text-[10px] leading-none text-(--ink) select-none',
         offline && 'bg-[repeating-linear-gradient(45deg,#f3b4b4,#f3b4b4_6px,#e99a9a_6px,#e99a9a_12px)]',
         locked && 'opacity-60',
         target && 'z-[4] animate-glow',
       )}
-      style={{ left, width, height: height - 6, backgroundColor: offline ? undefined : CLIP_COLORS[kind] }}
+      style={
+        {
+          left,
+          width,
+          height: height - 6,
+          backgroundColor: offline ? undefined : CLIP_COLORS[kind],
+          '--fill': CLIP_COLORS[kind],
+          '--ink': CLIP_INKS[kind],
+        } as React.CSSProperties
+      }
     >
       {visTo > visFrom && item.type === 'video' && (
         <div className="absolute inset-x-0 overflow-hidden" style={{ top: STRIP_H, height: bodyH }}>
@@ -128,12 +154,16 @@ export const TimelineItemView = memo(function TimelineItemView({
         <Fades width={width} height={height - 6} fadeIn={(item.fadeIn / 1e6) * pxPerSec} fadeOut={(item.fadeOut / 1e6) * pxPerSec} />
       )}
       <div
-        className="pointer-events-none absolute top-0 flex max-w-full items-center gap-1 px-1.5 font-semibold"
-        style={{ left: Math.min(Math.max(0, visFrom), Math.max(0, width - 40)), height: STRIP_H }}
+        data-clip-name
+        className="pointer-events-none absolute top-0.5 flex h-3.5 items-center gap-1 rounded-[5px] bg-[color-mix(in_srgb,var(--ink)_14%,var(--fill))] px-1.5 font-semibold"
+        style={{
+          left: Math.min(Math.max(0, visFrom), Math.max(0, width - 40)) + 3,
+          maxWidth: Math.max(0, width - 6),
+        }}
       >
-        {item.linkGroupId && <Link2 size={9} className="shrink-0 opacity-70" />}
-        {item.type === 'audio' && <Music size={9} className="shrink-0 opacity-70" />}
-        {isText && (item.card ? <Shapes size={9} className="shrink-0 opacity-70" /> : <Type size={9} className="shrink-0 opacity-70" />)}
+        {item.linkGroupId && <Link2 size={9} className="shrink-0" />}
+        {item.type === 'audio' && <Music size={10} className="shrink-0" />}
+        {isText && (item.card ? <Shapes size={9} className="shrink-0" /> : <Type size={9} className="shrink-0" />)}
         <span className="truncate">{offline ? `${name} (offline)` : name}</span>
         {item.type === 'audio' && item.volumeDb !== 0 && (
           <span className="opacity-70">
@@ -142,7 +172,7 @@ export const TimelineItemView = memo(function TimelineItemView({
           </span>
         )}
         {badges.map((b) => (
-          <span key={b} className="flex shrink-0 items-center gap-0.5 rounded-full bg-black/12 px-1 py-px text-[9px]">
+          <span key={b} className="flex shrink-0 items-center gap-0.5 rounded bg-white/60 px-1 text-[9px]">
             {b === 'Freeze' && <Snowflake size={8} />}
             {b}
           </span>
@@ -152,7 +182,9 @@ export const TimelineItemView = memo(function TimelineItemView({
       <div
         className={cn(
           'pointer-events-none absolute inset-0 rounded-lg',
-          selected ? 'border-2 border-text shadow-[inset_0_0_0_1px_var(--surface)]' : 'border border-black/10',
+          selected
+            ? 'border-2 border-(--ink) shadow-[inset_0_0_0_1px_#fff]'
+            : 'border border-[color-mix(in_srgb,var(--ink)_28%,transparent)]',
         )}
       />
       {keyframes.length > 0 && (
@@ -300,7 +332,7 @@ function Waveform({
         sourceIn + (from + w) / pxPerSec,
         w,
         height,
-        'rgba(16, 16, 19, 0.5)',
+        getComputedStyle(canvas).color,
         gain,
       );
     });
@@ -309,5 +341,6 @@ function Waveform({
     };
   }, [url, peaksPerSecond, sourceIn, pxPerSec, height, from, w, gain]);
 
-  return <canvas ref={canvasRef} className="pointer-events-none absolute top-0" style={{ left: from, width: w, height }} />;
+  // The canvas's own text colour is the clip's ink, which is what the bars are drawn in.
+  return <canvas ref={canvasRef} className="pointer-events-none absolute top-0 text-(--ink)" style={{ left: from, width: w, height }} />;
 }

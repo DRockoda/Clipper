@@ -35,13 +35,15 @@ export function TemplatesPanel() {
       <div className="border-b border-border p-2">
         <Segmented<LibraryHalf> value={half} onChange={showLibraryHalf} options={HALVES} />
       </div>
-      {half === 'layouts' ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <LayoutsGallery />
-        </div>
-      ) : (
-        <PresetsGallery />
-      )}
+      <div key={half} className="flex min-h-0 flex-1 animate-slide flex-col">
+        {half === 'layouts' ? (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <LayoutsGallery />
+          </div>
+        ) : (
+          <PresetsGallery />
+        )}
+      </div>
     </div>
   );
 }
@@ -166,7 +168,7 @@ function TemplateCard({
         aria-pressed={favourite}
         onClick={() => void toggleFavourite(template.id)}
         className={cn(
-          'absolute top-2.5 left-2.5 grid size-6 place-items-center rounded-full bg-black/55 text-white hover:bg-black/75',
+          'absolute top-2.5 left-2.5 grid size-6 place-items-center rounded-md bg-black/55 text-white hover:bg-black/75',
           !favourite && 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
         )}
       >
@@ -177,7 +179,7 @@ function TemplateCard({
           type="button"
           aria-label={`Delete template ${template.name}`}
           onClick={() => void deleteUserTemplate(template.id)}
-          className="absolute top-2.5 right-2.5 grid size-6 place-items-center rounded-full bg-black/55 text-white opacity-0 group-hover:opacity-100 hover:bg-red-600 focus-visible:opacity-100"
+          className="absolute top-2.5 right-2.5 grid size-6 place-items-center rounded-md bg-black/55 text-white opacity-0 group-hover:opacity-100 hover:bg-red-600 focus-visible:opacity-100"
         >
           <Trash2 size={12} />
         </button>

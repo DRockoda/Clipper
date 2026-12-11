@@ -57,7 +57,7 @@ export function Notices() {
           {n.kind === 'error' ? (
             <AlertTriangle size={14} className="mt-px shrink-0 text-danger" />
           ) : (
-            <Info size={14} className="mt-px shrink-0 text-accent" />
+            <Info size={14} className="mt-px shrink-0 text-accent-text" />
           )}
           <span className="min-w-0 flex-1 py-px text-text">{n.text}</span>
           <IconButton label="Dismiss" size="sm" className="-my-1" onClick={() => dismissNotice(n.id)}>

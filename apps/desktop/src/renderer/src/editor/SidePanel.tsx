@@ -67,7 +67,7 @@ export const RAIL_WIDTH = 68;
  * chosen one beside it, over the whole height of the window. Clicking the tab that is open, or the button at the bottom
  * of the rail, collapses the panel to give the room to the preview and the timeline.
  */
-export function SidePanel() {
+export function SidePanel({ panelWidth }: { panelWidth: number }) {
   const tab = useSideTab((s) => s.tab);
   const open = useSideTab((s) => s.open);
   const label = TABS.find((t) => t.id === tab)?.label ?? '';
@@ -76,12 +76,12 @@ export function SidePanel() {
   if (open && !drawn) setDrawn(true);
   useEffect(() => {
     if (open) return;
-    const timer = window.setTimeout(() => setDrawn(false), 220);
+    const timer = window.setTimeout(() => setDrawn(false), 260);
     return () => window.clearTimeout(timer);
   }, [open]);
 
   const rail = (
-    <div className="flex shrink-0 flex-col border-r border-border bg-surface p-1.5" style={{ width: RAIL_WIDTH }}>
+    <div className="relative z-10 flex shrink-0 flex-col border-r border-border bg-surface p-1.5" style={{ width: RAIL_WIDTH }}>
       <div
         role="tablist"
         aria-label="Library"
@@ -100,8 +100,8 @@ export function SidePanel() {
               title={active ? `Close ${t.label}` : t.label}
               onClick={() => (active ? setLibraryOpen(false) : openSideTab(t.id))}
               className={cn(
-                'flex shrink-0 flex-col items-center gap-1 rounded-xl px-0.5 py-2 text-[10px] leading-none font-semibold transition-[color,background-color,transform] active:scale-95',
-                active ? 'bg-primary text-on-primary' : 'text-muted hover:bg-surface-3 hover:text-text',
+                'flex shrink-0 flex-col items-center gap-1 rounded-lg px-0.5 py-2 text-[10px] leading-none font-semibold transition-[color,background-color,transform] active:scale-95',
+                active ? 'bg-tab-active text-tab-active-fg' : 'text-muted hover:bg-surface-3 hover:text-text',
               )}
             >
               <Icon size={18} aria-hidden />
@@ -127,8 +127,14 @@ export function SidePanel() {
     <div className="flex h-full min-h-0 min-w-0 overflow-hidden bg-surface">
       {rail}
       {drawn && (
-        <div key={tab} className={cn('grid min-h-0 min-w-0 flex-1 animate-fade overflow-hidden', !open && 'pointer-events-none')}>
-          {content(tab, label)}
+        // The panel is pinned to the right edge at its full width: as the column opens it slides out from behind the
+        // rail, and as the column closes it slides back.
+        <div className={cn('relative min-h-0 min-w-0 flex-1 overflow-hidden', !open && 'pointer-events-none')}>
+          <div data-library-slide className="absolute inset-y-0 right-0 grid" style={{ width: panelWidth }}>
+            <div key={tab} className="grid min-h-0 min-w-0 animate-slide">
+              {content(tab, label)}
+            </div>
+          </div>
         </div>
       )}
     </div>

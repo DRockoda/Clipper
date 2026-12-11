@@ -39,7 +39,7 @@ import {
   type VideoItem,
   type VisualItem,
 } from '@clipper/core';
-import { Button, EmptyState, IconButton, Panel, cn } from '@clipper/ui';
+import { Button, EmptyState, IconButton, Panel } from '@clipper/ui';
 import type { ReactNode } from 'react';
 import {
   AlignCenterHorizontal,
@@ -63,12 +63,12 @@ import { activeShort, applySpeedRampTo, commitShort, mediaAsset, select, updateS
 import { seek, shortTime } from '../state/playback';
 import { applyProfile, useActiveProfile } from '../state/profiles';
 import { openTemplateDialog, setShortFormat, useAllTemplates } from '../state/templates';
-import { NumberField, Segmented } from './common';
+import { NumberField } from './common';
 import { Row, Section, SelectRow, SliderRow, SwitchRow } from './controls';
 import { alignDelta, itemGeometry, type Align } from './geometry';
 import { SITE_NAME } from './AddMediaDialog';
 import { EffectsSection } from './inspector/EffectsSection';
-import { CLIP_COLORS, clipKind } from './timeline/TimelineItem';
+import { CLIP_COLORS, CLIP_INKS, clipKind } from './timeline/TimelineItem';
 import {
   BlurFillControls,
   EaseControl,
@@ -139,10 +139,10 @@ function ClipHeader({ item, count }: { item: Item; count: number }) {
   const Icon = item.type === 'text' ? (item.card ? Shapes : Type) : item.type === 'audio' ? Music : Film;
   const kind = clipKind(item, media ?? undefined);
   return (
-    <div className="flex items-center gap-2.5 px-3 py-2.5" data-clip-header>
+    <div className="flex items-center gap-3 px-4 py-3.5" data-clip-header>
       <span
-        className={cn('grid size-8 shrink-0 place-items-center rounded-lg', kind === 'preset' ? 'text-white' : 'text-(--clip-ink)')}
-        style={{ background: CLIP_COLORS[kind] }}
+        className="grid size-9 shrink-0 place-items-center rounded-lg"
+        style={{ background: CLIP_COLORS[kind], color: CLIP_INKS[kind] }}
       >
         <Icon size={15} aria-hidden />
       </span>
@@ -198,7 +198,7 @@ function alignSelection(to: Align): void {
 
 function AlignRow() {
   return (
-    <div className="flex items-center justify-between px-2.5 py-1" role="toolbar" aria-label="Align on the canvas">
+    <div className="flex items-center justify-between px-3.5 py-2" role="toolbar" aria-label="Align on the canvas">
       {ALIGN_BUTTONS.map((a, i) => (
         <IconButton key={a.to} label={a.label} size="sm" className={i === 3 ? 'ml-3' : undefined} onClick={() => alignSelection(a.to)}>
           <a.icon size={15} />
@@ -248,10 +248,12 @@ function TransformSection({ item }: { item: VisualItem }) {
       }
     >
       {item.type === 'video' && !item.layout && (
-        <Segmented<FitMode>
+        <SelectRow
+          label="Fit"
           value={item.fit}
           // The picture keeps the size it shows: Fill and Fit measure the scale from different sizes.
-          onChange={(fit) =>
+          onChange={(value) => {
+            const fit = value as FitMode;
             edit.change(
               'Fit',
               (it) =>
@@ -259,14 +261,13 @@ function TransformSection({ item }: { item: VisualItem }) {
                   ? withFitMode(it, fit, canvas, { width: media?.width || 1920, height: media?.height || 1080 })
                   : ({ ...it, fit } as VisualItem),
               true,
-            )
-          }
-          options={[
-            { value: 'fill', label: 'Fill', title: 'Cover the whole frame (crops the sides)' },
-            { value: 'fit', label: 'Fit', title: 'Show the whole picture (bars)' },
-            { value: 'blur-fill', label: 'Blur fill', title: 'Fit, with a blurred copy behind it' },
-          ]}
-        />
+            );
+          }}
+        >
+          <option value="fill">Fill the frame</option>
+          <option value="fit">Fit whole picture</option>
+          <option value="blur-fill">Fit with blurred sides</option>
+        </SelectRow>
       )}
       {item.type === 'video' && !item.layout && item.fit === 'blur-fill' && (
         <BlurFillControls
@@ -488,6 +489,9 @@ function AudioSection({ item }: { item: AudioItem }) {
   );
 }
 
+/** The speeds offered by name; any other is typed in the box. */
+const SPEED_PRESETS = [0.25, 0.5, 1, 1.5, 2, 4];
+
 /** Speed (linked sound follows) and freeze frames. */
 function TimeSection({ item }: { item: VideoItem | AudioItem }) {
   const short = activeShort();
@@ -515,13 +519,18 @@ function TimeSection({ item }: { item: VideoItem | AudioItem }) {
         <p className="text-[11px] text-subtle">Frozen frame.</p>
       ) : (
         <>
-          <div className="grid grid-cols-4 gap-1">
-            {[0.5, 1, 1.5, 2].map((v) => (
-              <Button key={v} size="sm" className="px-0" variant={item.speed === v ? 'primary' : 'secondary'} onClick={() => setTo(v)}>
-                {v}×
-              </Button>
+          <SelectRow
+            label="Play at"
+            value={SPEED_PRESETS.includes(item.speed) ? String(item.speed) : 'custom'}
+            onChange={(v) => v !== 'custom' && setTo(Number(v))}
+          >
+            {SPEED_PRESETS.map((v) => (
+              <option key={v} value={v}>
+                {v === 1 ? 'Normal speed' : `${v}×`}
+              </option>
             ))}
-          </div>
+            {!SPEED_PRESETS.includes(item.speed) && <option value="custom">{`${Math.round(item.speed * 100) / 100}×`}</option>}
+          </SelectRow>
           <div>
             <NumberField
               label="Speed"
@@ -634,11 +643,17 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
         onChange={(v, f) => update('Transition length', (x) => ({ ...x, duration: Math.max(1000, Math.round(v * 1e6)) }), f)}
       />
       {!t.edge && (
-        <Segmented<Transition['alignment']>
+        <SelectRow
+          label="On the cut"
           value={t.alignment}
-          onChange={(alignment) => update('Transition alignment', (x) => ({ ...x, alignment }))}
-          options={ALIGNMENTS}
-        />
+          onChange={(v) => update('Transition alignment', (x) => ({ ...x, alignment: v as Transition['alignment'] }))}
+        >
+          {ALIGNMENTS.map((a) => (
+            <option key={a.value} value={a.value}>
+              {a.title}
+            </option>
+          ))}
+        </SelectRow>
       )}
       {def?.params.map((p) => (
         <ParamField
@@ -656,14 +671,14 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
 /** The short's name, first thing in the canvas settings. */
 function ShortName({ short }: { short: Short }) {
   return (
-    <div className="px-3 py-3">
+    <div className="px-4 py-4">
       <label className="block text-[11px] font-semibold text-subtle">
         Name of this short
         <input
           key={short.id + short.name}
           defaultValue={short.name}
           aria-label="Short name"
-          className="mt-1 h-8 w-full rounded-lg border border-transparent bg-surface-3 px-2.5 text-[13px] font-medium text-text outline-none focus:border-accent"
+          className="mt-1.5 h-9 w-full rounded-md border border-transparent bg-surface-3 px-2.5 text-[13px] font-medium text-text outline-none focus:border-accent"
           onBlur={(e) => {
             const name = e.target.value.trim();
             if (name && name !== short.name) updateShort(short.id, 'Rename short', (s) => ({ ...s, name }));
@@ -681,29 +696,34 @@ function ShortSection({ short }: { short: Short }) {
   return (
     <>
       <Section id="frame" title="Frame">
-        <div className="grid grid-cols-2 gap-1">
+        <SelectRow
+          label="Size"
+          value={preset}
+          onChange={(id) => {
+            const next = CANVAS_PRESETS.find((p) => p.id === id);
+            if (next) setShortFormat(next.width, next.height);
+          }}
+        >
           {CANVAS_PRESETS.map((p) => (
-            <Button
-              key={p.id}
-              size="sm"
-              variant={preset === p.id ? 'primary' : 'secondary'}
-              onClick={() => setShortFormat(p.width, p.height)}
-            >
+            <option key={p.id} value={p.id}>
               {p.label}
-            </Button>
+            </option>
           ))}
-        </div>
-        <Row label="Frame rate">
-          <Segmented<string>
-            label="Frame rate"
-            className="w-full"
-            value={String(fps)}
-            onChange={(v) =>
-              updateShort(short.id, 'Change frame rate', (s) => ({ ...s, canvas: { ...s.canvas, fps: { num: Number(v), den: 1 } } }))
-            }
-            options={['24', '25', '30', '50', '60'].map((v) => ({ value: v, label: v }))}
-          />
-        </Row>
+          {preset === 'custom' && <option value="custom">{`Custom ${short.canvas.width}×${short.canvas.height}`}</option>}
+        </SelectRow>
+        <SelectRow
+          label="Frame rate"
+          value={String(fps)}
+          onChange={(v) =>
+            updateShort(short.id, 'Change frame rate', (s) => ({ ...s, canvas: { ...s.canvas, fps: { num: Number(v), den: 1 } } }))
+          }
+        >
+          {['24', '25', '30', '50', '60'].map((v) => (
+            <option key={v} value={v}>
+              {v} fps
+            </option>
+          ))}
+        </SelectRow>
       </Section>
       <TemplateBlock short={short} />
     </>

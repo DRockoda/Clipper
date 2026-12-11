@@ -49,7 +49,7 @@ const PICTURES: Record<string, Array<[number, number, number, number]>> = {
 function Badge({ n, x, y }: { n: number; x: number; y: number }) {
   return (
     <span
-      className="absolute grid size-4 place-items-center rounded-full bg-white text-[9px] leading-none font-bold text-(--clip-ink) shadow"
+      className="absolute grid size-4 place-items-center rounded-full bg-white text-[9px] leading-none font-bold text-neutral-900 shadow"
       style={{ left: `calc(${x * 100}% + 3px)`, top: `calc(${y * 100}% + 3px)` }}
     >
       {n}
@@ -68,7 +68,7 @@ function Picture({ name }: { name: keyof typeof PICTURES }) {
   // A window lying over another one gets a white edge, so it reads as being on top.
   const floating = (i: number): boolean => i > 0 && (name === 'pip' || name === 'custom');
   return (
-    <div className="aspect-[3/4] w-full rounded-lg bg-(--clip-ink) p-[3px]" aria-hidden data-layout-photos={real || undefined}>
+    <div className="aspect-[3/4] w-full rounded-lg bg-(--layout-frame) p-[3px]" aria-hidden data-layout-photos={real || undefined}>
       <div className="relative size-full overflow-hidden rounded-[5px]">
         {boxes.map(([x, y, w, h], i) => {
           const style = { left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` };

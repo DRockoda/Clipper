@@ -145,7 +145,7 @@ function TrackRow({ track }: { track: MusicTrack }) {
           type="button"
           aria-label={playing ? `Stop ${track.title}` : `Play ${track.title}`}
           onClick={() => void togglePreview(track)}
-          className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg hover:bg-accent-hover"
+          className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-accent text-accent-fg hover:bg-accent-hover"
         >
           {state === 'loading' ? (
             <Loader2 size={13} className="animate-spin" />

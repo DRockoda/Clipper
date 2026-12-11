@@ -191,7 +191,7 @@ export function ShapeDrawLayer({
       }}
       onPointerCancel={() => setDrag(null)}
     >
-      <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 animate-rise rounded-full bg-primary px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-on-primary shadow-panel">
+      <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 animate-rise rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-on-primary shadow-panel">
         Drag to draw: {pick.label} · Esc to stop
       </div>
       {live && (

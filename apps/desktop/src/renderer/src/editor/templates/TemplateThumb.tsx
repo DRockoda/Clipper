@@ -62,7 +62,7 @@ export function TemplateThumb({ template, hovering, plain = false }: { template:
       )}
       <canvas ref={canvas} className="absolute inset-0 size-full object-cover" style={{ opacity: playing ? 1 : 0 }} />
       {!playing && (
-        <span className="pointer-events-none absolute right-1 bottom-1 grid size-5 place-items-center rounded-full bg-black/55 text-white">
+        <span className="pointer-events-none absolute right-1 bottom-1 grid size-5 place-items-center rounded-md bg-black/55 text-white">
           <Play size={10} fill="currentColor" />
         </span>
       )}

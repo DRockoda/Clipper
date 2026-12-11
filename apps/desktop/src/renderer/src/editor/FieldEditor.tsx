@@ -1,6 +1,6 @@
 import { cn, InfoTip } from '@clipper/ui';
 import { useEffect, useRef, useState } from 'react';
-import { NumberField, Segmented } from './common';
+import { NumberField } from './common';
 import { ColorField, SliderRow, SwitchRow } from './controls';
 
 /**
@@ -92,11 +92,6 @@ function Control({ field, value, onChange, onStart }: FieldEditorProps) {
     }
     case 'select': {
       const options = field.options ?? [];
-      // A few short choices are all in view; more are a dropdown.
-      if (options.length >= 2 && options.length <= 3 && options.every((o) => o.label.length <= 9))
-        return (
-          <Segmented<string> label={field.label} value={String(value ?? '')} onChange={(v) => onChange(v, true)} options={[...options]} />
-        );
       return (
         <select
           aria-label={field.label}

@@ -2,81 +2,103 @@
  * Design tokens for The Clipper. Both themes share names; components only use these variables
  * (through the Tailwind theme below), never raw colours.
  *
- * The look is an editor in black and white: ink for what is selected, soft off-white fields, hairlines, pills for
- * buttons. Colour is kept for what has to be told apart (the kinds of clip on the timeline) and, in one magenta,
- * for what is drawn over the picture (handles, playhead).
+ * Cyan is the one accent, from Google's palette, and the greys are Google's too: soft white surfaces in the light theme
+ * and the #202124 family in the dark one, never pure black. Buttons and tabs have rounded corners. Timeline clips are
+ * light, each kind with a hue of its own and a dark shade of it for the words and the waveform.
  */
 
 :root,
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg: #f7f7f5;
+  --bg: #f8fafd;
   --surface: #ffffff;
-  --surface-2: #f7f7f5;
-  --surface-3: #f1f1ee;
-  --border: #e9e9e6;
-  --border-strong: #dcdcd8;
-  --text: #0b0b0c;
-  --text-muted: #3f3f43;
-  --text-subtle: #6c6c71;
-  --accent: #0b0b0c;
-  --accent-hover: #2a2a2d;
-  --accent-text: #0b0b0c;
+  --surface-2: #f8f9fa;
+  --surface-3: #f1f3f4;
+  --border: #e6e9ec;
+  --border-strong: #dadce0;
+  --text: #202124;
+  --text-muted: #3c4043;
+  --text-subtle: #5f6368;
+  --accent: #12b5cb;
+  --accent-hover: #129eaf;
+  --accent-text: #007b83;
   --accent-fg: #ffffff;
-  --accent-soft: rgb(11 11 12 / 0.07);
-  --primary: #0b0b0c;
-  --on-primary: #ffffff;
-  --highlight: #ff3d8b;
-  --highlight-soft: rgb(255 61 139 / 0.14);
-  --pasteboard: #f1f1ee;
-  --danger: #d92d2d;
-  --success: #17803f;
+  --accent-soft: #e4f7fb;
+  --primary: #4ecde6;
+  --on-primary: #00363d;
+  --highlight: #00acc1;
+  --highlight-soft: rgb(0 172 193 / 0.14);
+  --tooltip: #3c4043;
+  --on-tooltip: #ffffff;
+  --pasteboard: #f1f3f4;
+  --danger: #d93025;
+  --success: #188038;
   --warning: #a86400;
-  --focus: #0b0b0c;
-  --canvas-bg: #1a1c1f;
-  --shadow: 0 4px 16px rgb(0 0 0 / 0.08), 0 0 1px rgb(0 0 0 / 0.1);
+  --focus: #007b83;
+  --canvas-bg: #3c4043;
+  --layout-frame: #b7e9f4;
+  --hero-from: #d3f3fa;
+  --hero-to: #eef7ff;
+  --shadow: 0 4px 16px rgb(60 64 67 / 0.12), 0 0 2px rgb(60 64 67 / 0.2);
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0b0b0c;
-  --surface: #141416;
-  --surface-2: #1d1d20;
-  --surface-3: #27272b;
-  --border: #242428;
-  --border-strong: #38383e;
-  --text: #f6f6f4;
-  --text-muted: #c2c2c6;
-  --text-subtle: #8c8c92;
-  --accent: #f6f6f4;
-  --accent-hover: #ffffff;
-  --accent-text: #f6f6f4;
-  --accent-fg: #0b0b0c;
-  --accent-soft: rgb(246 246 244 / 0.13);
-  --primary: #f6f6f4;
-  --on-primary: #0b0b0c;
-  --highlight: #ff4f95;
-  --highlight-soft: rgb(255 79 149 / 0.2);
-  --pasteboard: #09090a;
-  --danger: #f05252;
-  --success: #31c48d;
-  --warning: #f5a524;
-  --focus: #f6f6f4;
-  --canvas-bg: #000000;
-  --shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  --bg: #202124;
+  --surface: #28292c;
+  --surface-2: #2d2e31;
+  --surface-3: #35363a;
+  --border: #3c4043;
+  --border-strong: #5f6368;
+  --text: #e8eaed;
+  --text-muted: #cdd1d6;
+  --text-subtle: #9aa0a6;
+  --accent: #78d9ec;
+  --accent-hover: #a1e4f2;
+  --accent-text: #a1e4f2;
+  --accent-fg: #00363d;
+  --accent-soft: rgb(120 217 236 / 0.16);
+  --primary: #78d9ec;
+  --on-primary: #00363d;
+  --highlight: #4ecde6;
+  --highlight-soft: rgb(78 205 230 / 0.18);
+  --tooltip: #e8eaed;
+  --on-tooltip: #202124;
+  --pasteboard: #202124;
+  --danger: #f28b82;
+  --success: #81c995;
+  --warning: #fdd663;
+  --focus: #78d9ec;
+  --canvas-bg: #17181a;
+  --layout-frame: #5f6368;
+  --hero-from: #1d4550;
+  --hero-to: #2f3350;
+  --shadow: 0 8px 24px rgb(0 0 0 / 0.35);
 }
 
-/* The kinds of clip, as sticky-note colours: the same in both themes, always read with ink. */
+/*
+ * The same in both themes: the chosen tool in the rail, and the kinds of clip (a light fill, and the dark shade of the
+ * same hue for the name and the waveform).
+ */
 :root {
-  --clip-video: #c5b0f4;
-  --clip-image: #f6bd9c;
-  --clip-audio: #b4e2bf;
-  --clip-music: #dceeb1;
-  --clip-text: #f5bcd8;
-  --clip-card: #f6dd8e;
-  --clip-shape: #acd7f2;
-  --clip-preset: #1f1d3d;
-  --clip-ink: #101013;
+  --tab-active-bg: #cbf0f8;
+  --tab-active-fg: #00636b;
+  --clip-video: #dbe8fd;
+  --clip-video-ink: #1a4a96;
+  --clip-image: #fde5d4;
+  --clip-image-ink: #8a3d10;
+  --clip-audio: #dcf3e1;
+  --clip-audio-ink: #1c5c31;
+  --clip-music: #efe0fb;
+  --clip-music-ink: #55217e;
+  --clip-text: #fbdcea;
+  --clip-text-ink: #8c1d52;
+  --clip-card: #fdf0c4;
+  --clip-card-ink: #6f5200;
+  --clip-shape: #cbf0f8;
+  --clip-shape-ink: #00606a;
+  --clip-preset: #e3e6ee;
+  --clip-preset-ink: #333c55;
 }
 
 @theme inline {
@@ -98,6 +120,10 @@
   --color-on-primary: var(--on-primary);
   --color-highlight: var(--highlight);
   --color-highlight-soft: var(--highlight-soft);
+  --color-tooltip: var(--tooltip);
+  --color-on-tooltip: var(--on-tooltip);
+  --color-tab-active: var(--tab-active-bg);
+  --color-tab-active-fg: var(--tab-active-fg);
   --color-pasteboard: var(--pasteboard);
   --color-danger: var(--danger);
   --color-success: var(--success);
@@ -111,12 +137,13 @@
   --font-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
   --radius-md: 8px;
   --radius-lg: 10px;
-  --radius-xl: 16px;
-  --radius-panel: 16px;
+  --radius-xl: 14px;
+  --radius-panel: 14px;
 
   --animate-pop: pop 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-rise: rise 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-fade: fade 160ms ease-out;
+  --animate-slide: slide 200ms cubic-bezier(0.4, 0, 0.2, 1);
   --animate-glow: glow 1.1s ease-in-out infinite alternate;
 
   @keyframes pop {
@@ -131,6 +158,12 @@
       transform: translateY(6px);
     }
   }
+  @keyframes slide {
+    from {
+      opacity: 0;
+      transform: translateX(-14px);
+    }
+  }
   @keyframes fade {
     from {
       opacity: 0;
@@ -140,12 +173,12 @@
     from {
       box-shadow:
         0 0 0 1.5px var(--highlight),
-        0 0 8px 0 rgb(255 61 139 / 0.35);
+        0 0 8px 0 color-mix(in srgb, var(--highlight) 40%, transparent);
     }
     to {
       box-shadow:
         0 0 0 2px var(--highlight),
-        0 0 18px 4px rgb(255 61 139 / 0.55);
+        0 0 18px 4px color-mix(in srgb, var(--highlight) 60%, transparent);
     }
   }
 }

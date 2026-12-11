@@ -1,6 +1,5 @@
 import { mainSlotOf, type Short, type SlotValue, type SlotValues, type Template } from '@clipper/core';
 import { Button, InfoTip } from '@clipper/ui';
-import { Moon, Sun } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { swapPresetTheme, themeOfTemplate, type PresetTheme } from '../../state/preset-theme';
 import { updateShort, useEditor } from '../../state/editor';
@@ -17,8 +16,7 @@ import {
   shortValues,
   type CanvasFill,
 } from '../../state/templates';
-import { Segmented } from '../common';
-import { ColorField, Section, SliderRow } from '../controls';
+import { ColorField, Section, SliderRow, SelectRow } from '../controls';
 import { BlurFillControls, useShortEdit } from './fields';
 import { SlotForm } from '../templates/SlotForm';
 
@@ -54,22 +52,27 @@ function NoCanvasOptions({ short }: { short: Short }) {
   const blur = canvasBlurOf(short);
   return (
     <div className="space-y-2.5" data-canvas-fill>
-      <div>
-        <div className="mb-1 flex items-center gap-1 text-[11px] text-muted">
-          Fill with
-          <InfoTip
-            label="filling the frame"
-            points={[
-              'Your video stays as it is.',
-              'This fills the frame round it.',
-              ...(kinds.layouts ? ['It also shows behind windows moved away from the edge.'] : []),
-            ]}
-          />
+      <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <SelectRow
+            label="Fill with"
+            value={fill ?? (options.some((o) => o.value === 'crop') ? 'crop' : 'blur')}
+            onChange={(v) => setCanvasFill(v as CanvasFill)}
+          >
+            {options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </SelectRow>
         </div>
-        <Segmented<CanvasFill>
-          value={fill ?? (options.some((o) => o.value === 'crop') ? 'crop' : 'blur')}
-          onChange={(v) => setCanvasFill(v)}
-          options={options}
+        <InfoTip
+          label="filling the frame"
+          points={[
+            'Your video stays as it is.',
+            'This fills the frame round it.',
+            ...(kinds.layouts ? ['It also shows behind windows moved away from the edge.'] : []),
+          ]}
         />
       </div>
       {fill === 'blur' && (
@@ -147,29 +150,10 @@ function CanvasOptions({ short, template }: { short: Short; template: Template }
     <div className="space-y-4">
       {theme && (
         <div data-preset-theme>
-          <div className="mb-1 text-[11px] text-muted">Theme</div>
-          <Segmented<PresetTheme>
-            value={theme}
-            onChange={swapPresetTheme}
-            options={[
-              {
-                value: 'light',
-                label: (
-                  <>
-                    <Sun size={12} /> Light
-                  </>
-                ),
-              },
-              {
-                value: 'dark',
-                label: (
-                  <>
-                    <Moon size={12} /> Dark
-                  </>
-                ),
-              },
-            ]}
-          />
+          <SelectRow label="Theme" value={theme} onChange={(v) => swapPresetTheme(v as PresetTheme)}>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </SelectRow>
         </div>
       )}
       <SliderRow

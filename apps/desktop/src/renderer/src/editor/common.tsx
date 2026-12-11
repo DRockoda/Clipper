@@ -61,7 +61,7 @@ export function NumberField({ label, value, onChange, onScrubStart, step = 1, mi
   return (
     <label
       className={cn(
-        'flex h-7 items-center gap-1.5 rounded-lg border border-transparent bg-surface-3 pr-2 text-xs focus-within:border-accent focus-within:bg-surface',
+        'flex h-8 items-center gap-1.5 rounded-md border border-transparent bg-surface-3 pr-2 text-xs focus-within:border-accent focus-within:bg-surface',
         className,
       )}
     >
@@ -134,7 +134,7 @@ export function Segmented<T extends string>({
   className?: string;
 }) {
   return (
-    <div className={cn('flex rounded-full bg-surface-3 p-0.5', className)} role="radiogroup" aria-label={label}>
+    <div className={cn('flex rounded-lg bg-surface-3 p-0.5', className)} role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -145,8 +145,8 @@ export function Segmented<T extends string>({
           disabled={o.disabled}
           onClick={() => onChange(o.value)}
           className={cn(
-            'flex h-6 flex-1 items-center justify-center gap-1 rounded-full px-2 text-[11px] font-semibold whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-40',
-            value === o.value ? 'bg-primary text-on-primary shadow-sm' : 'text-muted hover:text-text',
+            'flex h-7 flex-1 items-center justify-center gap-1 rounded-md px-2 text-[11px] font-semibold whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-40',
+            value === o.value ? 'bg-tab-active text-tab-active-fg shadow-sm' : 'text-muted hover:text-text',
           )}
         >
           {o.label}

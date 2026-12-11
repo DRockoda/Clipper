@@ -22,8 +22,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
 import { activeShort, beginGesture, commitShort, endGesture, previewShortGesture } from '../../state/editor';
 import { setPosition, usePlayback } from '../../state/playback';
-import { NumberField, Segmented } from '../common';
-import { ColorField, Row, SelectRow, SliderRow, SwitchRow } from '../controls';
+import { NumberField } from '../common';
+import { ColorField, SelectRow, SliderRow, SwitchRow } from '../controls';
 
 /**
  * Edits one item with grouped undo: typing commits immediately; scrubbing a field or dragging a
@@ -481,19 +481,6 @@ export function ParamField<T extends Item>({
   }
   if (def.type === 'select') {
     const missing = def.open && !def.options.some((o) => o.value === value);
-    // A few short choices are all in view; more are a dropdown.
-    if (!missing && def.options.length <= 3 && def.options.every((o) => o.label.length <= 9))
-      return (
-        <Row label={def.label}>
-          <Segmented<string>
-            label={def.label}
-            className="w-full"
-            value={String(value)}
-            onChange={(v) => set(v, true)}
-            options={[...def.options]}
-          />
-        </Row>
-      );
     return (
       <SelectRow label={def.label} value={String(value)} onChange={(v) => set(v, true)}>
         {def.options.map((o) => (

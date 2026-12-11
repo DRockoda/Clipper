@@ -90,7 +90,7 @@ function UploadBox({ onClose }: { onClose: () => void }) {
           over ? 'border-accent bg-accent-soft' : 'border-border-strong bg-surface-2 hover:border-accent',
         )}
       >
-        <span className="flex size-10 items-center justify-center rounded-full bg-accent text-accent-fg">
+        <span className="flex size-10 items-center justify-center rounded-lg bg-primary text-on-primary">
           <Upload size={18} aria-hidden />
         </span>
         <span className="text-[13px] font-semibold text-text">Upload or drag files here</span>

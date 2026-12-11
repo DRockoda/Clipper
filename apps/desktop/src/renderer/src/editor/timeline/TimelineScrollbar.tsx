@@ -103,7 +103,7 @@ export function TimelineScrollbar({
             data-overview
             className={cn(
               'pointer-events-none absolute rounded-[1px]',
-              b.kind === 'audio' ? 'bg-(--clip-audio)' : b.kind === 'text' ? 'bg-(--clip-text)' : 'bg-(--clip-video)',
+              b.kind === 'audio' ? 'bg-(--clip-audio-ink)/45' : b.kind === 'text' ? 'bg-(--clip-text-ink)/45' : 'bg-(--clip-video-ink)/45',
             )}
             style={{
               left: `${(b.left / total) * 100}%`,

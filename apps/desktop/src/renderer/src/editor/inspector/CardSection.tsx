@@ -1,6 +1,6 @@
 import { cardData, cardDef, cardSummary, setPath, type CardValue, type TextItem } from '@clipper/core';
-import { cn } from '@clipper/ui';
-import { ColorField, Section, SliderRow, SwitchRow } from '../controls';
+
+import { ColorField, Section, SliderRow, SwitchRow, SelectRow } from '../controls';
 import { NumberField } from '../common';
 import { SHAPE_PICKS } from '../shape-tool';
 import { FieldEditor } from '../FieldEditor';
@@ -73,25 +73,13 @@ function ShapeSettings({
   );
   return (
     <Section id="card" title="Shape">
-      <div className="grid grid-cols-6 gap-1" role="radiogroup" aria-label="Shape">
-        {SHAPE_PICKS.filter((s) => s.id !== 'rounded').map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            role="radio"
-            aria-checked={shape === s.shape}
-            aria-label={s.id === 'ellipse' ? 'Ellipse' : s.label}
-            title={s.id === 'ellipse' ? 'Ellipse' : s.label}
-            onClick={() => set('shape', 'shape', s.shape, true)}
-            className={cn(
-              'grid h-8 place-items-center rounded-lg',
-              shape === s.shape ? 'bg-primary text-on-primary' : 'text-muted hover:bg-surface-3 hover:text-text',
-            )}
-          >
-            <s.icon size={15} />
-          </button>
+      <SelectRow label="Kind" value={shape} onChange={(v) => set('shape', 'shape', v, true)}>
+        {SHAPE_PICKS.filter((p) => p.id !== 'rounded').map((p) => (
+          <option key={p.id} value={p.shape}>
+            {p.id === 'ellipse' ? 'Ellipse' : p.label}
+          </option>
         ))}
-      </div>
+      </SelectRow>
       <div className="grid grid-cols-2 gap-1.5">
         {size('width', 'Width')}
         {size('height', shape === 'line' ? 'Thickness' : 'Height')}

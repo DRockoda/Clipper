@@ -4,7 +4,8 @@ import { useRef, useState, type ReactNode } from 'react';
 
 /**
  * The building blocks of the Properties panel, so every setting looks and works the same: a section that folds away, a
- * slider with a value you can type into and put back, colour swatches and rows of choices.
+ * slider with a value you can type into and put back, a colour and a dropdown. Rows are roomy, and a choice between a
+ * few things is a dropdown rather than a row of buttons.
  */
 
 const sectionKey = (id: string): string => `clipper.section.${id}`;
@@ -46,10 +47,10 @@ export function Section({
     setStored(next);
   };
   return (
-    <section {...rest} data-section={id} className={cn('px-3 py-1.5', className)}>
-      <header className="flex h-8 items-center gap-1">
+    <section {...rest} data-section={id} className={cn('px-4 py-2.5', className)}>
+      <header className="flex h-9 items-center gap-1">
         <button type="button" aria-expanded={open} onClick={toggle} className="flex h-full min-w-0 items-center text-left">
-          <span className="truncate text-xs font-semibold text-text">{title}</span>
+          <span className="truncate text-[13px] font-semibold text-text">{title}</span>
         </button>
         {info && <InfoTip label={infoLabel ?? (typeof title === 'string' ? title.toLowerCase() : id)} points={info} />}
         <span className="flex-1" />
@@ -60,7 +61,7 @@ export function Section({
             tabIndex={-1}
             aria-hidden
             onClick={toggle}
-            className="grid size-6 shrink-0 place-items-center rounded-full text-subtle hover:bg-surface-3 hover:text-text"
+            className="grid size-6 shrink-0 place-items-center rounded-md text-subtle hover:bg-surface-3 hover:text-text"
           >
             <ChevronDown size={14} className={cn('transition-transform duration-200', !open && '-rotate-90')} />
           </button>
@@ -68,7 +69,7 @@ export function Section({
       </header>
       {open && !empty && (
         <div className="fold">
-          <div className="space-y-2 pt-0.5 pb-2">{children}</div>
+          <div className="space-y-3 pt-1.5 pb-2">{children}</div>
         </div>
       )}
     </section>
@@ -77,7 +78,7 @@ export function Section({
 
 /** A small heading for a group of rows inside a section. */
 export function GroupLabel({ children }: { children: ReactNode }) {
-  return <div className="pt-1 text-[11px] font-semibold text-subtle">{children}</div>;
+  return <div className="pt-2 text-[11px] font-semibold text-subtle">{children}</div>;
 }
 
 /** The number beside a slider: type a value and press Enter. */
@@ -112,7 +113,7 @@ function ValueBox({
   return (
     <span
       className={cn(
-        'flex h-6 w-[58px] shrink-0 items-center rounded-lg border border-transparent bg-surface-3 px-1.5 focus-within:border-accent focus-within:bg-surface',
+        'flex h-8 w-[62px] shrink-0 items-center rounded-md border border-transparent bg-surface-3 px-1.5 focus-within:border-accent focus-within:bg-surface',
         changed ? 'text-text' : 'text-muted',
       )}
     >
@@ -183,7 +184,7 @@ export function SliderRow({
     if (changed) onChange(def!, true);
   };
   return (
-    <div className="flex h-7 items-center gap-2" data-slider-row={name}>
+    <div className="flex h-8 items-center gap-2.5" data-slider-row={name}>
       <div className="flex w-[76px] shrink-0 items-center gap-1">
         <span className={cn('line-clamp-2 min-w-0 text-xs leading-tight', changed ? 'font-medium text-text' : 'text-muted')} title={name}>
           {label}
@@ -244,7 +245,7 @@ export function SliderRow({
 /** A named row with its control on the right. */
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-7 items-center gap-2">
+    <div className="flex min-h-8 items-center gap-2.5">
       <span className="w-[76px] shrink-0 truncate text-xs text-muted" title={label}>
         {label}
       </span>
@@ -274,7 +275,7 @@ export function SelectRow({
         value={value}
         style={style}
         onChange={(e) => onChange(e.target.value)}
-        className="h-7 w-full min-w-0 rounded-lg border border-transparent bg-surface-3 px-2 text-xs text-text outline-none focus:border-accent"
+        className="h-8 w-full min-w-0 rounded-md border border-transparent bg-surface-3 px-2.5 text-xs text-text outline-none focus:border-accent"
       >
         {children}
       </select>
@@ -285,7 +286,7 @@ export function SelectRow({
 /** An on/off setting: the name on the left, the switch on the right. */
 export function SwitchRow({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
-    <div className="flex min-h-7 items-center justify-between gap-2">
+    <div className="flex min-h-8 items-center justify-between gap-2.5">
       <span className="text-xs text-muted">{label}</span>
       <Toggle label={label} checked={checked} onChange={onChange} />
     </div>
@@ -294,7 +295,7 @@ export function SwitchRow({ label, checked, onChange }: { label: string; checked
 
 const SWATCHES = ['#ffffff', '#151515', '#ff4d4f', '#ff9f1a', '#ffd400', '#2fbf71', '#2f8cff', '#8b5cf6', '#ff4fa3'];
 
-/** A colour: the common ones in one click, any other from the picker. */
+/** A colour: one row showing it, which opens the common ones and the picker for any other. */
 export function ColorField({
   label,
   value,
@@ -307,55 +308,71 @@ export function ColorField({
   onChange: (value: string, final: boolean) => void;
 }) {
   const color = /^#[0-9a-f]{6}/i.test(value) ? value.slice(0, 7).toLowerCase() : '#ffffff';
+  const [open, setOpen] = useState(false);
   const picking = useRef(false);
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-xs text-muted">{label}</span>
-        <span className="font-mono text-[11px] text-subtle">{color}</span>
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {SWATCHES.map((s) => (
-          <button
-            key={s}
-            type="button"
-            aria-label={`${label} ${s}`}
-            aria-pressed={color === s}
-            onClick={() => onChange(s, true)}
-            className={cn(
-              'size-5 rounded-full border border-border-strong',
-              color === s && 'ring-2 ring-accent ring-offset-1 ring-offset-surface',
-            )}
-            style={{ background: s }}
-          />
-        ))}
-        <label
-          title="Any other colour"
-          className={cn(
-            'relative size-5 cursor-pointer overflow-hidden rounded-full border border-border-strong',
-            !SWATCHES.includes(color) && 'ring-2 ring-accent ring-offset-1 ring-offset-surface',
-          )}
-          style={{ background: 'conic-gradient(#ff4d4f, #ffd400, #2fbf71, #2f8cff, #8b5cf6, #ff4d4f)' }}
+    <div data-colour-field={label}>
+      <Row label={label}>
+        <button
+          type="button"
+          aria-label={`Choose ${label.toLowerCase()}`}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md bg-surface-3 pr-2 pl-1.5 text-left"
         >
-          <input
-            type="color"
-            aria-label={label}
-            value={color}
-            className="absolute inset-0 size-full cursor-pointer opacity-0"
-            onChange={(e) => {
-              if (!picking.current) {
-                picking.current = true;
-                onStart?.();
-              }
-              onChange(e.target.value, false);
-            }}
-            onBlur={(e) => {
-              if (picking.current) onChange(e.target.value, true);
-              picking.current = false;
-            }}
-          />
-        </label>
-      </div>
+          <span className="size-5 shrink-0 rounded-[5px] border border-border-strong" style={{ background: color }} />
+          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-text uppercase">{color}</span>
+          <ChevronDown size={14} className={cn('shrink-0 text-subtle transition-transform duration-200', open && 'rotate-180')} />
+        </button>
+      </Row>
+      {open && (
+        <div className="fold">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 pt-2 pl-[86px]">
+              {SWATCHES.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-label={`${label} ${s}`}
+                  aria-pressed={color === s}
+                  onClick={() => onChange(s, true)}
+                  className={cn(
+                    'size-6 rounded-md border border-border-strong',
+                    color === s && 'ring-2 ring-accent ring-offset-1 ring-offset-surface',
+                  )}
+                  style={{ background: s }}
+                />
+              ))}
+              <label
+                title="Any other colour"
+                className={cn(
+                  'relative size-6 cursor-pointer overflow-hidden rounded-md border border-border-strong',
+                  !SWATCHES.includes(color) && 'ring-2 ring-accent ring-offset-1 ring-offset-surface',
+                )}
+                style={{ background: 'conic-gradient(#ff4d4f, #ffd400, #2fbf71, #2f8cff, #8b5cf6, #ff4d4f)' }}
+              >
+                <input
+                  type="color"
+                  aria-label={label}
+                  value={color}
+                  className="absolute inset-0 size-full cursor-pointer opacity-0"
+                  onChange={(e) => {
+                    if (!picking.current) {
+                      picking.current = true;
+                      onStart?.();
+                    }
+                    onChange(e.target.value, false);
+                  }}
+                  onBlur={(e) => {
+                    if (picking.current) onChange(e.target.value, true);
+                    picking.current = false;
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

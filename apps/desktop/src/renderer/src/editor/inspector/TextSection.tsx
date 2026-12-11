@@ -16,7 +16,7 @@ import { FONT_CHOICES, FONT_GROUPS } from '../../fonts';
 import { activeShort, beginGesture, cancelGesture, endGesture, previewShortGesture } from '../../state/editor';
 import { saveTextPreset } from '../../state/presets';
 import { NumberField, Segmented } from '../common';
-import { Section, SliderRow } from '../controls';
+import { Section, SliderRow, SelectRow } from '../controls';
 import { useItemEdit, useLocalTime, type ItemEdit } from './fields';
 import { NamePrompt } from './NamePrompt';
 
@@ -592,27 +592,25 @@ export function PlacementSection({ item, edit }: { item: TextItem; edit: ItemEdi
       title="Placement"
       info={['Each spot is clear of app buttons and captions.', 'Turn on safe zones in the preview to see them.']}
     >
-      <div className="grid grid-cols-3 gap-1">
+      <SelectRow
+        label="Move to"
+        value=""
+        onChange={(id) => {
+          const spot = PLACEMENTS.find((p) => p.id === id);
+          if (!spot) return;
+          const { x, y } = placementFor(spot.id, canvas);
+          edit.change('Place text', (it) => setPropertyValue(setPropertyValue(it, 'transform.x', local, x), 'transform.y', local, y), true);
+        }}
+      >
+        <option value="" disabled>
+          Choose a spot…
+        </option>
         {PLACEMENTS.map((p) => (
-          <Button
-            key={p.id}
-            size="sm"
-            variant="ghost"
-            className="justify-center bg-surface-2"
-            title={p.hint}
-            onClick={() => {
-              const { x, y } = placementFor(p.id, canvas);
-              edit.change(
-                'Place text',
-                (it) => setPropertyValue(setPropertyValue(it, 'transform.x', local, x), 'transform.y', local, y),
-                true,
-              );
-            }}
-          >
+          <option key={p.id} value={p.id} title={p.hint}>
             {p.label}
-          </Button>
+          </option>
         ))}
-      </div>
+      </SelectRow>
     </Section>
   );
 }

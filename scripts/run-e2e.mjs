@@ -724,6 +724,11 @@ function checkUi() {
     !!home && home.tiles >= 1 && home.rows === home.tiles,
     `ui: a saved project shows on the home screen with its picture, as a tile or in a list (${JSON.stringify(home)})`,
   );
+  const mo = u.tools?.motion;
+  check(
+    !!mo && [mo.closing, mo.opening].every((m) => m.width > 200 && m.at < m.rail && m.at + m.width > m.rail),
+    `ui: the library slides out to the left and back in from it (${JSON.stringify(mo)})`,
+  );
   const zm = u.tools?.zoom;
   check(
     !!zm &&

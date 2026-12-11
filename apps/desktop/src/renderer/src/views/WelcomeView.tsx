@@ -1,102 +1,175 @@
 import { Button, cn, IconButton, Kbd } from '@clipper/ui';
-import { FilePlus2, FolderOpen, History, LayoutGrid, List, Scissors, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import {
+  ArrowRight,
+  FilePlus2,
+  FolderOpen,
+  History,
+  LayoutGrid,
+  LayoutTemplate,
+  Link2,
+  List,
+  Play,
+  Search,
+  Upload,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import { useState, type CSSProperties } from 'react';
 import type { RecentProject, RecoverableProject } from '../../../shared/ipc';
-import { discardRecovery, newProject, openProject, recoverProject, removeRecent, useEditor } from '../state/editor';
+import { openSideTab } from '../editor/SidePanel';
+import { discardRecovery, importFiles, newProject, openProject, recoverProject, removeRecent, useEditor } from '../state/editor';
+import { useApp } from '../store';
 
 type HomeView = 'grid' | 'list';
 const VIEW_KEY = 'clipper.homeView';
 
-/** The colours the tiles of projects without a picture take, by name. */
-const TILE_COLORS = ['--clip-video', '--clip-audio', '--clip-card', '--clip-text', '--clip-shape', '--clip-image', '--clip-music'];
+/** The ways to begin, each a new project that goes straight to its first step. */
+const QUICK: Array<{ title: string; text: string; icon: LucideIcon; kind: string; run: () => void }> = [
+  {
+    title: 'Upload a video',
+    text: 'Pick a file from this computer',
+    icon: Upload,
+    kind: 'video',
+    run: () => {
+      newProject();
+      void importFiles();
+    },
+  },
+  {
+    title: 'Paste a link',
+    text: 'Bring a video in from the web',
+    icon: Link2,
+    kind: 'music',
+    run: () => {
+      newProject();
+      useApp.getState().openDialog('link');
+    },
+  },
+  {
+    title: 'Pick a layout',
+    text: 'Stack speakers or add a frame',
+    icon: LayoutTemplate,
+    kind: 'card',
+    run: () => {
+      newProject();
+      openSideTab('templates');
+    },
+  },
+];
 
-const tileColor = (name: string): string => {
+/** The colours the tiles of projects without a picture take, by name. */
+const KINDS = ['video', 'audio', 'card', 'text', 'shape', 'image', 'music'];
+
+const tileStyle = (name: string): CSSProperties => {
   let n = 0;
   for (const c of name) n = (n * 31 + c.charCodeAt(0)) >>> 0;
-  return `var(${TILE_COLORS[n % TILE_COLORS.length]})`;
+  const kind = KINDS[n % KINDS.length];
+  return { background: `var(--clip-${kind})`, color: `var(--clip-${kind}-ink)` };
 };
 
+const greeting = (hour: number): string => (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening');
+
+/** Cards arrive one after another. */
+const stagger = (i: number): CSSProperties => ({ animationDelay: `${Math.min(i, 8) * 40}ms`, animationFillMode: 'backwards' });
+
 /**
- * The home screen, shown when no project is open: start a new one or open a file from the big tiles, recover unsaved work,
- * and reopen a recent project, as tiles or as a list.
+ * The home screen, shown when no project is open: a banner to start or open one, shortcuts to the first step, unsaved work
+ * to recover, and the recent projects as tiles or as a list, with a search.
  */
 export function WelcomeView() {
   const recents = useEditor((s) => s.recents);
   const recoverable = useEditor((s) => s.recoverable);
   const [view, setView] = useState<HomeView>(() => (localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'));
+  const [query, setQuery] = useState('');
   const choose = (next: HomeView): void => {
     localStorage.setItem(VIEW_KEY, next);
     setView(next);
   };
+  const q = query.trim().toLowerCase();
+  const shown = q ? recents.filter((r) => r.name.toLowerCase().includes(q) || r.path.toLowerCase().includes(q)) : recents;
 
   return (
-    <div className="h-full overflow-y-auto bg-bg px-8 py-10" data-home>
-      <div className="mx-auto w-full max-w-4xl animate-rise">
-        <div className="mb-8 flex items-center gap-3">
-          <div className="flex size-11 items-center justify-center rounded-full bg-primary text-on-primary">
-            <Scissors size={20} strokeWidth={2.5} />
-          </div>
-          <div>
-            <h1 className="text-[34px] leading-10 font-semibold tracking-[-0.03em]">The Clipper</h1>
-            <p className="text-sm text-muted">Turn long videos into shorts.</p>
-          </div>
-        </div>
+    <div className="h-full overflow-y-auto bg-bg px-8 py-8" data-home>
+      <div className="mx-auto w-full max-w-5xl">
+        <Hero />
 
-        <div className="grid grid-cols-2 gap-4">
-          <StartTile color="var(--clip-video)" icon={<FilePlus2 size={20} />} title="New project" shortcut="Ctrl+N" onClick={newProject}>
-            Start from a video, a link or a layout
-          </StartTile>
-          <StartTile
-            color="var(--clip-music)"
-            icon={<FolderOpen size={20} />}
-            title="Open project…"
-            shortcut="Ctrl+O"
-            onClick={() => openProject()}
-          >
-            Carry on from a saved file
-          </StartTile>
-        </div>
+        <ul className="mt-4 grid grid-cols-3 gap-4">
+          {QUICK.map((item, i) => (
+            <li key={item.title} className="animate-rise" style={stagger(i + 1)}>
+              <button
+                type="button"
+                onClick={item.run}
+                className="group flex w-full items-center gap-3 rounded-xl border border-border bg-surface p-4 text-left transition-[transform,border-color,box-shadow] hover:-translate-y-0.5 hover:border-accent hover:shadow-panel"
+              >
+                <span
+                  className="grid size-11 shrink-0 place-items-center rounded-lg"
+                  style={{ background: `var(--clip-${item.kind})`, color: `var(--clip-${item.kind}-ink)` }}
+                >
+                  <item.icon size={19} aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-semibold text-text">{item.title}</span>
+                  <span className="block truncate text-xs text-subtle">{item.text}</span>
+                </span>
+                <ArrowRight size={15} aria-hidden className="shrink-0 text-subtle transition-transform group-hover:translate-x-1" />
+              </button>
+            </li>
+          ))}
+        </ul>
 
-        {recoverable.length > 0 && (
-          <section className="mt-8">
-            <h2 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-warning">
-              <History size={13} /> Unsaved work from last time
-            </h2>
-            <ul className="max-h-52 divide-y divide-border overflow-y-auto rounded-xl border border-warning/40 bg-surface">
-              {recoverable.map((r) => (
-                <RecoveryRow key={r.projectId} item={r} />
-              ))}
-            </ul>
-          </section>
-        )}
+        {recoverable.length > 0 && <Recovery items={recoverable} />}
 
-        <section className="mt-10">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-lg font-semibold tracking-[-0.01em]">Recent projects</h2>
+        <section className="mt-7 pb-4">
+          <div className="mb-4 flex items-center gap-3">
+            <h2 className="text-xl font-semibold tracking-[-0.02em]">Recent projects</h2>
             {recents.length > 0 && (
-              <div role="group" aria-label="Show recent projects as" className="flex gap-0.5 rounded-full bg-surface-3 p-0.5">
-                <IconButton label="Grid view" size="sm" active={view === 'grid'} onClick={() => choose('grid')}>
-                  <LayoutGrid size={14} />
-                </IconButton>
-                <IconButton label="List view" size="sm" active={view === 'list'} onClick={() => choose('list')}>
-                  <List size={14} />
-                </IconButton>
-              </div>
+              <>
+                <span className="tabular rounded-md bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent-text">
+                  {recents.length}
+                </span>
+                <span className="flex-1" />
+                <label className="flex h-9 w-56 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-xs focus-within:border-accent">
+                  <Search size={14} className="shrink-0 text-subtle" aria-hidden />
+                  <input
+                    aria-label="Search recent projects"
+                    placeholder="Search projects"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    className="min-w-0 flex-1 bg-transparent outline-none"
+                  />
+                </label>
+                <div
+                  role="group"
+                  aria-label="Show recent projects as"
+                  className="flex gap-0.5 rounded-lg border border-border bg-surface p-0.5"
+                >
+                  <IconButton label="Grid view" active={view === 'grid'} onClick={() => choose('grid')}>
+                    <LayoutGrid size={15} />
+                  </IconButton>
+                  <IconButton label="List view" active={view === 'list'} onClick={() => choose('list')}>
+                    <List size={15} />
+                  </IconButton>
+                </div>
+              </>
             )}
           </div>
-          {recents.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border-strong px-3 py-10 text-center text-xs text-subtle">
-              Projects you save or open show up here.
+          {shown.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border-strong px-3 py-12 text-center text-xs text-subtle">
+              {recents.length === 0 ? 'Projects you save or open show up here.' : `No project matches “${query.trim()}”.`}
             </p>
           ) : view === 'grid' ? (
-            <ul className="grid animate-fade grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-4" data-recent-grid>
-              {recents.map((r) => (
-                <RecentTile key={r.path} item={r} />
+            <ul key="grid" className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-4" data-recent-grid>
+              {shown.map((r, i) => (
+                <RecentTile key={r.path} item={r} index={i} />
               ))}
             </ul>
           ) : (
-            <ul className="animate-fade divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface" data-recent-list>
-              {recents.map((r) => (
+            <ul
+              key="list"
+              className="animate-slide divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface"
+              data-recent-list
+            >
+              {shown.map((r) => (
                 <RecentRow key={r.path} item={r} />
               ))}
             </ul>
@@ -107,38 +180,52 @@ export function WelcomeView() {
   );
 }
 
-function StartTile({
-  color,
-  icon,
-  title,
-  shortcut,
-  onClick,
-  children,
-}: {
-  color: string;
-  icon: ReactNode;
-  title: string;
-  shortcut: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
+/** The banner across the top: what the app is for, and the two ways in. */
+function Hero() {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={title}
-      className="flex flex-col items-start gap-6 rounded-2xl p-5 text-left text-(--clip-ink) transition-transform hover:-translate-y-0.5 active:translate-y-0"
-      style={{ background: color }}
+    <section className="group relative flex min-h-52 animate-rise items-center overflow-hidden rounded-xl bg-linear-120 from-(--hero-from) to-(--hero-to) px-10 py-6">
+      <div className="relative z-10 max-w-md">
+        <p className="text-sm font-semibold text-accent-text">{greeting(new Date().getHours())}</p>
+        <h1 className="mt-1 text-[32px] leading-[1.15] font-semibold tracking-[-0.03em] text-text">Turn long videos into shorts</h1>
+        <p className="mt-2 text-[13px] text-muted">Cut, frame and caption them, all on this computer.</p>
+        <div className="mt-5 flex items-center gap-2.5">
+          <Button variant="primary" className="h-10 px-4" icon={<FilePlus2 size={16} />} onClick={newProject}>
+            New project
+            <Kbd className="ml-1 border-black/15 bg-white/50 text-current">Ctrl+N</Kbd>
+          </Button>
+          <Button className="h-10 px-4" icon={<FolderOpen size={16} />} onClick={() => openProject()}>
+            Open project…
+            <Kbd className="ml-1">Ctrl+O</Kbd>
+          </Button>
+        </div>
+      </div>
+      {/* Three upright "shorts", fanned out; they spread a little under the pointer. Only decoration. */}
+      <div aria-hidden className="pointer-events-none absolute top-1/2 right-16 hidden h-44 w-60 -translate-y-1/2 lg:block">
+        <Phone kind="music" className="left-0 -rotate-12 group-hover:-translate-x-3 group-hover:-rotate-[15deg]" />
+        <Phone kind="card" className="right-0 rotate-12 group-hover:translate-x-3 group-hover:rotate-[15deg]" />
+        <Phone kind="video" className="left-1/2 z-10 -translate-x-1/2 group-hover:-translate-y-1.5" play />
+      </div>
+    </section>
+  );
+}
+
+function Phone({ kind, className, play = false }: { kind: string; className: string; play?: boolean }) {
+  return (
+    <span
+      className={cn(
+        'absolute top-0 flex h-44 w-[104px] flex-col justify-end gap-1.5 rounded-xl border-4 border-white p-2.5 shadow-panel transition-transform duration-300',
+        className,
+      )}
+      style={{ background: `var(--clip-${kind})`, color: `var(--clip-${kind}-ink)` }}
     >
-      <span className="flex w-full items-center justify-between">
-        <span className="grid size-10 place-items-center rounded-full bg-black text-white">{icon}</span>
-        <Kbd className="border-black/20 bg-white/60 text-(--clip-ink)">{shortcut}</Kbd>
-      </span>
-      <span>
-        <span className="block text-xl font-semibold tracking-[-0.02em]">{title}</span>
-        <span className="block text-xs">{children}</span>
-      </span>
-    </button>
+      {play && (
+        <span className="absolute top-[38%] left-1/2 grid size-10 -translate-1/2 place-items-center rounded-full bg-white shadow">
+          <Play size={16} fill="currentColor" />
+        </span>
+      )}
+      <span className="h-2 w-4/5 rounded-sm bg-current opacity-70" />
+      <span className="h-2 w-1/2 rounded-sm bg-current opacity-40" />
+    </span>
   );
 }
 
@@ -152,9 +239,13 @@ function RemoveButton({ item, className }: { item: RecentProject; className?: st
   );
 }
 
-function RecentTile({ item }: { item: RecentProject }) {
+function RecentTile({ item, index }: { item: RecentProject; index: number }) {
   return (
-    <li className="group relative" data-recent={item.name}>
+    <li
+      className="group relative animate-rise overflow-hidden rounded-xl border border-border bg-surface transition-[transform,border-color,box-shadow] hover:-translate-y-1 hover:border-accent hover:shadow-panel"
+      style={stagger(index)}
+      data-recent={item.name}
+    >
       <button
         type="button"
         disabled={item.missing}
@@ -162,18 +253,27 @@ function RecentTile({ item }: { item: RecentProject }) {
         title={item.path}
         className={cn('block w-full text-left', item.missing && 'opacity-50')}
       >
-        <span
-          className="grid aspect-[3/4] w-full place-items-center overflow-hidden rounded-xl border border-border text-(--clip-ink) transition-[transform,box-shadow] group-hover:-translate-y-0.5 group-hover:shadow-panel"
-          style={{ background: item.thumbnail ? 'var(--canvas-bg)' : tileColor(item.name) }}
-        >
+        <span className="relative grid aspect-[4/5] w-full place-items-center overflow-hidden p-3" style={tileStyle(item.name)}>
           {item.thumbnail ? (
-            <img src={item.thumbnail} alt="" draggable={false} className="size-full object-contain" />
+            <img
+              src={item.thumbnail}
+              alt=""
+              draggable={false}
+              className="size-full rounded-lg object-contain drop-shadow-md transition-transform duration-300 group-hover:scale-105"
+            />
           ) : (
-            <span className="text-5xl font-semibold tracking-[-0.04em]">{item.name.slice(0, 1).toUpperCase()}</span>
+            <span className="text-6xl font-semibold tracking-[-0.04em]">{item.name.slice(0, 1).toUpperCase()}</span>
+          )}
+          {!item.missing && (
+            <span className="absolute right-3 bottom-3 grid size-10 translate-y-2 place-items-center rounded-lg bg-primary text-on-primary opacity-0 shadow-panel transition-[opacity,transform] group-hover:translate-y-0 group-hover:opacity-100">
+              <Play size={17} fill="currentColor" aria-hidden />
+            </span>
           )}
         </span>
-        <span className="mt-2 block truncate text-[13px] font-semibold text-text">{item.name}</span>
-        <span className="tabular block truncate text-[11px] text-subtle">{details(item)}</span>
+        <span className="block px-3 py-2.5">
+          <span className="block truncate text-[13px] font-semibold text-text">{item.name}</span>
+          <span className="tabular block truncate text-[11px] text-subtle">{details(item)}</span>
+        </span>
       </button>
       <RemoveButton
         item={item}
@@ -185,17 +285,17 @@ function RecentTile({ item }: { item: RecentProject }) {
 
 function RecentRow({ item }: { item: RecentProject }) {
   return (
-    <li className="group flex items-center gap-2 pr-1.5" data-recent={item.name}>
+    <li className="group flex items-center gap-3 pr-2" data-recent={item.name}>
       <button
         type="button"
         disabled={item.missing}
         onClick={() => openProject(item.path)}
         title={item.path}
-        className={cn('flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left', item.missing ? 'opacity-50' : 'hover:bg-surface-2')}
+        className={cn('flex min-w-0 flex-1 items-center gap-3.5 px-4 py-3 text-left', item.missing ? 'opacity-50' : 'hover:bg-accent-soft')}
       >
         <span
-          className="grid h-11 w-9 shrink-0 place-items-center overflow-hidden rounded-md text-sm font-semibold text-(--clip-ink)"
-          style={{ background: item.thumbnail ? 'var(--canvas-bg)' : tileColor(item.name) }}
+          className="grid h-14 w-11 shrink-0 place-items-center overflow-hidden rounded-md text-base font-semibold"
+          style={tileStyle(item.name)}
         >
           {item.thumbnail ? (
             <img src={item.thumbnail} alt="" draggable={false} className="size-full object-cover" />
@@ -203,14 +303,37 @@ function RecentRow({ item }: { item: RecentProject }) {
             item.name.slice(0, 1).toUpperCase()
           )}
         </span>
-        <span className="min-w-0">
-          <span className="block truncate text-[13px] font-medium text-text">{item.name}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-semibold text-text">{item.name}</span>
           <span className="block truncate text-[11px] text-subtle">{item.path}</span>
         </span>
+        <span className="tabular shrink-0 text-xs text-subtle">{details(item)}</span>
       </button>
-      <span className="tabular shrink-0 text-[11px] text-subtle">{details(item)}</span>
       <RemoveButton item={item} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
     </li>
+  );
+}
+
+/** Unsaved work from last time: one line for the newest, and the rest when asked for, so it never buries the projects. */
+function Recovery({ items }: { items: RecoverableProject[] }) {
+  const [all, setAll] = useState(false);
+  return (
+    <section className="mt-4 overflow-hidden rounded-xl border border-warning/40 bg-surface">
+      <h2 className="flex items-center gap-1.5 px-3 pt-2.5 text-xs font-semibold text-warning">
+        <History size={13} /> Unsaved work from last time
+        <span className="flex-1" />
+        {items.length > 1 && (
+          <Button size="sm" variant="ghost" aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? 'Show less' : `Show all ${items.length}`}
+          </Button>
+        )}
+      </h2>
+      <ul className="max-h-56 divide-y divide-border overflow-y-auto">
+        {(all ? items : items.slice(0, 1)).map((r) => (
+          <RecoveryRow key={r.projectId} item={r} />
+        ))}
+      </ul>
+    </section>
   );
 }
 

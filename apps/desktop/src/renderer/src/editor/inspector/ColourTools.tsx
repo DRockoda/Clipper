@@ -324,7 +324,7 @@ function Hsl({ slider }: { slider: (key: string, label?: string, track?: string)
             aria-checked={band === b.id}
             aria-label={b.label}
             title={b.label}
-            className={cn('size-6 rounded-full', band === b.id && 'ring-2 ring-accent ring-offset-2 ring-offset-surface')}
+            className={cn('size-6 rounded-md', band === b.id && 'ring-2 ring-accent ring-offset-2 ring-offset-surface')}
             style={{ background: b.swatch }}
             onClick={() => setBand(b.id)}
           />

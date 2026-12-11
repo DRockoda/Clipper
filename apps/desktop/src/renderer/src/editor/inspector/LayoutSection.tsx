@@ -28,18 +28,18 @@ import {
   useLayoutEdit,
 } from '../../state/layout-edit';
 import { openSideTab } from '../SidePanel';
-import { NumberField, Segmented } from '../common';
-import { ColorField, Row, Section, SliderRow } from '../controls';
+import { NumberField } from '../common';
+import { ColorField, Section, SliderRow, SelectRow } from '../controls';
 import { EaseControl, KeyedNumber, useItemEdit, BlurFillControls } from './fields';
 
 /** Colours that tell the speakers' rectangles apart (the same on the source frame, the canvas and here). */
 export const REGION_COLORS = ['#6e4fff', '#31c48d', '#f5a524', '#f05252', '#3f83f8', '#e74694', '#14b8a6', '#a3a3a3'];
 
 const CORNERS: Array<{ value: PipCorner; label: string }> = [
-  { value: 'top-left', label: '↖' },
-  { value: 'top-right', label: '↗' },
-  { value: 'bottom-left', label: '↙' },
-  { value: 'bottom-right', label: '↘' },
+  { value: 'top-left', label: 'Top left' },
+  { value: 'top-right', label: 'Top right' },
+  { value: 'bottom-left', label: 'Bottom left' },
+  { value: 'bottom-right', label: 'Bottom right' },
 ];
 
 /**
@@ -360,14 +360,17 @@ function ArrangeControls({
       )}
       {mode === 'pip' && (
         <>
-          <Row label="Corner">
-            <Segmented<PipCorner>
-              className="w-full"
-              value={p.pipCorner}
-              onChange={(c) => params({ pipCorner: c, pipX: null, pipY: null }, 'Corner', true)}
-              options={CORNERS.map((c) => ({ value: c.value, label: c.label, title: c.value.replace('-', ' ') }))}
-            />
-          </Row>
+          <SelectRow
+            label="Corner"
+            value={p.pipCorner}
+            onChange={(c) => params({ pipCorner: c as PipCorner, pipX: null, pipY: null }, 'Corner', true)}
+          >
+            {CORNERS.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </SelectRow>
           <SliderRow
             label="Size"
             name="Window size"
@@ -547,28 +550,36 @@ function BackgroundControls({ item, edit }: { item: VideoItem; edit: Edit }) {
   const set = (b: LayoutBackground, label: string, final = true): void => edit.change(label, (it) => setLayoutBackground(it, b), final);
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center gap-1 text-[11px] text-subtle">
-        Background
+      <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <SelectRow
+            label="Background"
+            value={bg.type}
+            onChange={(value) => {
+              const type = value as LayoutBackground['type'];
+              set(
+                type === 'blur'
+                  ? { type, dim: 0.25, amount: 0.5, zoom: 1 }
+                  : type === 'color'
+                    ? { type, color: '#000000' }
+                    : type === 'gradient'
+                      ? { type, from: '#1b1b2f', to: '#6e4fff', angle: 90 }
+                      : { type },
+                'Background',
+              );
+            }}
+          >
+            {BACKGROUNDS.map((b) => (
+              <option key={b.value} value={b.value}>
+                {b.label}
+              </option>
+            ))}
+          </SelectRow>
+        </div>
         {bg.type === 'none' && (
           <InfoTip label="no background" points={['Clips on the tracks below show through.', 'Put a picture or video there to use it.']} />
         )}
       </div>
-      <Segmented<LayoutBackground['type']>
-        value={bg.type}
-        onChange={(type) =>
-          set(
-            type === 'blur'
-              ? { type, dim: 0.25, amount: 0.5, zoom: 1 }
-              : type === 'color'
-                ? { type, color: '#000000' }
-                : type === 'gradient'
-                  ? { type, from: '#1b1b2f', to: '#6e4fff', angle: 90 }
-                  : { type },
-            'Background',
-          )
-        }
-        options={BACKGROUNDS}
-      />
       {bg.type === 'blur' && (
         <BlurFillControls
           amount={bg.amount}

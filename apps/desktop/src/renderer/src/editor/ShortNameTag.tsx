@@ -45,8 +45,8 @@ export function ShortNameTag({ short, left, top, maxWidth }: { short: Short; lef
           onClick={showCanvasOptions}
           onDoubleClick={() => setEditing(true)}
           className={cn(
-            'min-w-0 truncate rounded-full px-2.5 py-0.5 text-xs font-semibold',
-            selected ? 'bg-primary text-on-primary' : 'text-muted hover:bg-surface-3 hover:text-text',
+            'min-w-0 truncate rounded-md px-2.5 py-0.5 text-xs font-semibold',
+            selected ? 'bg-tab-active text-tab-active-fg' : 'text-muted hover:bg-surface-3 hover:text-text',
           )}
         >
           {short.name}

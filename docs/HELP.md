@@ -52,7 +52,7 @@ The app starts in its light look; the dark one is in Settings under **Theme**.
 
 **Projects**
 
-- `Ctrl+N` new, `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S` save as. The home screen has big **New project** and **Open project** tiles and your recent projects under them, as picture tiles or as a list (the two buttons beside **Recent projects** switch). A project gets its picture when you save or close it.
+- `Ctrl+N` new, `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S` save as. The home screen has **New project** and **Open project** at the top; **Upload a video**, **Paste a link** and **Pick a layout** start a new project at that first step. Unsaved work from last time shows as one line (**Show all** lists the rest). Your recent projects are under it, as picture tiles or as a list (the two buttons beside the search box switch), and the search box finds one by name or folder. A project gets its picture when you save or close it.
 - The app **autosaves** and offers to **recover** your work after a crash.
 - Undo and redo (`Ctrl+Z`, `Ctrl+Y`) cover almost everything, including mask and keyframe edits. A drag counts as one undo step.
 
@@ -94,7 +94,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Canvas shape.** With nothing selected, Properties shows the short's name, its preset and its **Frame**:
 
-- **Frame:** 9:16 (default), 1:1, 4:5 or 16:9 as buttons, or type your own **width** and **height** in the two boxes above the preview (even numbers from 16 to 7680).
+- **Frame:** 9:16 (default), 1:1, 4:5 or 16:9 from the **Size** list, or type your own **width** and **height** in the two boxes above the preview (even numbers from 16 to 7680).
 - **Frame rate** and a **Background** colour.
 - **Template:** save this short as a template (see [Templates](#13-templates)).
 
@@ -137,7 +137,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Adding a row.** The **+** beside the time at the left of the ruler adds a video layer or an audio row.
 
-**Colours.** Clips are coloured by what they are: video, pictures, sound, music, text, graphics cards, shapes and presets each have their own. While you drag an effect, filter, sound or transition over a clip, the clip and its row light up to show where it will go.
+**Colours.** Clips are coloured by what they are: video, pictures, sound, music, text, graphics cards, shapes and presets each have their own. Each shows its name on a small label (music from the library shows title and artist), and sound is drawn as bars. While you drag an effect, filter, sound or transition over a clip, the clip and its row light up to show where it will go.
 
 **The playhead.** The playhead is the line (and the arrow-shaped flag on the ruler) that shows where you are. **Click and hold the flag and drag** to scrub through the short; the grab area is wide, the flag stays under your pointer as you move, a small label shows the time, and the timeline scrolls along when you hold it near the edge. Clicking or dragging anywhere on the ruler does the same, and clips, markers and the ends of the short are snapped to (hold `Shift` to turn snapping off for the drag).
 
@@ -174,7 +174,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 For a video clip you will see, top to bottom:
 
 - **Layout** (pick it in the Layouts tab; see [Layouts](#11-layouts-one-or-two-speakers)): **Draw frames** and reset the frames.
-- **Position and size:** **Fit**, X, Y, Scale, Rotate, Opacity, Blend and Flip.
+- **Position and size:** the **Fit** list, X, Y, Scale, Rotate, Opacity, Blend and Flip.
   - **Fill** covers the whole frame and crops the sides.
   - **Fit** shows the whole picture with bars.
   - **Blur fill** shows the whole picture over a blurred copy of itself. Two sliders set how strong the blur is (**Blur**) and how far the copy is enlarged (**Zoom**, 100% to 300%). The same two sliders are in the layout's **Background** and in the canvas's **Fill with Gaussian blur**.
@@ -219,7 +219,7 @@ With a text clip selected, Properties offers:
 
 - The **words**, with **highlighted words** in a different colour.
 - Font, size, weight, **italic**, **underline**, all caps, colour, outline, shadow, background box, alignment. The font list is grouped (Clean, Bold and headline, Serif, Handwriting and fun, and the fonts on your Windows PC) and has 27 fonts, among them Roboto, Open Sans, Montserrat, Poppins, Raleway, Playfair Display, Anton, Bebas Neue, Pacifico and Caveat. Italic works for every font.
-- **Placement** presets (top, middle, lower third and so on), or drag it in the preview.
+- **Placement**: pick a spot (top, middle, lower third and so on) from **Move to**, or drag it in the preview.
 - **Animation** in and out: Fade, Pop, Bounce, Slide up, Scale up, Typewriter, Word by word, Wave.
 - **Save as preset** to reuse your style later.
 
@@ -399,7 +399,7 @@ A layout needs a video to go on. A **preset** does not: choose it on a short wit
 
 **Portrait, landscape and square.** Changing the format (the buttons, or your own width and height) keeps the arrangement and its proportions: it is fitted into the new canvas, bottom aligned, and the layout's background (blur or a colour you choose in Properties) fills the rest. Change back and the original arrangement is exactly as it was. Picking the layout again makes it fill the new canvas. The phone-app **safe zones** (TikTok and the others) are drawn only on a portrait canvas; in landscape and square there is nothing on top of the preview.
 
-**Presets in light or dark.** Every look (X, LinkedIn, Threads, the hook, podcast, news, quote, phone, glow, terminal, YouTube and comment looks) comes in light and dark. The tiles show the light version. Put one on your short and the **Theme** switch at the top of Properties swaps it to dark and back, keeping your words.
+**Presets in light or dark.** Every look (X, LinkedIn, Threads, the hook, podcast, news, quote, phone, glow, terminal, YouTube and comment looks) comes in light and dark. The tiles show the light version. Put one on your short and the **Theme** list at the top of Properties swaps it to dark and back, keeping your words.
 
 **Looks.** The Layout section in Properties sets gaps, corner radius, border, shadow, and the **background**: whatever the windows don't cover is filled with a blurred copy of the video, a colour or a gradient.
 
@@ -507,7 +507,7 @@ A **canvas** (what used to be called a template) is a finished look for your vid
 - **Room for the text (lines)**: moves the video down for longer text.
 - **Theme**, **colours** and a **background** picture or colour, where the look has them.
 
-- *Social posts:* **Twitter / X (Light)**, **Twitter / X (Dark)**, **LinkedIn Post (Pro)**, **Threads Minimalist** and **YouTube Shorts Banner**. The **Theme** switch in Properties changes light and dark.
+- *Social posts:* **Twitter / X (Light)**, **Twitter / X (Dark)**, **LinkedIn Post (Pro)**, **Threads Minimalist** and **YouTube Shorts Banner**. The **Theme** list in Properties changes light and dark.
 - *Viral hooks:* **Viral TikTok / Reel Hook** (badge, handle and a punchy question) and **Viral Comment Spotlight** (a pinned comment above your video).
 - *Podcasts:* **Podcast / Studio Show** (show, episode and hosts).
 - *Broadcast:* **Breaking News Broadcast** (a news bar and a ticker under the video).

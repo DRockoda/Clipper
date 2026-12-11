@@ -19,8 +19,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variantClass: Record<ButtonVariant, string> = {
-  // Ink on paper: the one filled pill. Everything else is a quieter pill beside it.
-  primary: 'bg-primary text-on-primary hover:opacity-85',
+  // Cyan: the one filled button. Everything else is quieter beside it.
+  primary: 'bg-primary text-on-primary hover:brightness-95',
   secondary: 'bg-surface text-text border border-border-strong hover:bg-surface-3',
   ghost: 'bg-transparent text-muted hover:bg-surface-3 hover:text-text',
   danger: 'bg-danger text-white hover:opacity-90',
@@ -40,7 +40,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-full font-semibold whitespace-nowrap transition active:scale-[0.97]',
+        'inline-flex shrink-0 items-center justify-center rounded-md font-semibold whitespace-nowrap transition active:scale-[0.97]',
         'disabled:pointer-events-none disabled:opacity-45',
         variantClass[variant],
         sizeClass[size],
@@ -60,7 +60,7 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   size?: 'sm' | 'md';
 }
 
-/** Round icon-only button. `label` is required: it becomes the accessible name and tooltip. */
+/** Icon-only button. `label` is required: it becomes the accessible name and tooltip. */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
   { label, active, size = 'md', className, children, type = 'button', ...props },
   ref,
@@ -73,10 +73,10 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
         aria-label={label}
         aria-pressed={active}
         className={cn(
-          'inline-flex shrink-0 items-center justify-center rounded-full text-muted transition-[color,background-color,transform] active:scale-90',
+          'inline-flex shrink-0 items-center justify-center rounded-md text-muted transition-[color,background-color,transform] active:scale-90',
           'hover:bg-surface-3 hover:text-text disabled:pointer-events-none disabled:opacity-45',
           size === 'sm' ? 'size-7' : 'size-8',
-          active && 'bg-primary text-on-primary hover:bg-primary hover:text-on-primary',
+          active && 'bg-accent-soft text-accent-text hover:bg-accent-soft hover:text-accent-text',
           className,
         )}
         {...props}
@@ -115,7 +115,7 @@ export function Tooltip({
         <RadixTooltip.Content
           side={side}
           sideOffset={6}
-          className="z-50 max-w-72 animate-pop rounded-lg bg-primary px-2.5 py-1 text-xs text-on-primary shadow-panel"
+          className="z-50 max-w-72 animate-pop rounded-lg bg-tooltip px-2.5 py-1 text-xs text-on-tooltip shadow-panel"
         >
           {content}
         </RadixTooltip.Content>
@@ -219,8 +219,8 @@ export function TabsTrigger({ className, ...props }: RadixTabs.TabsTriggerProps)
   return (
     <RadixTabs.Trigger
       className={cn(
-        'inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-muted transition-colors',
-        'hover:text-text data-[state=active]:bg-primary data-[state=active]:text-on-primary',
+        'inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold text-muted transition-colors',
+        'hover:text-text data-[state=active]:bg-tab-active data-[state=active]:text-tab-active-fg',
         className,
       )}
       {...props}

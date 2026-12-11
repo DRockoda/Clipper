@@ -62,7 +62,7 @@ function Group({ id, title, children }: { id?: string; title: string; children: 
 function SearchBox({ label, value, onChange, info }: { label: string; value: string; onChange: (v: string) => void; info?: string[] }) {
   return (
     <div className="mb-3 flex items-center gap-1">
-      <label className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-full border border-transparent bg-surface-3 px-3 text-xs focus-within:border-accent focus-within:bg-surface">
+      <label className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-transparent bg-surface-3 px-3 text-xs focus-within:border-accent focus-within:bg-surface">
         <Search size={12} className="shrink-0 text-subtle" />
         <input
           aria-label={label}
@@ -154,7 +154,7 @@ function CustomTextTile() {
         className="flex aspect-[2/1] w-full items-center justify-center gap-2 rounded-md border border-dashed border-accent/60 bg-accent/10 text-text hover:border-accent hover:bg-accent/20"
       >
         <span className="text-xl leading-none font-semibold">Aa</span>
-        <Plus size={14} className="text-accent" />
+        <Plus size={14} className="text-accent-text" />
       </button>
       <div className="mt-0.5 px-0.5 text-[10px] text-muted">Custom text</div>
     </div>
@@ -612,76 +612,78 @@ export function EffectsLibrary() {
   return (
     <>
       <SideSwitch list="effects" />
-      <SearchBox
-        label="Search effects"
-        value={query}
-        onChange={setQuery}
-        info={[
-          sound ? 'Click or hover to listen.' : 'Hover to watch.',
-          'Drag one onto a clip on the timeline.',
-          'One filter per clip: a new one replaces it.',
-          sound
-            ? "Mixing tools' controls show in Properties, under Sound effects."
-            : "Colour tools' controls show in Properties, under Effects.",
-        ]}
-      />
-      {none && <p className="px-0.5 py-4 text-center text-xs text-subtle">No effect matches “{query.trim()}”.</p>}
-      {filters.length > 0 && (
-        <Group id="filters" title="Filters">
-          <div className={TILE_GRID}>{sound ? <ToneFilterTiles tones={filters} /> : <ColourFilterTiles looks={filters} />}</div>
-        </Group>
-      )}
-      {mySaved.length > 0 && (
-        <Group id="presets" title="My presets">
-          <div className={TILE_GRID}>
-            {mySaved.map((p) => (
-              <PresetTile key={p.id} preset={p} onRemove={() => void removePreset('effects', p.id)} />
-            ))}
-          </div>
-        </Group>
-      )}
-      {myStarters.length > 0 && (
-        <Group id={mySaved.length ? undefined : 'presets'} title="Starter presets">
-          <div className={TILE_GRID}>
-            {myStarters.map((p) => (
-              <PresetTile key={p.id} preset={p} />
-            ))}
-          </div>
-        </Group>
-      )}
-      {shown.map((g) => (
-        <Group key={g.id} id={g.id} title={g.label}>
-          <div className={TILE_GRID}>
-            {g.list.map((d: EffectDef) =>
-              sound ? (
-                <SoundTile
-                  key={d.type}
-                  name={d.name}
-                  description={d.description}
-                  label={`${d.name} sound effect`}
-                  sound={soundOf(
-                    `fx:${d.type}`,
-                    sketchSound(d.type) ??
-                      (() => effectSound([{ type: d.type, params: { ...defaultParams(d.params), ...SOUND_DEMO[d.type] } }])),
-                  )}
-                  dragType={SOUND_EFFECT_DRAG_TYPE}
-                  dragValue={d.type}
-                />
-              ) : (
-                <PreviewTile
-                  key={d.type}
-                  name={d.name}
-                  description={d.description}
-                  label={`${d.name} effect`}
-                  paint={effectPainter([{ type: d.type, enabled: true, params: {} }])}
-                  dragType={EFFECT_DRAG_TYPE}
-                  dragValue={d.type}
-                />
-              ),
-            )}
-          </div>
-        </Group>
-      ))}
+      <div key={side} className="animate-slide">
+        <SearchBox
+          label="Search effects"
+          value={query}
+          onChange={setQuery}
+          info={[
+            sound ? 'Click or hover to listen.' : 'Hover to watch.',
+            'Drag one onto a clip on the timeline.',
+            'One filter per clip: a new one replaces it.',
+            sound
+              ? "Mixing tools' controls show in Properties, under Sound effects."
+              : "Colour tools' controls show in Properties, under Effects.",
+          ]}
+        />
+        {none && <p className="px-0.5 py-4 text-center text-xs text-subtle">No effect matches “{query.trim()}”.</p>}
+        {filters.length > 0 && (
+          <Group id="filters" title="Filters">
+            <div className={TILE_GRID}>{sound ? <ToneFilterTiles tones={filters} /> : <ColourFilterTiles looks={filters} />}</div>
+          </Group>
+        )}
+        {mySaved.length > 0 && (
+          <Group id="presets" title="My presets">
+            <div className={TILE_GRID}>
+              {mySaved.map((p) => (
+                <PresetTile key={p.id} preset={p} onRemove={() => void removePreset('effects', p.id)} />
+              ))}
+            </div>
+          </Group>
+        )}
+        {myStarters.length > 0 && (
+          <Group id={mySaved.length ? undefined : 'presets'} title="Starter presets">
+            <div className={TILE_GRID}>
+              {myStarters.map((p) => (
+                <PresetTile key={p.id} preset={p} />
+              ))}
+            </div>
+          </Group>
+        )}
+        {shown.map((g) => (
+          <Group key={g.id} id={g.id} title={g.label}>
+            <div className={TILE_GRID}>
+              {g.list.map((d: EffectDef) =>
+                sound ? (
+                  <SoundTile
+                    key={d.type}
+                    name={d.name}
+                    description={d.description}
+                    label={`${d.name} sound effect`}
+                    sound={soundOf(
+                      `fx:${d.type}`,
+                      sketchSound(d.type) ??
+                        (() => effectSound([{ type: d.type, params: { ...defaultParams(d.params), ...SOUND_DEMO[d.type] } }])),
+                    )}
+                    dragType={SOUND_EFFECT_DRAG_TYPE}
+                    dragValue={d.type}
+                  />
+                ) : (
+                  <PreviewTile
+                    key={d.type}
+                    name={d.name}
+                    description={d.description}
+                    label={`${d.name} effect`}
+                    paint={effectPainter([{ type: d.type, enabled: true, params: {} }])}
+                    dragType={EFFECT_DRAG_TYPE}
+                    dragValue={d.type}
+                  />
+                ),
+              )}
+            </div>
+          </Group>
+        ))}
+      </div>
     </>
   );
 }
@@ -695,41 +697,43 @@ export function TransitionsLibrary() {
   return (
     <>
       <SideSwitch list="transitions" />
-      <SearchBox
-        label="Search transitions"
-        value={query}
-        onChange={setQuery}
-        info={
-          side === 'audio'
-            ? ['Drag one onto a cut between sounds.', 'Ctrl+Shift+D adds a cross-fade.']
-            : ['Hover to watch.', 'Drag one onto a cut.', 'Ctrl+D adds a cross dissolve.']
-        }
-      />
-      {!list.length && <p className="px-0.5 py-4 text-center text-xs text-subtle">No transition matches “{query.trim()}”.</p>}
-      <div className={TILE_GRID}>
-        {list.map((d: TransitionDef) =>
-          side === 'audio' ? (
-            <SoundTile
-              key={d.type}
-              name={d.name}
-              description={d.description}
-              label={`${d.name} transition`}
-              sound={soundOf(`transition:${d.type}`, () => transitionSound(d.type))}
-              dragType={TRANSITION_DRAG_TYPE}
-              dragValue={d.type}
-            />
-          ) : (
-            <PreviewTile
-              key={d.type}
-              name={d.name}
-              description={d.description}
-              label={`${d.name} transition`}
-              paint={transitionPainter(d.type)}
-              dragType={TRANSITION_DRAG_TYPE}
-              dragValue={d.type}
-            />
-          ),
-        )}
+      <div key={side} className="animate-slide">
+        <SearchBox
+          label="Search transitions"
+          value={query}
+          onChange={setQuery}
+          info={
+            side === 'audio'
+              ? ['Drag one onto a cut between sounds.', 'Ctrl+Shift+D adds a cross-fade.']
+              : ['Hover to watch.', 'Drag one onto a cut.', 'Ctrl+D adds a cross dissolve.']
+          }
+        />
+        {!list.length && <p className="px-0.5 py-4 text-center text-xs text-subtle">No transition matches “{query.trim()}”.</p>}
+        <div className={TILE_GRID}>
+          {list.map((d: TransitionDef) =>
+            side === 'audio' ? (
+              <SoundTile
+                key={d.type}
+                name={d.name}
+                description={d.description}
+                label={`${d.name} transition`}
+                sound={soundOf(`transition:${d.type}`, () => transitionSound(d.type))}
+                dragType={TRANSITION_DRAG_TYPE}
+                dragValue={d.type}
+              />
+            ) : (
+              <PreviewTile
+                key={d.type}
+                name={d.name}
+                description={d.description}
+                label={`${d.name} transition`}
+                paint={transitionPainter(d.type)}
+                dragType={TRANSITION_DRAG_TYPE}
+                dragValue={d.type}
+              />
+            ),
+          )}
+        </div>
       </div>
     </>
   );

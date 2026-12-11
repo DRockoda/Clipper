@@ -172,6 +172,16 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     })()`);
     if (!found) throw new Error(`No enabled button "${text}" in ${scope}`);
   };
+  const pickOption = async (label: string, value: string): Promise<void> => {
+    const found = await exec<boolean>(`(() => {
+      const el = document.querySelector('select[aria-label=${JSON.stringify(label)}]');
+      if (!el) return false;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    if (!found) throw new Error(`No dropdown "${label}"`);
+  };
   const mediaReady = (count: number): string =>
     `(() => { const s = ${T}.state(); const m = Object.values(s.media); return s.pending.length === 0 && m.length >= ${count} && m.every((x) => x.status !== 'importing'); })()`;
 
@@ -1178,13 +1188,13 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(1000);
     const edited = await exec<Record<string, unknown>>(shortOf());
     // The Dark switch swaps the post for its dark twin and keeps the words that were typed.
-    await clickButton('Dark', '[data-preset-theme]');
+    await pickOption('Theme', 'dark');
     await sleep(900);
     const swapped = await exec<Record<string, unknown>>(shortOf());
     await shot('24b0-template-swapped-dark');
     await exec(`document.querySelector('button[aria-label="Canvas Threads Minimalist (Light)"]').click()`);
     await sleep(900);
-    await clickButton('Dark', '[data-preset-theme]');
+    await pickOption('Theme', 'dark');
     await sleep(900);
     const changed = await exec<Record<string, unknown>>(shortOf());
     await shot('24b-template-changed-dark');
@@ -1217,7 +1227,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     }
     await exec(`document.querySelector('[data-canvas-none]').click()`);
     await sleep(500);
-    await exec(`[...document.querySelectorAll('[data-canvas-section] button')].find((b) => b.textContent === 'Gaussian blur')?.click()`);
+    await pickOption('Fill with', 'blur');
     await sleep(500);
     formats['none'] = await exec(`(() => {
       const s = ${T}.editor.activeShort();
@@ -1820,6 +1830,28 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const again = await layout();
     await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(name)})?.click()`);
     await sleep(350);
+    // Part way through closing and opening, the panel is on its way past the rail: it slides, it doesn't jump.
+    const motion = (label: string): Promise<{ at: number; rail: number; width: number; frames: number; worst: number }> =>
+      exec(`new Promise((done) => {
+        const panel = () => document.querySelector('[data-library-slide]');
+        const gaps = []; let last = performance.now(); const start = last; let mid;
+        const tick = (now) => {
+          gaps.push(now - last); last = now;
+          if (!mid && now - start >= 90 && panel()) {
+            const r = panel().getBoundingClientRect();
+            mid = { at: Math.round(r.left), width: Math.round(r.width), rail: Math.round(document.querySelector('[role=tablist][aria-label=Library]').parentElement.getBoundingClientRect().right) };
+          }
+          if (now - start < 320) requestAnimationFrame(tick);
+          else done({ ...mid, frames: gaps.length, worst: Math.round(Math.max(...gaps.slice(1))) });
+        };
+        document.querySelector('[aria-label="${label}"]').click();
+        requestAnimationFrame(tick);
+      })`);
+    const closing = await motion('Collapse the library');
+    await sleep(300);
+    const opening = await motion('Expand the library');
+    await sleep(300);
+    out['motion'] = { closing, opening };
     out['library'] = { shown, collapsed, expanded, again, back: await layout() };
 
     // Zoom with the wheel about the pointer, then back to fit.
@@ -2319,7 +2351,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(400);
     await exec(`${T}.templates.removeTemplateFrame()`);
     await sleep(600);
-    await exec(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Crop')?.click()`);
+    await pickOption('Fill with', 'crop');
     await sleep(500);
     out['cutThenUnframe'] = await exec<{ clips: number; layouts: number; fits: string[]; framed: boolean }>(
       `(() => { const s = ${T}.editor.activeShort(); const its = s.tracks.flatMap((t) => t.items).filter((i) => i.type === 'video'); return { clips: its.length, layouts: its.filter((i) => i.layout).length, fits: [...new Set(its.map((i) => i.fit))], framed: !!s.templateRef }; })()`,
@@ -2504,18 +2536,14 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const afterWhite = await exec<{ selected: number; canvas: boolean; fill: boolean }>(
       `({ selected: ${T}.state().selection.length, canvas: !!document.querySelector('[data-canvas-section]'), fill: !!document.querySelector('[data-canvas-fill]') })`,
     );
-    const fillBg = async (label: string): Promise<string> => {
-      await exec(
-        `[...document.querySelectorAll('[data-canvas-fill] button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)})?.click()`,
-      );
+    const fillBg = async (value: string): Promise<string> => {
+      await pickOption('Fill with', value);
       await sleep(400);
       return exec<string>(`${videoItem}.layout.background.type`);
     };
-    const fillColour = await fillBg('Solid colour');
-    const fillBlur = await fillBg('Gaussian blur');
-    const hasCrop = await exec<boolean>(
-      `[...document.querySelectorAll('[data-canvas-fill] button')].some((b) => b.textContent.trim() === 'Crop')`,
-    );
+    const fillColour = await fillBg('color');
+    const fillBlur = await fillBg('blur');
+    const hasCrop = await exec<boolean>(`!!document.querySelector('[data-canvas-fill] select option[value=crop]')`);
     await exec(`${T}.editor.select([${cid}], { linked: false })`);
     await sleep(300);
     out['outside'] = { outsideHit, afterWhite, fillColour, fillBlur, hasCrop };
@@ -2625,12 +2653,8 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
 
     // 6. What is left of the canvas: blur, colour or gradient.
     const backgrounds: string[] = [];
-    for (const [label, type] of [
-      ['Colour', 'color'],
-      ['Gradient', 'gradient'],
-      ['Blur', 'blur'],
-    ] as const) {
-      await clickButton(label, '[data-layout-section]');
+    for (const type of ['color', 'gradient', 'blur'] as const) {
+      await pickOption('Background', type);
       await sleep(300);
       backgrounds.push(`${type}:${(await win()).bg}`);
       if (type === 'gradient') await shot('19e-pip-gradient-dark');

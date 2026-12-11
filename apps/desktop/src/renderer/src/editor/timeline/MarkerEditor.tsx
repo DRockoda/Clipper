@@ -56,7 +56,7 @@ export function MarkerEditor({ marker, left, onClose }: { marker: Marker; left: 
             key={c}
             type="button"
             aria-label={`Colour ${c}`}
-            className={cn('size-5 rounded-full border-2', marker.color === c ? 'border-white' : 'border-transparent')}
+            className={cn('size-5 rounded-md border-2', marker.color === c ? 'border-white' : 'border-transparent')}
             style={{ background: c }}
             onClick={() => editMarker(marker.id, 'Marker colour', { color: c })}
           />
