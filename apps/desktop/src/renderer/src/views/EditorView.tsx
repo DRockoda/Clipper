@@ -7,7 +7,7 @@ import { ExportQueue } from '../editor/ExportQueue';
 import { AddMediaDialog } from '../editor/AddMediaDialog';
 import { PreviewPanel } from '../editor/PreviewPanel';
 import { Inspector } from '../editor/Inspector';
-import { SidePanel } from '../editor/SidePanel';
+import { RAIL_WIDTH, SidePanel, useLibraryOpen } from '../editor/SidePanel';
 import { handleShortcut, registerExportShortcut } from '../editor/shortcuts';
 import { TemplateDialogs } from '../editor/templates/TemplateDialogs';
 import { Timeline } from '../editor/timeline/Timeline';
@@ -20,7 +20,7 @@ const LEFT_KEY = 'clipper.libraryWidth';
 const RIGHT_KEY = 'clipper.inspectorWidth';
 const MIN_TIMELINE = 160;
 const MIN_TOP = 260;
-/** The library on the left (its icon rail included) and the Inspector on the right. */
+/** The library on the left (its icon rail included) and Properties on the right. */
 const LEFT = { min: 300, def: 372, max: 600 };
 const RIGHT = { min: 260, def: 320, max: 520 };
 /** The preview in the middle never gets narrower than this. */
@@ -30,8 +30,8 @@ const clamp = (v: number, min: number, max: number): number => Math.round(Math.m
 const saved = (key: string, fallback: number): number => Number(localStorage.getItem(key)) || fallback;
 
 /**
- * The editor: welcome screen without a project, else the library on the left, the preview in the middle and the
- * Inspector on the right (full height), with the timeline under the library and the preview.
+ * The editor: welcome screen without a project, else the library on the left and Properties on the right (both over the
+ * full height), with the preview and the timeline under it in the middle.
  */
 export function EditorView() {
   const hasDoc = useEditor((s) => s.doc !== null);
@@ -78,6 +78,7 @@ function Workspace() {
   const [leftWidth, setLeftWidth] = useState(() => saved(LEFT_KEY, LEFT.def));
   const [rightWidth, setRightWidth] = useState(() => saved(RIGHT_KEY, RIGHT.def));
   const [boxWidth, setBoxWidth] = useState(() => window.innerWidth);
+  const libraryOpen = useLibraryOpen();
 
   useEffect(() => {
     const el = container.current;
@@ -90,7 +91,7 @@ function Workspace() {
 
   // A narrow window gives the columns up before the preview in the middle.
   const room = Math.max(0, boxWidth - MIN_PREVIEW);
-  const left = clamp(leftWidth, LEFT.min, Math.max(LEFT.min, Math.min(LEFT.max, room - RIGHT.min)));
+  const left = libraryOpen ? clamp(leftWidth, LEFT.min, Math.max(LEFT.min, Math.min(LEFT.max, room - RIGHT.min))) : RAIL_WIDTH;
   const right = clamp(rightWidth, RIGHT.min, Math.max(RIGHT.min, Math.min(RIGHT.max, room - left)));
 
   /** Starts dragging a separator; `apply` turns the pointer position into the new size and keeps it. */
@@ -139,31 +140,33 @@ function Workspace() {
           gridTemplateRows: `minmax(0,1fr) ${timelineHeight}px`,
         }}
       >
-        <div className="col-start-1 row-start-1 grid min-h-0 min-w-0">
+        <div className="col-start-1 row-span-2 row-start-1 grid min-h-0 min-w-0">
           <SidePanel />
         </div>
         <div className="col-start-2 row-start-1 grid min-h-0 min-w-0">
           <PreviewPanel />
         </div>
-        <div className="col-span-2 col-start-1 row-start-2 grid min-h-0 min-w-0">
+        <div className="col-start-2 row-start-2 grid min-h-0 min-w-0">
           <Timeline />
         </div>
         <div className="col-start-3 row-span-2 row-start-1 grid min-h-0 min-w-0">
           <Inspector />
         </div>
       </div>
+      {libraryOpen && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize library"
+          onPointerDown={dragLeft}
+          className={`${grip} top-0 bottom-0 w-1.5 cursor-col-resize`}
+          style={{ left: left - 3 }}
+        />
+      )}
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize library"
-        onPointerDown={dragLeft}
-        className={`${grip} top-0 w-1.5 cursor-col-resize`}
-        style={{ left: left - 3, bottom: timelineHeight }}
-      />
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize inspector"
+        aria-label="Resize properties"
         onPointerDown={dragRight}
         className={`${grip} top-0 bottom-0 w-1.5 cursor-col-resize`}
         style={{ right: right - 3 }}
@@ -173,8 +176,8 @@ function Workspace() {
         aria-orientation="horizontal"
         aria-label="Resize timeline"
         onPointerDown={dragTimeline}
-        className={`${grip} left-0 h-1.5 cursor-row-resize`}
-        style={{ bottom: timelineHeight - 3, right }}
+        className={`${grip} h-1.5 cursor-row-resize`}
+        style={{ bottom: timelineHeight - 3, left, right }}
       />
     </div>
   );

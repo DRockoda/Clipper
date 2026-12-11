@@ -21,6 +21,8 @@ export interface CardRaster {
   canvas: OffscreenCanvas;
   width: number;
   height: number;
+  /** The card itself, without the room round it for shadows (centred in the picture). */
+  face: { width: number; height: number };
 }
 
 type Ctx = OffscreenCanvasRenderingContext2D;
@@ -91,7 +93,8 @@ export function rasterizeCard(opts: CardRasterOptions): CardRaster {
   const { card, pxScale: k } = opts;
   const d = cardData(card);
   const def = cardDef(card.kind);
-  const W = Math.round((def?.width ?? 900) * k);
+  // A shape is as wide as it was drawn; every other card has its kind's own width.
+  const W = Math.max(2, Math.round((card.kind === 'shape' ? num(d, 'width') : (def?.width ?? 900)) * k));
   const m = new OffscreenCanvas(1, 1).getContext('2d')!;
   const t = opts.time;
   const dur = opts.duration;
@@ -108,7 +111,7 @@ export function rasterizeCard(opts: CardRasterOptions): CardRaster {
   ctx.translate(layout.bleed, layout.bleed);
   ctx.textBaseline = 'alphabetic';
   layout.paint(ctx);
-  return { canvas, width: canvas.width, height: canvas.height };
+  return { canvas, width: canvas.width, height: canvas.height, face: { width: W, height: H } };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2164,7 +2167,132 @@ function drawHeadline(g: Pen, d: Data): Layout {
   };
 }
 
+/** The corners of a regular outline, stretched to fill a w × h box. */
+function fitted(points: Array<[number, number]>, w: number, h: number): Array<[number, number]> {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  return points.map(([x, y]) => [((x - x0) / (x1 - x0)) * w, ((y - y0) / (y1 - y0)) * h]);
+}
+
+/** Points on a circle, the first at the top; `inner` makes every second one a star's notch. */
+function ring(sides: number, inner = 1): Array<[number, number]> {
+  const n = inner === 1 ? sides : sides * 2;
+  return Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+    const radius = i % 2 === 1 ? inner : 1;
+    return [Math.cos(a) * radius, Math.sin(a) * radius];
+  });
+}
+
+function shapePath(shape: string, w: number, h: number, radius: number): Path2D {
+  const p = new Path2D();
+  const polygon = (points: Array<[number, number]>): Path2D => {
+    points.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)));
+    p.closePath();
+    return p;
+  };
+  const r = Math.min(radius, w / 2, h / 2);
+  switch (shape) {
+    case 'ellipse':
+      p.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+      return p;
+    case 'triangle':
+      return polygon([
+        [w / 2, 0],
+        [w, h],
+        [0, h],
+      ]);
+    case 'diamond':
+      return polygon(fitted(ring(4), w, h));
+    case 'pentagon':
+      return polygon(fitted(ring(5), w, h));
+    case 'hexagon':
+      return polygon([
+        [w * 0.25, 0],
+        [w * 0.75, 0],
+        [w, h / 2],
+        [w * 0.75, h],
+        [w * 0.25, h],
+        [0, h / 2],
+      ]);
+    case 'star':
+      return polygon(fitted(ring(5, 0.45), w, h));
+    case 'heart':
+      p.moveTo(w / 2, h);
+      p.bezierCurveTo(w * 0.1, h * 0.7, 0, h * 0.5, 0, h * 0.28);
+      p.bezierCurveTo(0, h * 0.1, w * 0.12, 0, w * 0.27, 0);
+      p.bezierCurveTo(w * 0.38, 0, w * 0.47, h * 0.07, w / 2, h * 0.18);
+      p.bezierCurveTo(w * 0.53, h * 0.07, w * 0.62, 0, w * 0.73, 0);
+      p.bezierCurveTo(w * 0.88, 0, w, h * 0.1, w, h * 0.28);
+      p.bezierCurveTo(w, h * 0.5, w * 0.9, h * 0.7, w / 2, h);
+      p.closePath();
+      return p;
+    case 'arrow': {
+      const head = Math.min(h, w * 0.6);
+      return polygon([
+        [0, h * 0.3],
+        [w - head, h * 0.3],
+        [w - head, 0],
+        [w, h / 2],
+        [w - head, h],
+        [w - head, h * 0.7],
+        [0, h * 0.7],
+      ]);
+    }
+    case 'line':
+      p.roundRect(0, 0, w, h, Math.min(w, h) / 2);
+      return p;
+    case 'bubble': {
+      // The body, with a tail pointing down to the left.
+      const body = h * 0.8;
+      const c = Math.min(radius, w / 2, body / 2);
+      p.moveTo(c, 0);
+      p.arcTo(w, 0, w, body, c);
+      p.arcTo(w, body, 0, body, c);
+      p.lineTo(Math.max(c, w * 0.36), body);
+      p.lineTo(w * 0.14, h);
+      p.lineTo(Math.max(c, w * 0.2), body);
+      p.arcTo(0, body, 0, 0, c);
+      p.arcTo(0, 0, w, 0, c);
+      p.closePath();
+      return p;
+    }
+    default:
+      p.roundRect(0, 0, w, h, r);
+      return p;
+  }
+}
+
+function drawShape(g: Pen, d: Data): Layout {
+  const height = Math.max(2, g.u(num(d, 'height')));
+  const filled = bool(d, 'filled');
+  // With neither a fill nor an outline there would be nothing to see.
+  const outline = num(d, 'outline') || (filled ? 0 : 8);
+  return {
+    height,
+    bleed: 2,
+    paint: (ctx) => {
+      const path = shapePath(str(d, 'shape'), g.W, height, g.u(num(d, 'radius')));
+      if (filled) {
+        ctx.fillStyle = str(d, 'fill');
+        ctx.fill(path);
+      }
+      if (outline > 0) {
+        // Inside the edge, so the shape stays the size it was drawn.
+        ctx.save();
+        ctx.clip(path);
+        ctx.strokeStyle = str(d, 'outlineColor');
+        ctx.lineWidth = g.u(outline) * 2;
+        ctx.stroke(path);
+        ctx.restore();
+      }
+    },
+  };
+}
+
 const DRAWERS: Record<string, Drawer> = {
+  shape: drawShape,
   tweet: drawTweet,
   'post-x': drawPostX,
   'post-instagram': drawPostInstagram,

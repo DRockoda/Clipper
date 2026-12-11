@@ -21,7 +21,7 @@ export function useElementSize<T extends HTMLElement>(ref: RefObject<T | null>):
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-2 flex items-center justify-between">
-      <h3 className="text-[11px] font-semibold tracking-wide text-subtle uppercase">{children}</h3>
+      <h3 className="text-xs font-semibold text-text">{children}</h3>
       {action}
     </div>
   );
@@ -129,7 +129,7 @@ export function Segmented<T extends string>({
   className?: string;
 }) {
   return (
-    <div className={cn('flex rounded-md bg-surface-2 p-0.5', className)} role="radiogroup" aria-label={label}>
+    <div className={cn('flex rounded-full bg-surface-3 p-0.5', className)} role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -140,8 +140,8 @@ export function Segmented<T extends string>({
           disabled={o.disabled}
           onClick={() => onChange(o.value)}
           className={cn(
-            'flex h-6 flex-1 items-center justify-center gap-1 rounded px-2 text-[11px] font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-40',
-            value === o.value ? 'bg-surface-3 text-text shadow-sm' : 'text-muted hover:text-text',
+            'flex h-6 flex-1 items-center justify-center gap-1 rounded-full px-2 text-[11px] font-semibold whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-40',
+            value === o.value ? 'bg-primary text-on-primary shadow-sm' : 'text-muted hover:text-text',
           )}
         >
           {o.label}
@@ -176,8 +176,8 @@ export function Modal({
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6" role="dialog" aria-modal="true" aria-label={title}>
-      <div className={`flex max-h-full w-full ${MODAL_WIDTH[size]} flex-col rounded-lg border border-border bg-surface shadow-panel`}>
-        <h2 className="px-4 pt-4 text-sm font-semibold">{title}</h2>
+      <div className={`flex max-h-full w-full ${MODAL_WIDTH[size]} flex-col rounded-xl border border-border bg-surface shadow-panel`}>
+        <h2 className="px-4 pt-4 font-serif text-[20px] font-medium">{title}</h2>
         <div className="min-h-0 overflow-y-auto px-4 py-3 text-[13px] text-muted">{children}</div>
         <div className="flex justify-end gap-2 border-t border-border px-4 py-3">{footer}</div>
       </div>

@@ -15,7 +15,8 @@ import { useEffect, useRef, useState } from 'react';
 import { FONT_CHOICES, FONT_GROUPS } from '../../fonts';
 import { activeShort, beginGesture, cancelGesture, endGesture, previewShortGesture } from '../../state/editor';
 import { saveTextPreset } from '../../state/presets';
-import { NumberField, SectionTitle, Segmented } from '../common';
+import { NumberField, Segmented } from '../common';
+import { Section, SliderRow } from '../controls';
 import { useItemEdit, useLocalTime, type ItemEdit } from './fields';
 import { NamePrompt } from './NamePrompt';
 
@@ -32,16 +33,15 @@ export function TextSection({ item }: { item: TextItem }) {
 
   return (
     <>
-      <section className="space-y-2">
-        <SectionTitle
-          action={
-            <IconButton label="Save this style to My styles" size="sm" onClick={() => setNaming(true)}>
-              <BookmarkPlus size={13} />
-            </IconButton>
-          }
-        >
-          Text
-        </SectionTitle>
+      <Section
+        id="text"
+        title="Text"
+        action={
+          <IconButton label="Save this style to My styles" size="sm" onClick={() => setNaming(true)}>
+            <BookmarkPlus size={13} />
+          </IconButton>
+        }
+      >
         {naming && (
           <NamePrompt
             placeholder="Style name"
@@ -55,7 +55,7 @@ export function TextSection({ item }: { item: TextItem }) {
         <ContentEditor item={item} />
         <FontControls item={item} setStyle={setStyle} edit={edit} />
         <HighlightControls item={item} setStyle={setStyle} />
-      </section>
+      </Section>
       <LookSection item={item} setStyle={setStyle} edit={edit} />
       <AnimationSection item={item} edit={edit} />
       <PlacementSection item={item} edit={edit} />
@@ -339,8 +339,7 @@ function LookSection({
 }) {
   const s = item.style;
   return (
-    <section className="space-y-2">
-      <SectionTitle>Look</SectionTitle>
+    <Section id="text-look" title="Look">
       <div className="flex items-center gap-2 text-xs">
         <span className="w-14 text-subtle">Fill</span>
         <ColorSwatch label="Text colour" value={s.color} onChange={(color) => setStyle('Text colour', { color })} />
@@ -428,23 +427,19 @@ function LookSection({
             />
           )}
         </div>
-        {s.shadow && (
-          <div className="grid grid-cols-3 gap-1">
-            {(['blur', 'x', 'y'] as const).map((k) => (
-              <NumberField
-                key={k}
-                label={k === 'blur' ? 'Blur' : k.toUpperCase()}
-                value={s.shadow![k]}
-                min={k === 'blur' ? 0 : -100}
-                max={100}
-                step={1}
-                digits={0}
-                onScrubStart={edit.start}
-                onChange={(v, f) => setStyle('Shadow', { shadow: { ...s.shadow!, [k]: v } }, f)}
-              />
-            ))}
-          </div>
-        )}
+        {s.shadow &&
+          (['blur', 'x', 'y'] as const).map((k) => (
+            <SliderRow
+              key={k}
+              label={k === 'blur' ? 'Blur' : k === 'x' ? 'Across' : 'Down'}
+              name={`Shadow ${k}`}
+              value={s.shadow![k]}
+              min={k === 'blur' ? 0 : -100}
+              max={100}
+              onStart={edit.start}
+              onChange={(v, f) => setStyle('Shadow', { shadow: { ...s.shadow!, [k]: v } }, f)}
+            />
+          ))}
       </div>
 
       <div className="space-y-1">
@@ -465,42 +460,39 @@ function LookSection({
           )}
         </div>
         {s.box && (
-          <div className="grid grid-cols-3 gap-1">
-            <NumberField
-              label="Opac."
-              suffix="%"
+          <>
+            <SliderRow
+              label="Opacity"
+              name="Box opacity"
               value={s.box.opacity * 100}
               min={0}
               max={100}
-              step={1}
-              digits={0}
-              onScrubStart={edit.start}
+              suffix="%"
+              onStart={edit.start}
               onChange={(v, f) => setStyle('Box opacity', { box: { ...s.box!, opacity: v / 100 } }, f)}
             />
-            <NumberField
-              label="Pad"
+            <SliderRow
+              label="Padding"
+              name="Box padding"
               value={s.box.padding}
               min={0}
               max={120}
-              step={1}
-              digits={0}
-              onScrubStart={edit.start}
+              onStart={edit.start}
               onChange={(v, f) => setStyle('Box padding', { box: { ...s.box!, padding: v } }, f)}
             />
-            <NumberField
-              label="Round"
+            <SliderRow
+              label="Corners"
+              name="Box corners"
               value={s.box.radius}
               min={0}
               max={120}
-              step={1}
-              digits={0}
-              onScrubStart={edit.start}
+              onStart={edit.start}
               onChange={(v, f) => setStyle('Box corners', { box: { ...s.box!, radius: v } }, f)}
             />
-          </div>
+          </>
         )}
       </div>
-    </section>
+    </Section>
   );
 }
 
@@ -552,8 +544,7 @@ export function AnimationSection({ item, edit }: { item: TextItem; edit: ItemEdi
     );
   };
   return (
-    <section className="space-y-1.5">
-      <SectionTitle>Animation</SectionTitle>
+    <Section id="animation" title="Animation">
       {slot('in', 'In')}
       {slot('out', 'Out')}
       <div className="flex items-center gap-1.5">
@@ -586,7 +577,7 @@ export function AnimationSection({ item, edit }: { item: TextItem; edit: ItemEdi
           />
         )}
       </div>
-    </section>
+    </Section>
   );
 }
 
@@ -596,8 +587,7 @@ export function PlacementSection({ item, edit }: { item: TextItem; edit: ItemEdi
   const canvas = activeShort()?.canvas;
   if (!canvas) return null;
   return (
-    <section>
-      <SectionTitle>Placement</SectionTitle>
+    <Section id="placement" title="Placement">
       <div className="grid grid-cols-3 gap-1">
         {PLACEMENTS.map((p) => (
           <Button
@@ -620,6 +610,6 @@ export function PlacementSection({ item, edit }: { item: TextItem; edit: ItemEdi
         ))}
       </div>
       <p className="mt-1 text-[11px] text-subtle">Clear of app buttons and captions (turn on safe zones in the preview to see them).</p>
-    </section>
+    </Section>
   );
 }

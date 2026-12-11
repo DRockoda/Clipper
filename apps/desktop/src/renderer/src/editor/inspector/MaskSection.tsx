@@ -26,7 +26,8 @@ import {
   popOutMaskArea,
   useMaskUi,
 } from '../../state/masks';
-import { NumberField, SectionTitle } from '../common';
+import { NumberField } from '../common';
+import { Section } from '../controls';
 import { EaseControl, KeyedNumber, useItemEdit, useLocalTime } from './fields';
 
 const TOOL_ICONS: Record<MaskShape, LucideIcon> = {
@@ -50,8 +51,7 @@ export function MaskSection({ item }: { item: VideoItem }) {
   const mask = item.masks.find((m) => m.id === maskId) ?? null;
 
   return (
-    <section className="space-y-1.5">
-      <SectionTitle>Masks</SectionTitle>
+    <Section id="masks" title="Masks" defaultOpen={item.masks.length > 0}>
       <div className="flex items-center gap-0.5" role="toolbar" aria-label="Mask tools">
         {MASK_SHAPES.map((s) => {
           const Icon = TOOL_ICONS[s.shape];
@@ -108,7 +108,7 @@ export function MaskSection({ item }: { item: VideoItem }) {
       )}
 
       {mask && <MaskControls key={mask.id} item={item} mask={mask} />}
-    </section>
+    </Section>
   );
 }
 

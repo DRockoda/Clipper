@@ -1,5 +1,17 @@
 import { cn, Panel } from '@clipper/ui';
-import { ArrowLeftRight, Clapperboard, FolderOpen, LayoutTemplate, Music, Shapes, Sparkles, Type, type LucideIcon } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Clapperboard,
+  FolderOpen,
+  LayoutTemplate,
+  Music,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Shapes,
+  Sparkles,
+  Type,
+  type LucideIcon,
+} from 'lucide-react';
 import { create } from 'zustand';
 import { EffectsLibrary, GraphicsLibrary, TextLibrary, TransitionsLibrary } from './LibraryPanel';
 import { MediaPanel } from './MediaPanel';
@@ -27,11 +39,23 @@ function readTab(): SideTab {
   return TABS.some((t) => t.id === saved) ? (saved as SideTab) : 'media';
 }
 
-const useSideTab = create<{ tab: SideTab }>(() => ({ tab: readTab() }));
+const OPEN_KEY = 'clipper.libraryOpen';
 
+const useSideTab = create<{ tab: SideTab; open: boolean }>(() => ({ tab: readTab(), open: localStorage.getItem(OPEN_KEY) !== '0' }));
+
+/** Whether the panel beside the rail is showing (the rail itself always is). */
+export const useLibraryOpen = (): boolean => useSideTab((s) => s.open);
+
+function setLibraryOpen(open: boolean): void {
+  localStorage.setItem(OPEN_KEY, open ? '1' : '0');
+  useSideTab.setState({ open });
+}
+
+/** Shows a tab of the library, opening the panel if it was collapsed. */
 export function openSideTab(tab: SideTab): void {
   localStorage.setItem(KEY, tab);
   useSideTab.setState({ tab });
+  setLibraryOpen(true);
 }
 
 /** Width of the rail of icons down the left edge of the library. */
@@ -39,48 +63,61 @@ export const RAIL_WIDTH = 68;
 
 /**
  * The library on the left: a rail of icons (media, shorts, layouts, text, graphics, effects, transitions, music) and the
- * chosen one beside it. The Inspector is not one of these: it has its own column on the right.
+ * chosen one beside it, over the whole height of the window. Clicking the tab that is open, or the button at the bottom
+ * of the rail, collapses the panel to give the room to the preview and the timeline.
  */
 export function SidePanel() {
   const tab = useSideTab((s) => s.tab);
+  const open = useSideTab((s) => s.open);
   const label = TABS.find((t) => t.id === tab)?.label ?? '';
 
   const rail = (
-    <div
-      role="tablist"
-      aria-label="Library"
-      aria-orientation="vertical"
-      className="no-scrollbar flex shrink-0 flex-col items-stretch gap-0.5 overflow-y-auto border-r border-border bg-surface-2 p-1"
-      style={{ width: RAIL_WIDTH }}
-    >
-      {TABS.map((t) => {
-        const Icon = t.icon;
-        const active = tab === t.id;
-        return (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            title={t.label}
-            onClick={() => openSideTab(t.id)}
-            className={cn(
-              'flex flex-col items-center gap-1 rounded-md px-0.5 py-2 text-[10px] leading-none font-semibold transition-colors',
-              active ? 'bg-surface-3 text-text' : 'text-subtle hover:bg-surface-3/60 hover:text-text',
-            )}
-          >
-            <Icon size={18} aria-hidden className={active ? 'text-accent' : undefined} />
-            {t.label}
-          </button>
-        );
-      })}
+    <div className="flex shrink-0 flex-col border-r border-border bg-surface p-1.5" style={{ width: RAIL_WIDTH }}>
+      <div
+        role="tablist"
+        aria-label="Library"
+        aria-orientation="vertical"
+        className="no-scrollbar flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
+      >
+        {TABS.map((t) => {
+          const Icon = t.icon;
+          const active = open && tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              title={active ? `Close ${t.label}` : t.label}
+              onClick={() => (active ? setLibraryOpen(false) : openSideTab(t.id))}
+              className={cn(
+                'flex shrink-0 flex-col items-center gap-1 rounded-lg px-0.5 py-2 text-[10px] leading-none font-semibold transition-colors',
+                active ? 'bg-accent-soft text-accent-text' : 'text-muted hover:bg-surface-3 hover:text-text',
+              )}
+            >
+              <Icon size={18} aria-hidden />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        aria-label={open ? 'Collapse the library' : 'Expand the library'}
+        aria-expanded={open}
+        title={open ? 'Collapse the library' : 'Expand the library'}
+        onClick={() => setLibraryOpen(!open)}
+        className="mt-1 grid h-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-surface-3 hover:text-text"
+      >
+        {open ? <PanelLeftClose size={18} aria-hidden /> : <PanelLeftOpen size={18} aria-hidden />}
+      </button>
     </div>
   );
 
   return (
     <div className="flex h-full min-h-0 min-w-0 bg-surface">
       {rail}
-      <div className="grid min-h-0 min-w-0 flex-1">{content(tab, label)}</div>
+      {open && <div className="grid min-h-0 min-w-0 flex-1">{content(tab, label)}</div>}
     </div>
   );
 }

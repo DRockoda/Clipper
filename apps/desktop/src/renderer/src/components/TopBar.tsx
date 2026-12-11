@@ -28,10 +28,10 @@ export function TopBar() {
   return (
     <header className="drag relative flex h-10 shrink-0 items-center gap-2 border-b border-border bg-surface pl-3">
       <div className="flex items-center gap-2">
-        <div className="flex size-6 items-center justify-center rounded-md bg-accent text-accent-fg">
+        <div className="flex size-6 items-center justify-center rounded-md bg-primary text-on-primary">
           <Scissors size={14} strokeWidth={2.5} />
         </div>
-        <span className="text-[13px] font-semibold tracking-tight">The Clipper</span>
+        <span className="font-serif text-[15px] font-medium tracking-[-0.01em]">The Clipper</span>
       </div>
 
       <div className="no-drag ml-2 flex min-w-0 items-center gap-0.5">

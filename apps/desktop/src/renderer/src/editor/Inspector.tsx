@@ -18,10 +18,12 @@ import {
   maxTransitionDuration,
   MIN_SPEED,
   removeTransitions,
+  setPropertyValue,
   setSpeed,
   SPEED_RAMPS,
   transitionDef,
   transitionValues,
+  updateItem,
   updateTransition,
   valueAt,
   withFitMode,
@@ -37,14 +39,33 @@ import {
   type VideoItem,
   type VisualItem,
 } from '@clipper/core';
-import { Button, EmptyState, IconButton, Panel, Toggle } from '@clipper/ui';
+import { Button, EmptyState, IconButton, Panel } from '@clipper/ui';
 import type { ReactNode } from 'react';
-import { FlipHorizontal2, FlipVertical2, RotateCcw, Snowflake, SlidersHorizontal, Trash2 } from 'lucide-react';
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  Film,
+  FlipHorizontal2,
+  FlipVertical2,
+  Music,
+  RotateCcw,
+  Shapes,
+  Snowflake,
+  SlidersHorizontal,
+  Trash2,
+  Type,
+} from 'lucide-react';
 import { activeShort, applySpeedRampTo, commitShort, mediaAsset, select, updateShort, useEditor } from '../state/editor';
 import { seek, shortTime } from '../state/playback';
 import { applyProfile, useActiveProfile } from '../state/profiles';
 import { openTemplateDialog, setShortFormat, useAllTemplates } from '../state/templates';
-import { NumberField, SectionTitle, Segmented } from './common';
+import { NumberField, Segmented } from './common';
+import { Row, Section, SelectRow, SliderRow, SwitchRow } from './controls';
+import { alignDelta, itemGeometry, type Align } from './geometry';
 import { SITE_NAME } from './AddMediaDialog';
 import { EffectsSection } from './inspector/EffectsSection';
 import {
@@ -80,13 +101,14 @@ export function Inspector({ title = 'Properties' }: { title?: ReactNode }) {
 
   return (
     <Panel title={title}>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
         {refs.length > 0 && (
           <ClipHeader
             item={(text ?? video ?? audio ?? refs[0]!.item) as Item}
             count={new Set(refs.map((r) => r.item.linkGroupId ?? r.item.id)).size}
           />
         )}
+        {visual && !(video?.layout && !text) && <AlignRow />}
         {text && (text.card ? <CardSection key={`x-${text.id}`} item={text} /> : <TextSection key={`x-${text.id}`} item={text} />)}
         {video && !text && !presetClip && <LayoutSection key={`l-${video.id}`} item={video} />}
         {visual && <TransformSection key={`t-${visual.id}`} item={visual} />}
@@ -97,6 +119,7 @@ export function Inspector({ title = 'Properties' }: { title?: ReactNode }) {
         {audio && !text && <AudioSection key={`a-${audio.id}`} item={audio} />}
         {audio && !text && <EffectsSection key={`ae-${audio.id}`} item={audio} title="Sound effects" />}
         {transitionId && short && <TransitionSection key={transitionId} short={short} id={transitionId} />}
+        {refs.length === 0 && !transitionId && short && <ShortName key={`n-${short.id}`} short={short} />}
         {refs.length === 0 && !transitionId && short && <CanvasSection key={`c-${short.id}`} short={short} />}
         {refs.length === 0 && !transitionId && short && <ShortSection short={short} />}
         {!short && (
@@ -112,16 +135,70 @@ export function Inspector({ title = 'Properties' }: { title?: ReactNode }) {
 function ClipHeader({ item, count }: { item: Item; count: number }) {
   const media = useEditor((s) => mediaAsset(item.type === 'text' ? null : item.mediaId, s));
   const name = item.type === 'text' ? (item.card ? (cardDef(item.card.kind)?.name ?? 'Card') : 'Text') : (media?.name ?? 'Clip');
+  const Icon = item.type === 'text' ? (item.card ? Shapes : Type) : item.type === 'audio' ? Music : Film;
   return (
-    <div>
-      <div className="truncate text-[13px] font-medium" title={name}>
-        {count > 1 ? `${count} clips selected` : name}
+    <div className="flex items-center gap-2.5 px-3 py-3">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-text">
+        <Icon size={16} aria-hidden />
+      </span>
+      <div className="min-w-0">
+        <div className="truncate text-[13px] font-semibold" title={name}>
+          {count > 1 ? `${count} clips selected` : name}
+        </div>
+        <div className="tabular mt-0.5 truncate text-[11px] text-subtle">
+          {(item.duration / 1e6).toFixed(2)} s on the timeline
+          {item.type !== 'text' &&
+            (item.type === 'video' && item.freeze ? ' · frozen frame' : ` · from ${(item.sourceIn / 1e6).toFixed(2)} s`)}
+        </div>
       </div>
-      <div className="tabular mt-0.5 text-[11px] text-subtle">
-        {(item.duration / 1e6).toFixed(2)} s on the timeline
-        {item.type !== 'text' &&
-          (item.type === 'video' && item.freeze ? ' · frozen frame' : ` · from ${(item.sourceIn / 1e6).toFixed(2)} s`)}
-      </div>
+    </div>
+  );
+}
+
+const ALIGN_BUTTONS: Array<{ to: Align; label: string; icon: typeof Film }> = [
+  { to: 'left', label: 'Align left', icon: AlignStartVertical },
+  { to: 'centre', label: 'Align centre', icon: AlignCenterVertical },
+  { to: 'right', label: 'Align right', icon: AlignEndVertical },
+  { to: 'top', label: 'Align top', icon: AlignStartHorizontal },
+  { to: 'middle', label: 'Align middle', icon: AlignCenterHorizontal },
+  { to: 'bottom', label: 'Align bottom', icon: AlignEndHorizontal },
+];
+
+/** Puts the selected clips against a side of the canvas, or in its middle. */
+function alignSelection(to: Align): void {
+  const short = activeShort();
+  if (!short) return;
+  const { selection, doc } = useEditor.getState();
+  const playhead = shortTime(short.id);
+  commitShort('Align', (s) =>
+    selection.reduce((acc, id) => {
+      const ref = findItem(acc, id);
+      const item = ref?.item;
+      if (!item || item.type === 'audio' || ref.track.locked || (item.type === 'video' && item.layout)) return acc;
+      const local = Math.max(0, Math.min(item.duration, playhead - item.start));
+      const media = item.type === 'video' ? doc?.project.media.find((m) => m.id === item.mediaId) : undefined;
+      const source = { width: media?.width || 1920, height: media?.height || 1080 };
+      const delta = alignDelta(itemGeometry(item, local, acc.canvas, acc.canvas, source), acc.canvas, to);
+      const x = valueAt(item, 'transform.x', local, item.transform.x) + delta.x / acc.canvas.width;
+      const y = valueAt(item, 'transform.y', local, item.transform.y) + delta.y / acc.canvas.height;
+      return updateItem<VisualItem>(acc, id, (it) => {
+        let next = it;
+        if (delta.x) next = setPropertyValue(next, 'transform.x', local, x);
+        if (delta.y) next = setPropertyValue(next, 'transform.y', local, y);
+        return next;
+      });
+    }, s),
+  );
+}
+
+function AlignRow() {
+  return (
+    <div className="flex items-center justify-between px-3 py-1.5" role="toolbar" aria-label="Align on the canvas">
+      {ALIGN_BUTTONS.map((a, i) => (
+        <IconButton key={a.to} label={a.label} size="sm" className={i === 3 ? 'ml-3' : undefined} onClick={() => alignSelection(a.to)}>
+          <a.icon size={15} />
+        </IconButton>
+      ))}
     </div>
   );
 }
@@ -138,35 +215,33 @@ function TransformSection({ item }: { item: VisualItem }) {
     edit.change('Flip', (it) => ({ ...it, transform: { ...it.transform, ...patch } }), true);
 
   return (
-    <section className="space-y-1.5">
-      <SectionTitle
-        action={
-          <IconButton
-            label="Reset transform"
-            size="sm"
-            onClick={() =>
-              edit.change(
-                'Reset transform',
-                (it) => {
-                  const keyframes = { ...it.keyframes };
-                  for (const p of TRANSFORM_PATHS) delete keyframes[p];
-                  return {
-                    ...it,
-                    keyframes,
-                    transform:
-                      it.type === 'text' ? { ...DEFAULT_TRANSFORM, x: it.transform.x, y: it.transform.y } : { ...DEFAULT_TRANSFORM },
-                  };
-                },
-                true,
-              )
-            }
-          >
-            <RotateCcw size={13} />
-          </IconButton>
-        }
-      >
-        Transform
-      </SectionTitle>
+    <Section
+      id="transform"
+      title="Position and size"
+      action={
+        <IconButton
+          label="Reset transform"
+          size="sm"
+          onClick={() =>
+            edit.change(
+              'Reset transform',
+              (it) => {
+                const keyframes = { ...it.keyframes };
+                for (const p of TRANSFORM_PATHS) delete keyframes[p];
+                return {
+                  ...it,
+                  keyframes,
+                  transform: it.type === 'text' ? { ...DEFAULT_TRANSFORM, x: it.transform.x, y: it.transform.y } : { ...DEFAULT_TRANSFORM },
+                };
+              },
+              true,
+            )
+          }
+        >
+          <RotateCcw size={13} />
+        </IconButton>
+      }
+    >
       {item.type === 'video' && !item.layout && (
         <Segmented<FitMode>
           value={item.fit}
@@ -226,38 +301,18 @@ function TransformSection({ item }: { item: VisualItem }) {
         />
         <KeyedNumber item={item} path="transform.rotation" label="Rotate" suffix="°" min={-720} max={720} step={1} edit={edit} />
       </div>
-      <KeyedSlider
-        item={item}
-        path="transform.opacity"
-        label="Opacity"
-        min={0}
-        max={100}
-        scale={100}
-        fallback={1}
-        edit={edit}
-        format={(v) => `${Math.round(v * 100)}%`}
-      />
+      <KeyedSlider item={item} path="transform.opacity" label="Opacity" min={0} max={100} scale={100} fallback={1} suffix="%" edit={edit} />
       <EaseControl item={item} paths={TRANSFORM_PATHS} edit={edit} />
       <BlendControl item={item} />
-      <div className="flex gap-1">
-        <Button
-          size="sm"
-          variant={t.flipH ? 'secondary' : 'ghost'}
-          icon={<FlipHorizontal2 size={13} />}
-          onClick={() => flip({ flipH: !t.flipH })}
-        >
-          Flip H
-        </Button>
-        <Button
-          size="sm"
-          variant={t.flipV ? 'secondary' : 'ghost'}
-          icon={<FlipVertical2 size={13} />}
-          onClick={() => flip({ flipV: !t.flipV })}
-        >
-          Flip V
-        </Button>
-      </div>
-    </section>
+      <Row label="Flip">
+        <IconButton label="Flip H" size="sm" active={t.flipH} onClick={() => flip({ flipH: !t.flipH })}>
+          <FlipHorizontal2 size={15} />
+        </IconButton>
+        <IconButton label="Flip V" size="sm" active={t.flipV} onClick={() => flip({ flipV: !t.flipV })}>
+          <FlipVertical2 size={15} />
+        </IconButton>
+      </Row>
+    </Section>
   );
 }
 
@@ -275,21 +330,13 @@ function BlendControl({ item }: { item: VisualItem }) {
       true,
     );
   return (
-    <label className="flex items-center gap-2 text-xs text-subtle">
-      <span className="w-14 shrink-0">Blend</span>
-      <select
-        aria-label="Blend mode"
-        className="h-7 flex-1 rounded-md border border-border bg-surface-2 px-1.5 text-xs text-text outline-none"
-        value={blend ? String(blend.params['mode']) : 'normal'}
-        onChange={(e) => set(e.target.value)}
-      >
-        {BLEND_MODES.map(([value, label]) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <SelectRow label="Blend mode" value={blend ? String(blend.params['mode']) : 'normal'} onChange={set}>
+      {BLEND_MODES.map(([value, label]) => (
+        <option key={value} value={value}>
+          {label}
+        </option>
+      ))}
+    </SelectRow>
   );
 }
 
@@ -300,31 +347,32 @@ const OPPOSITE: Record<keyof Crop, keyof Crop> = { left: 'right', right: 'left',
 function CropSection({ item }: { item: VideoItem }) {
   const edit = useItemEdit<VideoItem>(item.id);
   const { local } = useLocalTime(item);
+  const cropped = CROP_PATHS.some((p) => !!item.keyframes[p]) || Object.values(item.crop).some((v) => v > 0);
   return (
-    <section className="space-y-1.5">
-      <SectionTitle
-        action={
-          <IconButton
-            label="Reset crop"
-            size="sm"
-            onClick={() =>
-              edit.change(
-                'Reset crop',
-                (it) => {
-                  const keyframes = { ...it.keyframes };
-                  for (const p of CROP_PATHS) delete keyframes[p];
-                  return { ...it, keyframes, crop: { ...DEFAULT_CROP } };
-                },
-                true,
-              )
-            }
-          >
-            <RotateCcw size={13} />
-          </IconButton>
-        }
-      >
-        Crop
-      </SectionTitle>
+    <Section
+      id="crop"
+      title="Crop"
+      defaultOpen={cropped}
+      action={
+        <IconButton
+          label="Reset crop"
+          size="sm"
+          onClick={() =>
+            edit.change(
+              'Reset crop',
+              (it) => {
+                const keyframes = { ...it.keyframes };
+                for (const p of CROP_PATHS) delete keyframes[p];
+                return { ...it, keyframes, crop: { ...DEFAULT_CROP } };
+              },
+              true,
+            )
+          }
+        >
+          <RotateCcw size={13} />
+        </IconButton>
+      }
+    >
       <div className="grid grid-cols-2 gap-1.5">
         {(['left', 'right', 'top', 'bottom'] as const).map((edge) => {
           const other = OPPOSITE[edge];
@@ -346,7 +394,7 @@ function CropSection({ item }: { item: VideoItem }) {
         })}
       </div>
       <EaseControl item={item} paths={CROP_PATHS} edit={edit} />
-    </section>
+    </Section>
   );
 }
 
@@ -365,132 +413,74 @@ function AudioSection({ item }: { item: AudioItem }) {
   const setDuck = (patch: Partial<Duck>, final: boolean): void =>
     edit.change('Ducking', (it) => ({ ...it, duck: { ...it.duck, ...patch } }), final);
 
+  const fade = (key: 'fadeIn' | 'fadeOut', label: string) => (
+    <SliderRow
+      label={label}
+      value={item[key] / 1e6}
+      min={0}
+      max={Math.min(10, maxFade)}
+      step={0.05}
+      suffix="s"
+      def={0}
+      onStart={edit.start}
+      onChange={(v, f) => setFade(key, v, f)}
+    />
+  );
+  const duckRow = (
+    label: string,
+    value: number,
+    min: number,
+    max: number,
+    step: number,
+    suffix: string,
+    def: number,
+    set: (v: number, f: boolean) => void,
+  ) => (
+    <SliderRow label={label} value={value} min={min} max={max} step={step} suffix={suffix} def={def} onStart={edit.start} onChange={set} />
+  );
+
   return (
-    <section className="space-y-2">
-      <SectionTitle
-        action={
-          <IconButton
-            label="Reset audio"
-            size="sm"
-            onClick={() =>
-              edit.change(
-                'Reset audio',
-                (it) => {
-                  const keyframes = { ...it.keyframes };
-                  delete keyframes['volumeDb'];
-                  delete keyframes['pan'];
-                  return { ...it, keyframes, volumeDb: 0, pan: 0, fadeIn: 0, fadeOut: 0 };
-                },
-                true,
-              )
-            }
-          >
-            <RotateCcw size={13} />
-          </IconButton>
-        }
-      >
-        Audio
-      </SectionTitle>
-      <KeyedSlider
-        item={item}
-        path="volumeDb"
-        label="Volume"
-        min={-60}
-        max={12}
-        step={0.5}
-        edit={edit}
-        format={(v) => (v <= -60 ? 'Muted' : `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`)}
-      />
-      <KeyedSlider
-        item={item}
-        path="pan"
-        label="Pan"
-        min={-100}
-        max={100}
-        scale={100}
-        edit={edit}
-        format={(v) => (Math.abs(v) < 0.005 ? 'Centre' : `${Math.round(Math.abs(v) * 100)}% ${v < 0 ? 'L' : 'R'}`)}
-      />
+    <Section
+      id="audio"
+      title="Audio"
+      action={
+        <IconButton
+          label="Reset audio"
+          size="sm"
+          onClick={() =>
+            edit.change(
+              'Reset audio',
+              (it) => {
+                const keyframes = { ...it.keyframes };
+                delete keyframes['volumeDb'];
+                delete keyframes['pan'];
+                return { ...it, keyframes, volumeDb: 0, pan: 0, fadeIn: 0, fadeOut: 0 };
+              },
+              true,
+            )
+          }
+        >
+          <RotateCcw size={13} />
+        </IconButton>
+      }
+    >
+      <KeyedSlider item={item} path="volumeDb" label="Volume" min={-60} max={12} step={0.5} suffix="dB" edit={edit} />
+      <KeyedSlider item={item} path="pan" label="Left / right" min={-100} max={100} scale={100} suffix="%" edit={edit} />
       <EaseControl item={item} paths={['volumeDb', 'pan']} edit={edit} />
-      <div className="grid grid-cols-2 gap-1.5">
-        <NumberField
-          label="Fade in"
-          suffix="s"
-          value={item.fadeIn / 1e6}
-          min={0}
-          max={maxFade}
-          step={0.05}
-          digits={2}
-          onScrubStart={edit.start}
-          onChange={(v, f) => setFade('fadeIn', v, f)}
-        />
-        <NumberField
-          label="Fade out"
-          suffix="s"
-          value={item.fadeOut / 1e6}
-          min={0}
-          max={maxFade}
-          step={0.05}
-          digits={2}
-          onScrubStart={edit.start}
-          onChange={(v, f) => setFade('fadeOut', v, f)}
-        />
-      </div>
-      <div className="rounded-md border border-border p-2">
-        <Toggle checked={item.duck.enabled} onChange={(enabled) => setDuck({ enabled }, true)} label="Duck under other audio">
-          Duck under other audio
-        </Toggle>
-        <p className="mt-1 text-[11px] text-subtle">
-          Dips this clip while clips on other tracks are louder than the threshold, like music under speech.
-        </p>
-        {item.duck.enabled && (
-          <div className="mt-2 grid grid-cols-2 gap-1.5">
-            <NumberField
-              label="Dip by"
-              suffix="dB"
-              value={-item.duck.amountDb}
-              min={0}
-              max={40}
-              step={0.5}
-              onScrubStart={edit.start}
-              onChange={(v, f) => setDuck({ amountDb: -v }, f)}
-            />
-            <NumberField
-              label="Threshold"
-              suffix="dB"
-              value={item.duck.thresholdDb}
-              min={-70}
-              max={0}
-              step={1}
-              onScrubStart={edit.start}
-              onChange={(v, f) => setDuck({ thresholdDb: v }, f)}
-            />
-            <NumberField
-              label="Attack"
-              suffix="ms"
-              value={item.duck.attack / 1000}
-              min={0}
-              max={2000}
-              step={10}
-              digits={0}
-              onScrubStart={edit.start}
-              onChange={(v, f) => setDuck({ attack: Math.round(v * 1000) }, f)}
-            />
-            <NumberField
-              label="Release"
-              suffix="ms"
-              value={item.duck.release / 1000}
-              min={0}
-              max={5000}
-              step={10}
-              digits={0}
-              onScrubStart={edit.start}
-              onChange={(v, f) => setDuck({ release: Math.round(v * 1000) }, f)}
-            />
-          </div>
-        )}
-      </div>
-    </section>
+      {fade('fadeIn', 'Fade in')}
+      {fade('fadeOut', 'Fade out')}
+      <SwitchRow label="Duck under other audio" checked={item.duck.enabled} onChange={(enabled) => setDuck({ enabled }, true)} />
+      {item.duck.enabled ? (
+        <>
+          {duckRow('Dip by', -item.duck.amountDb, 0, 40, 0.5, 'dB', 12, (v, f) => setDuck({ amountDb: -v }, f))}
+          {duckRow('Threshold', item.duck.thresholdDb, -70, 0, 1, 'dB', -35, (v, f) => setDuck({ thresholdDb: v }, f))}
+          {duckRow('Attack', item.duck.attack / 1000, 0, 2000, 10, 'ms', 200, (v, f) => setDuck({ attack: Math.round(v * 1000) }, f))}
+          {duckRow('Release', item.duck.release / 1000, 0, 5000, 10, 'ms', 500, (v, f) => setDuck({ release: Math.round(v * 1000) }, f))}
+        </>
+      ) : (
+        <p className="text-[11px] text-subtle">Turns this clip down while other audio plays, like music under speech.</p>
+      )}
+    </Section>
   );
 }
 
@@ -503,15 +493,20 @@ function TimeSection({ item }: { item: VideoItem | AudioItem }) {
   const setTo = (speed: number): void =>
     commitShort('Speed', (s) => setSpeed(s, expandLinked(s, [item.id]), Math.min(MAX_SPEED, Math.max(MIN_SPEED, speed)), frame));
   return (
-    <section className="space-y-1.5">
-      <SectionTitle>Time</SectionTitle>
+    <Section id="speed" title="Speed" defaultOpen={frozen || item.speed !== 1}>
       {frozen ? (
         <p className="text-[11px] text-subtle">A held frame. Trim it to change how long it holds.</p>
       ) : (
         <>
-          <div className="flex items-center gap-1.5">
+          <div className="grid grid-cols-4 gap-1">
+            {[0.5, 1, 1.5, 2].map((v) => (
+              <Button key={v} size="sm" className="px-0" variant={item.speed === v ? 'primary' : 'secondary'} onClick={() => setTo(v)}>
+                {v}×
+              </Button>
+            ))}
+          </div>
+          <div>
             <NumberField
-              className="flex-1"
               label="Speed"
               suffix="×"
               value={item.speed}
@@ -521,31 +516,18 @@ function TimeSection({ item }: { item: VideoItem | AudioItem }) {
               digits={2}
               onChange={(v, f) => f && setTo(v)}
             />
-            {[0.5, 1, 2].map((v) => (
-              <Button key={v} size="sm" variant={item.speed === v ? 'secondary' : 'ghost'} onClick={() => setTo(v)}>
-                {v}×
-              </Button>
-            ))}
           </div>
           <p className="text-[11px] text-subtle">The clip gets shorter or longer; its sound changes pitch with it.</p>
-          <label className="flex items-center gap-2 text-xs text-subtle">
-            <span className="shrink-0">Speed ramp</span>
-            <select
-              aria-label="Speed ramp"
-              className="h-7 flex-1 rounded-md border border-border bg-surface-2 px-1.5 text-xs text-text outline-none"
-              value=""
-              onChange={(e) => applySpeedRampTo(item.id, e.target.value)}
-            >
-              <option value="" disabled>
-                Choose a ramp…
+          <SelectRow label="Speed ramp" value="" onChange={(v) => applySpeedRampTo(item.id, v)}>
+            <option value="" disabled>
+              Choose a ramp…
+            </option>
+            {SPEED_RAMPS.map((r) => (
+              <option key={r.id} value={r.id} title={r.description}>
+                {r.name}
               </option>
-              {SPEED_RAMPS.map((r) => (
-                <option key={r.id} value={r.id} title={r.description}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            ))}
+          </SelectRow>
           <p className="text-[11px] text-subtle">A ramp cuts the clip into pieces with their own speeds. Undo puts it back.</p>
           {item.type === 'video' && (
             <Button
@@ -570,7 +552,7 @@ function TimeSection({ item }: { item: VideoItem | AudioItem }) {
           )}
         </>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -594,23 +576,18 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
   const update = (label: string, fn: (t: Transition) => Transition, final = true): void =>
     edit.change(label, (s) => updateTransition(s, id, fn), final);
   return (
-    <section className="space-y-2">
-      <SectionTitle
-        action={
-          <IconButton
-            label="Remove transition"
-            size="sm"
-            onClick={() => commitShort('Remove transition', (s) => removeTransitions(s, [id]))}
-          >
-            <Trash2 size={13} />
-          </IconButton>
-        }
-      >
-        Transition
-      </SectionTitle>
+    <Section
+      id="transition"
+      title="Transition"
+      action={
+        <IconButton label="Remove transition" size="sm" onClick={() => commitShort('Remove transition', (s) => removeTransitions(s, [id]))}>
+          <Trash2 size={13} />
+        </IconButton>
+      }
+    >
       <select
         aria-label="Transition type"
-        className="h-7 w-full rounded-md border border-border bg-surface-2 px-1.5 text-xs outline-none"
+        className="h-8 w-full rounded-lg border border-border bg-surface-2 px-2 text-xs outline-none focus:border-accent"
         value={t.type}
         onChange={(e) => {
           const next = transitionDef(e.target.value);
@@ -624,15 +601,14 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
         ))}
       </select>
       {def && <p className="text-[11px] text-subtle">{def.description}</p>}
-      <NumberField
+      <SliderRow
         label="Length"
-        suffix="s"
         value={t.duration / 1e6}
         min={0.04}
-        max={max / 1e6}
+        max={Math.max(0.04, max / 1e6)}
         step={0.05}
-        digits={2}
-        onScrubStart={edit.start}
+        suffix="s"
+        onStart={edit.start}
         onChange={(v, f) => update('Transition length', (x) => ({ ...x, duration: Math.max(1000, Math.round(v * 1e6)) }), f)}
       />
       {t.edge ? (
@@ -655,7 +631,29 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
           write={(v, final) => update(p.label, (x) => ({ ...x, params: { ...x.params, [p.key]: v } }), final)}
         />
       ))}
-    </section>
+    </Section>
+  );
+}
+
+/** The short's name, first thing in the canvas settings. */
+function ShortName({ short }: { short: Short }) {
+  return (
+    <div className="px-3 py-3">
+      <label className="block text-[11px] font-semibold text-subtle">
+        Name of this short
+        <input
+          key={short.id + short.name}
+          defaultValue={short.name}
+          aria-label="Short name"
+          className="mt-1 h-8 w-full rounded-lg border border-border bg-surface-2 px-2.5 text-[13px] font-medium text-text outline-none focus:border-accent"
+          onBlur={(e) => {
+            const name = e.target.value.trim();
+            if (name && name !== short.name) updateShort(short.id, 'Rename short', (s) => ({ ...s, name }));
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+      </label>
+    </div>
   );
 }
 
@@ -663,50 +661,34 @@ function ShortSection({ short }: { short: Short }) {
   const preset = CANVAS_PRESETS.find((p) => p.width === short.canvas.width && p.height === short.canvas.height)?.id ?? 'custom';
   const fps = short.canvas.fps.num / short.canvas.fps.den;
   return (
-    <section className="space-y-4">
-      <div>
-        <SectionTitle>Short</SectionTitle>
-        <input
-          key={short.id + short.name}
-          defaultValue={short.name}
-          aria-label="Short name"
-          className="h-7 w-full rounded-md border border-border bg-surface-2 px-2 text-xs outline-none focus:border-accent"
-          onBlur={(e) => {
-            const name = e.target.value.trim();
-            if (name && name !== short.name) updateShort(short.id, 'Rename short', (s) => ({ ...s, name }));
-          }}
-          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-        />
-      </div>
-      <TemplateBlock short={short} />
-      <div>
-        <SectionTitle>Frame</SectionTitle>
+    <>
+      <Section id="frame" title="Frame">
         <div className="grid grid-cols-2 gap-1">
           {CANVAS_PRESETS.map((p) => (
             <Button
               key={p.id}
               size="sm"
-              variant={preset === p.id ? 'secondary' : 'ghost'}
-              className="justify-start"
+              variant={preset === p.id ? 'primary' : 'secondary'}
               onClick={() => setShortFormat(p.width, p.height)}
             >
               {p.label}
             </Button>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-subtle">Positions are kept relative to the frame, so layouts adapt when you switch.</p>
-      </div>
-      <div>
-        <SectionTitle>Frame rate</SectionTitle>
-        <Segmented<string>
-          value={String(fps)}
-          onChange={(v) =>
-            updateShort(short.id, 'Change frame rate', (s) => ({ ...s, canvas: { ...s.canvas, fps: { num: Number(v), den: 1 } } }))
-          }
-          options={['24', '25', '30', '50', '60'].map((v) => ({ value: v, label: v }))}
-        />
-      </div>
-    </section>
+        <Row label="Frame rate">
+          <Segmented<string>
+            label="Frame rate"
+            className="w-full"
+            value={String(fps)}
+            onChange={(v) =>
+              updateShort(short.id, 'Change frame rate', (s) => ({ ...s, canvas: { ...s.canvas, fps: { num: Number(v), den: 1 } } }))
+            }
+            options={['24', '25', '30', '50', '60'].map((v) => ({ value: v, label: v }))}
+          />
+        </Row>
+      </Section>
+      <TemplateBlock short={short} />
+    </>
   );
 }
 
@@ -717,8 +699,7 @@ function TemplateBlock({ short }: { short: Short }) {
   const template = templates.find((t) => t.id === short.templateRef?.id);
   const live = template ? liveSlots(short, template) : [];
   return (
-    <div>
-      <SectionTitle>Template</SectionTitle>
+    <Section id="template" title="Template" defaultOpen={!!short.templateRef}>
       {short.templateRef && (
         <p className="mb-2 text-xs text-muted">
           {template ? (
@@ -749,7 +730,7 @@ function TemplateBlock({ short }: { short: Short }) {
           Save as template…
         </Button>
       </div>
-    </div>
+    </Section>
   );
 }
 
@@ -769,12 +750,12 @@ function SourceInfo({ title }: { title: ReactNode }) {
             {media.name}
           </div>
           <dl className="grid grid-cols-[88px_1fr] gap-x-2 gap-y-1.5">
-            <Row k="Duration" v={media.kind === 'image' ? 'Still' : `${(media.durationMicros / 1e6).toFixed(2)} s`} />
-            <Row k="Size" v={media.width ? `${media.width} × ${media.height}` : '—'} />
-            <Row k="Frame rate" v={media.fps ? `${(media.fps.num / media.fps.den).toFixed(2)} fps` : '—'} />
-            <Row k="Video" v={s?.videoCodec ?? '—'} />
-            <Row k="Audio" v={s?.audioCodec ?? '—'} />
-            <Row k="Keyframes" v={s?.keyframeIntervalSec != null ? `every ${s.keyframeIntervalSec.toFixed(1)} s` : '—'} />
+            <Fact k="Duration" v={media.kind === 'image' ? 'Still' : `${(media.durationMicros / 1e6).toFixed(2)} s`} />
+            <Fact k="Size" v={media.width ? `${media.width} × ${media.height}` : '—'} />
+            <Fact k="Frame rate" v={media.fps ? `${(media.fps.num / media.fps.den).toFixed(2)} fps` : '—'} />
+            <Fact k="Video" v={s?.videoCodec ?? '—'} />
+            <Fact k="Audio" v={s?.audioCodec ?? '—'} />
+            <Fact k="Keyframes" v={s?.keyframeIntervalSec != null ? `every ${s.keyframeIntervalSec.toFixed(1)} s` : '—'} />
           </dl>
           {media.origin.type === 'url' && <LinkOrigin origin={media.origin} />}
           {s && s.reasons.length > 0 && (
@@ -802,25 +783,17 @@ function LinkOrigin({ origin }: { origin: UrlOrigin }) {
   const chapters = origin.chapters ?? [];
   return (
     <section>
-      <SectionTitle
-        action={
-          <Button
-            size="sm"
-            variant="ghost"
-            className="-mr-2 h-6 px-2 text-[11px]"
-            onClick={() => void navigator.clipboard.writeText(origin.url)}
-          >
-            Copy link
-          </Button>
-        }
-      >
-        From {SITE_NAME[origin.site]}
-      </SectionTitle>
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-xs font-semibold">From {SITE_NAME[origin.site]}</h3>
+        <Button size="sm" variant="ghost" className="-mr-2" onClick={() => void navigator.clipboard.writeText(origin.url)}>
+          Copy link
+        </Button>
+      </div>
       <dl className="grid grid-cols-[88px_1fr] gap-x-2 gap-y-1.5">
-        {origin.title && <Row k="Title" v={origin.title} />}
-        {origin.uploader && <Row k="Channel" v={origin.uploader} />}
-        <Row k="Part" v={origin.section ? `${formatClock(origin.section.start)} – ${formatClock(origin.section.end)}` : 'Whole video'} />
-        <Row k="Link" v={origin.url} />
+        {origin.title && <Fact k="Title" v={origin.title} />}
+        {origin.uploader && <Fact k="Channel" v={origin.uploader} />}
+        <Fact k="Part" v={origin.section ? `${formatClock(origin.section.start)} – ${formatClock(origin.section.end)}` : 'Whole video'} />
+        <Fact k="Link" v={origin.url} />
       </dl>
       {chapters.length > 0 && (
         <ul className="mt-2 space-y-0.5" aria-label="Chapters">
@@ -843,7 +816,7 @@ function LinkOrigin({ origin }: { origin: UrlOrigin }) {
   );
 }
 
-function Row({ k, v }: { k: string; v: string }) {
+function Fact({ k, v }: { k: string; v: string }) {
   return (
     <>
       <dt className="text-subtle">{k}</dt>

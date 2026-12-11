@@ -30,12 +30,18 @@ A free Windows editor for turning long videos into vertical shorts and reels. Th
 **What the screen is made of**
 
 - **Top bar:** project name, the **profile** switcher, **Export** and update notices. The theme, Settings, the shortcut sheet and the app version are in the menus: **Edit → Settings**, **Help → Keyboard shortcuts** and the version at the top of **Help**.
-- **Library** down the left: a column of icons for **My library**, **Shorts**, **Templates**, **Text**, **Effects**, **Transitions** and **Music**. Click one to open it beside the icons.
-- **Preview** in the middle, with the **Source** and **Timeline** switch above it.
+- **Library** down the left: a column of icons for **My library**, **Shorts**, **Templates**, **Text**, **Effects**, **Transitions** and **Music**. Click one to open it beside the icons. The library is as tall as the window; to give the preview and timeline more room, click the open tool again, or the panel button at the very bottom of the column. The same button, or any tool, opens it again.
+- **Preview** in the middle, with the **Source** and **Timeline** switch above it. In Timeline the short's **name** sits over the canvas: click it for the canvas settings, double-click it (or press the pencil) to rename the short.
 - **Properties** down the right, always there: it shows the settings of whatever is selected, or of the short when nothing is.
-- **Timeline** under the library and the preview: video tracks on top, audio tracks below.
+- **Timeline** under the preview: video tracks on top, audio tracks below.
 
 Drag the thin lines between the library, the preview, Properties and the timeline to resize them. The app remembers the sizes.
+
+The app starts in its light look; the dark one is in Settings under **Theme**.
+
+**Zoom and move the canvas.** Turn the mouse wheel over the preview to zoom in or out about the pointer, and drag with the middle button to move the picture. The button at the bottom right shows the size; click it to fit the canvas again.
+
+**Shapes.** The **Shape** button at the bottom left of the preview offers rectangles, circles, lines, arrows, stars, hearts, speech bubbles and more. Pick one and drag on the canvas to draw it (hold `Shift` for equal sides, or for a line in steps of 15°; a click puts one down at its usual size; `Esc` cancels). A shape is a clip of its own on the timeline: drag it to move, pull a side to change its width or height (`Alt`: from the middle), a corner to scale it. Properties has its kind, size, fill, outline and rounded corners, with the same animations as text.
 
 **Two modes.**
 
@@ -86,7 +92,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Shorts list.** The **Shorts** tab lists every short in the project. Start a new one with the **New short** shape buttons, double-click a name to rename it, and use the buttons on each row to duplicate or delete it.
 
-**Canvas shape.** With nothing selected, Properties shows the **Short** settings:
+**Canvas shape.** With nothing selected, Properties shows the short's name, its preset and its **Frame**:
 
 - **Frame:** 9:16 (default), 1:1, 4:5 or 16:9 as buttons, or type your own **width** and **height** in the two boxes above the preview (even numbers from 16 to 7680).
 - **Frame rate** and a **Background** colour.
@@ -135,9 +141,9 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **The scroll bar.** Under the timeline is a scroll bar with a small picture of the whole short (the clips, the part between the anchors and the playhead). Drag the lit window to scroll, click the picture to jump there, and drag the window's ends to zoom in and out.
 
-**Speed and freeze.** A clip's **Time** section in Properties sets its speed. Speed changes the pitch of its sound. A **freeze frame** holds one picture for as long as you choose.
+**Speed and freeze.** A clip's **Speed** section in Properties sets its speed. Speed changes the pitch of its sound. A **freeze frame** holds one picture for as long as you choose.
 
-**Speed ramps.** Under **Time**, **Speed ramp** makes the "velocity" look: **Montage** (quick, slow, quick), **Hero moment** (slows right down in the middle), **Bullet time**, **Jumpy**, **Fast in** and **Fast out**. The clip is cut into ten pieces, each with its own speed, so the change is in steps rather than one smooth curve. The pieces are ordinary clips: change any piece's speed, or press **Undo** to get the clip back.
+**Speed ramps.** Under **Speed**, **Speed ramp** makes the "velocity" look: **Montage** (quick, slow, quick), **Hero moment** (slows right down in the middle), **Bullet time**, **Jumpy**, **Fast in** and **Fast out**. The clip is cut into ten pieces, each with its own speed, so the change is in steps rather than one smooth curve. The pieces are ordinary clips: change any piece's speed, or press **Undo** to get the clip back.
 
 **Copy, cut, paste.** `Ctrl+C`, `Ctrl+X`, `Ctrl+V` work on clips. Pasted clips go to the playhead.
 
@@ -159,10 +165,12 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Moving a clip in the preview.** Select a clip and drag it. Handles on its corners scale it and the top handle rotates it. Smart guides show when it lines up with the centre and edges of the frame. Crop handles trim the sides.
 
-**Properties** shows the controls of whatever is selected. For a video clip you will see, top to bottom:
+**Properties** shows the controls of whatever is selected. It is made of sections that fold away (click a title; the app remembers). Sliders have a box you can type a value into, and a changed one offers a small arrow to put it back. The six buttons at the top **align** the selected clips on the canvas: left, centre, right, top, middle and bottom.
+
+For a video clip you will see, top to bottom:
 
 - **Layout** (pick it in the Layouts tab; see [Layouts](#11-layouts-one-or-two-speakers)): redraw and reset the frames.
-- **Transform:** X, Y, Scale, Rotate, Opacity, Flip H/V, and **Fit**.
+- **Position and size:** **Fit**, X, Y, Scale, Rotate, Opacity, Blend and Flip.
   - **Fill** covers the whole frame and crops the sides.
   - **Fit** shows the whole picture with bars.
   - **Blur fill** shows the whole picture over a blurred copy of itself. Two sliders set how strong the blur is (**Blur**) and how far the copy is enlarged (**Zoom**, 100% to 300%). The same two sliders are in the layout's **Background** and in the canvas's **Fill with Gaussian blur**.
@@ -170,7 +178,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 - **Crop:** Left, Right, Top, Bottom.
 - **Masks** (see [Masks](#12-masks)).
 - **Effects** (see [Effects](#8-effects)).
-- **Time:** speed and freeze.
+- **Speed:** speed and freeze.
 - **Audio:** volume, fades, pan and ducking, then **Sound effects** (clean-up tools included).
 
 Fields can be typed into or **scrubbed** (drag across the label). Every animatable field has a ◇ button next to it (see below).
@@ -227,7 +235,7 @@ Templates that frame your whole video (a post with your video inside, a split sc
 
 **Filters.** Under **Video**, the first group in the **Effects** tab holds the colour looks, each as a tile: Cinematic, Teal & orange, Warm, Cool, B&W, Vintage, Vivid, Faded, Clean, Fresh, Cream, Film stock, Game pop, Neon night, Sunset, Silver and Noir, plus any a content pack brings. Hover a tile to see the picture without the filter and then with it. A clip has one filter at a time, so dragging another onto it replaces it; to take it off, use the bin beside **Filter (LUT)** in Properties, where you can also set how strong it is (**Intensity**).
 
-Open the **Effects** tab for the library, or use the **+** in the Effects section of Properties. Hover a tile to watch the effect, and drag it onto a clip to use it. The buttons above the list jump to a group. Starter presets and your own presets have tiles too. The **search box** at the top of the tab finds effects by name, group or what they do (try "glow", "retro" or "blur"); `Esc` clears it.
+Open the **Effects** tab for the library, or use the **+** in the Effects section of Properties. Hover a tile to watch the effect, and drag it onto a clip to use it. Starter presets and your own presets have tiles too. The **search box** at the top of the tab finds effects by name, group or what they do (try "glow", "retro" or "blur"); `Esc` clears it.
 
 | Group | Effects |
 | --- | --- |
@@ -255,9 +263,9 @@ The colour tools are effects, in the **Advanced** group under **Video**. Drag on
 
 | Effect | What it does |
 | --- | --- |
-| Colour correction | **Light:** Exposure, Contrast, Highlights, Shadows, Whites, Blacks. **Colour:** Temperature, Tint, Saturation, Vibrance (lifts dull colours more than strong ones), Hue. **Detail:** Sharpen, Clarity (punch in the midtones), Vignette, Fade. Click a slider's name to reset it. **Auto** (the wand) reads the frame at the playhead and sets exposure, contrast and white balance |
+| Colour correction | **Light:** Exposure, Contrast, Highlights, Shadows, Whites, Blacks. **Colour:** Temperature, Tint, Saturation, Vibrance (lifts dull colours more than strong ones), Hue. **Detail:** Sharpen, Clarity (punch in the midtones), Vignette, Fade. Double-click a slider to reset it. **Auto** (the wand) reads the frame at the playhead and sets exposure, contrast and white balance |
 | Colour wheels | **Shadows**, **Midtones** and **Highlights**: drag the dot toward the colour to push those tones to, and set their level with the slider. Double-click a wheel to centre it |
-| Curves | One curve for all channels and one each for red, green and blue. Press on the line to add a point, drag it, double-click it to remove it |
+| Curves | One curve for all channels and one each for red, green and blue. Press on the line to add a point, drag it, double-click it to remove it. **Contrast**, **Matte**, **Brighter** and **Darker** are ready-made curves |
 | HSL | Pick one of eight colours and change only its hue, saturation or lightness (for example a bluer sky) |
 | LUT | Import a `.cube` look made in another editor and set its strength. It is saved inside the project |
 
@@ -536,7 +544,7 @@ Finished files go to the export folder shown in the dialog. Change it in **Setti
 
 ## 16. Settings, updates and content packs
 
-Open Settings with `Ctrl+,` or the gear in the top bar. Sections:
+Open Settings with `Ctrl+,` or **Edit → Settings**. Sections:
 
 - **General** and **Performance:** theme, folders and playback and export options, including the **cache** (see its size, set a limit, clear what the app stores such as thumbnails, converted copies and cleaned audio).
 - **Link tools:** the link-import helpers, with **Update now**.

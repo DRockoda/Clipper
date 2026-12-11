@@ -13,23 +13,28 @@ export function WelcomeView() {
     <div className="flex h-full items-start justify-center overflow-y-auto bg-bg px-6 py-[10vh]">
       <div className="w-full max-w-xl">
         <div className="mb-8 flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-lg bg-accent text-accent-fg">
+          <div className="flex size-10 items-center justify-center rounded-lg bg-primary text-on-primary">
             <Scissors size={20} strokeWidth={2.5} />
           </div>
           <div>
-            <h1 className="text-lg font-semibold tracking-tight">The Clipper</h1>
+            <h1 className="font-serif text-[32px] leading-10 font-medium tracking-[-0.015em]">The Clipper</h1>
             <p className="text-xs text-muted">Turn long videos into shorts.</p>
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <StartCard icon={<FilePlus2 size={18} />} title="New project" shortcut="Ctrl+N" onClick={newProject} />
-          <StartCard icon={<FolderOpen size={18} />} title="Open project…" shortcut="Ctrl+O" onClick={() => openProject()} />
+          {/* The one halo on the page, round the main way in. */}
+          <div className="rounded-[23px] bg-linear-to-r from-[#fc7a9b] to-[#b47eee] p-[3px]">
+            <StartCard icon={<FilePlus2 size={18} />} title="New project" shortcut="Ctrl+N" onClick={newProject} />
+          </div>
+          <div className="p-[3px]">
+            <StartCard icon={<FolderOpen size={18} />} title="Open project…" shortcut="Ctrl+O" onClick={() => openProject()} />
+          </div>
         </div>
 
         {recoverable.length > 0 && (
           <section className="mt-8">
-            <h2 className="mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-warning uppercase">
+            <h2 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-warning">
               <History size={13} /> Unsaved work from last time
             </h2>
             <ul className="divide-y divide-border overflow-hidden rounded-md border border-warning/40 bg-surface">
@@ -41,7 +46,7 @@ export function WelcomeView() {
         )}
 
         <section className="mt-8">
-          <h2 className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Recent projects</h2>
+          <h2 className="mb-2 font-serif text-[20px] font-medium">Recent projects</h2>
           {recents.length === 0 ? (
             <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-xs text-subtle">
               Projects you save or open show up here.
@@ -64,7 +69,7 @@ function StartCard({ icon, title, shortcut, onClick }: { icon: ReactNode; title:
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-3 rounded-lg border border-border bg-surface p-4 text-left transition-colors hover:border-border-strong hover:bg-surface-2"
+      className="flex w-full items-center gap-3 rounded-[20px] border border-border bg-surface p-4 text-left transition-colors hover:bg-surface-2"
     >
       <span className="flex size-9 items-center justify-center rounded-md bg-accent-soft text-accent-text">{icon}</span>
       <span className="flex-1 text-[13px] font-medium">{title}</span>

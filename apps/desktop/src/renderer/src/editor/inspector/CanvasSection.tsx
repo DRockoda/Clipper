@@ -17,7 +17,8 @@ import {
   shortValues,
   type CanvasFill,
 } from '../../state/templates';
-import { NumberField, SectionTitle, Segmented } from '../common';
+import { Segmented } from '../common';
+import { ColorField, Section, SliderRow } from '../controls';
 import { BlurFillControls, useShortEdit } from './fields';
 import { SlotForm } from '../templates/SlotForm';
 
@@ -28,14 +29,13 @@ import { SlotForm } from '../templates/SlotForm';
 export function CanvasSection({ short }: { short: Short }) {
   const template = framedTemplateOf(short);
   return (
-    <section className="space-y-3" data-canvas-section>
-      <SectionTitle>{template ? `Preset: ${template.name}` : 'Preset: None'}</SectionTitle>
+    <Section id="preset" title={template ? `Preset: ${template.name}` : 'Preset: None'} data-canvas-section>
       {template ? (
         <CanvasOptions key={`${short.id}:${template.id}`} short={short} template={template} />
       ) : (
         <NoCanvasOptions short={short} />
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -75,25 +75,20 @@ function NoCanvasOptions({ short }: { short: Short }) {
           onChange={(patch, final) => edit.change('Background blur', (s) => withCanvasBlur(s, patch), final)}
         />
       )}
-      <div className="flex items-center gap-2">
-        <input
-          type="color"
-          value={short.canvas.background}
-          aria-label="Canvas colour"
-          className="h-7 w-10 cursor-pointer rounded border border-border bg-transparent"
-          onChange={(e) =>
-            fill === 'color'
-              ? setCanvasFill('color', e.target.value)
-              : updateShort(short.id, 'Canvas colour', (s) => ({ ...s, canvas: { ...s.canvas, background: e.target.value } }))
-          }
-        />
-        <span className="font-mono text-xs text-muted">{short.canvas.background}</span>
-        {fill !== 'color' && (
-          <Button size="sm" variant="ghost" onClick={() => setCanvasFill('color')}>
-            Use the colour
-          </Button>
-        )}
-      </div>
+      <ColorField
+        label="Canvas colour"
+        value={short.canvas.background}
+        onChange={(value) =>
+          fill === 'color'
+            ? setCanvasFill('color', value)
+            : updateShort(short.id, 'Canvas colour', (s) => ({ ...s, canvas: { ...s.canvas, background: value } }))
+        }
+      />
+      {fill !== 'color' && (
+        <Button size="sm" variant="secondary" onClick={() => setCanvasFill('color')}>
+          Use the colour
+        </Button>
+      )}
     </div>
   );
 }
@@ -172,13 +167,14 @@ function CanvasOptions({ short, template }: { short: Short; template: Template }
           />
         </div>
       )}
-      <NumberField
+      <SliderRow
         label="Margin"
         value={margin}
         min={0}
         max={160}
         step={2}
         suffix="px"
+        def={40}
         onChange={(v) => {
           setMargin(v);
           window.clearTimeout(marginTimer.current);
@@ -189,7 +185,7 @@ function CanvasOptions({ short, template }: { short: Short; template: Template }
         }}
       />
       <SlotForm template={template} slots={slots} values={values} onChange={(id, v) => change(id, v)} />
-      <Button size="sm" variant="ghost" onClick={removeTemplateFrame}>
+      <Button size="sm" variant="secondary" className="w-full" onClick={removeTemplateFrame}>
         Take the preset off
       </Button>
     </div>

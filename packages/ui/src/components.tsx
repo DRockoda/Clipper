@@ -19,15 +19,17 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variantClass: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-accent-fg hover:bg-accent-hover',
-  secondary: 'bg-surface-2 text-text border border-border hover:bg-surface-3 hover:border-border-strong',
+  // The glossy pill: ink with a light falling on its top half.
+  primary:
+    'bg-primary text-on-primary bg-linear-to-b from-(--gloss) to-transparent to-60% shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_1px_4px_rgb(0_0_0/0.18)] hover:opacity-90',
+  secondary: 'bg-surface text-text border border-border-strong hover:bg-surface-3',
   ghost: 'bg-transparent text-muted hover:bg-surface-3 hover:text-text',
   danger: 'bg-danger text-white hover:opacity-90',
 };
 
 const sizeClass: Record<ButtonSize, string> = {
-  sm: 'h-7 px-2.5 text-xs gap-1.5',
-  md: 'h-8 px-3 text-[13px] gap-2',
+  sm: 'h-7 px-3 text-xs gap-1.5',
+  md: 'h-8 px-4 text-[13px] gap-2',
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
@@ -39,7 +41,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-md font-medium whitespace-nowrap transition-colors',
+        'inline-flex shrink-0 items-center justify-center rounded-full font-semibold whitespace-nowrap transition',
         'disabled:pointer-events-none disabled:opacity-45',
         variantClass[variant],
         sizeClass[size],
@@ -136,8 +138,8 @@ export function Panel({ title, actions, className, children, ...props }: PanelPr
   return (
     <section className={cn('flex min-h-0 min-w-0 flex-col bg-surface', className)} {...props}>
       {(title || actions) && (
-        <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
-          <h2 className="truncate text-xs font-semibold tracking-wide text-muted uppercase">{title}</h2>
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
+          <h2 className="truncate font-serif text-[18px] font-medium tracking-[-0.01em] text-text">{title}</h2>
           <div className="flex items-center gap-1">{actions}</div>
         </header>
       )}
@@ -182,9 +184,11 @@ export interface SliderProps {
   onChange: (value: number) => void;
   label: string;
   className?: string;
+  /** A background for the track (a colour ramp); the filled part is then not drawn. */
+  track?: string;
 }
 
-export function Slider({ value, min = 0, max = 100, step = 1, onChange, label, className }: SliderProps) {
+export function Slider({ value, min = 0, max = 100, step = 1, onChange, label, className, track }: SliderProps) {
   return (
     <RadixSlider.Root
       className={cn('relative flex h-5 w-full touch-none items-center select-none', className)}
@@ -195,8 +199,11 @@ export function Slider({ value, min = 0, max = 100, step = 1, onChange, label, c
       onValueChange={(v) => onChange(v[0] ?? value)}
       aria-label={label}
     >
-      <RadixSlider.Track className="relative h-1 grow overflow-hidden rounded-full bg-surface-3">
-        <RadixSlider.Range className="absolute h-full bg-accent" />
+      <RadixSlider.Track
+        className={cn('relative grow overflow-hidden rounded-full bg-surface-3', track ? 'h-1.5' : 'h-1')}
+        style={track ? { background: track } : undefined}
+      >
+        {!track && <RadixSlider.Range className="absolute h-full bg-accent" />}
       </RadixSlider.Track>
       <RadixSlider.Thumb
         className="block size-3.5 rounded-full border-2 border-accent bg-surface shadow transition-transform hover:scale-110"

@@ -582,29 +582,6 @@ function PresetTile({ preset, onRemove }: { preset: EffectStackPreset; onRemove?
 
 const TILE_GRID = 'grid grid-cols-2 gap-2';
 
-/** Buttons that bring a group of a long list to the top. They stay in view while the list scrolls. */
-function JumpBar({ groups }: { groups: ReadonlyArray<{ id: string; label: string }> }) {
-  const jump = (bar: HTMLElement, id: string): void => {
-    const list = bar.closest<HTMLElement>('.overflow-y-auto');
-    const group = list?.querySelector(`[data-group="${id}"]`);
-    if (list && group) list.scrollTop += group.getBoundingClientRect().top - list.getBoundingClientRect().top - bar.offsetHeight;
-  };
-  return (
-    <nav aria-label="Jump to a group" className="sticky -top-2 z-10 -mx-2 mb-1 flex flex-wrap gap-1 bg-surface px-2 py-2">
-      {groups.map((g) => (
-        <button
-          key={g.id}
-          type="button"
-          onClick={(e) => jump(e.currentTarget.parentElement!, g.id)}
-          className="rounded-full border border-border bg-surface-2 px-2 py-0.5 text-[10px] font-semibold text-muted hover:border-border-strong hover:text-text"
-        >
-          {g.label}
-        </button>
-      ))}
-    </nav>
-  );
-}
-
 export function EffectsLibrary() {
   const side = useLibrarySide('effects');
   const saved = usePresets((s) => s.effects);
@@ -624,11 +601,6 @@ export function EffectsLibrary() {
   }));
   const shown = groups.filter((g) => g.list.length);
   const none = !filters.length && !mySaved.length && !myStarters.length && !shown.length;
-  const jumps = [
-    ...(filters.length ? [{ id: 'filters', label: 'Filters' }] : []),
-    ...(mySaved.length || myStarters.length ? [{ id: 'presets', label: 'Presets' }] : []),
-    ...shown,
-  ];
   return (
     <>
       <SideSwitch list="effects" />
@@ -637,7 +609,6 @@ export function EffectsLibrary() {
         {sound ? 'Drag one onto a clip on the timeline.' : 'Hover to watch. Drag one onto a clip on the timeline.'}
       </p>
       {none && <p className="px-0.5 py-4 text-center text-xs text-subtle">No effect matches “{query.trim()}”.</p>}
-      {!query.trim() && <JumpBar groups={jumps} />}
       {filters.length > 0 && (
         <Group id="filters" title="Filters">
           <p className="mb-1.5 px-0.5 text-[11px] text-subtle">One filter per clip: dragging another on replaces it.</p>

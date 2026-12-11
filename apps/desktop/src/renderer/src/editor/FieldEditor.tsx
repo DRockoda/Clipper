@@ -1,6 +1,7 @@
-import { cn, Toggle } from '@clipper/ui';
+import { cn } from '@clipper/ui';
 import { useEffect, useRef, useState } from 'react';
-import { NumberField } from './common';
+import { NumberField, Segmented } from './common';
+import { ColorField, SliderRow, SwitchRow } from './controls';
 
 /**
  * One editable field, shared by the card editor in the Inspector, the template fill form and the
@@ -30,12 +31,16 @@ interface FieldEditorProps {
   bare?: boolean;
 }
 
-const INPUT = 'w-full rounded-md border border-border bg-surface-2 px-2 text-[13px] outline-none focus:border-accent';
+const INPUT = 'w-full rounded-lg border border-border bg-surface-2 px-2.5 text-[13px] outline-none focus:border-accent focus:bg-surface';
+/** A number with a range this wide or narrower gets a slider; a wider one (a count) is typed. */
+const SLIDER_RANGE = 1000;
+const hasSlider = (field: FieldSpec): boolean =>
+  field.type === 'number' && field.min !== undefined && field.max !== undefined && field.max - field.min <= SLIDER_RANGE;
 
 export function FieldEditor({ field, value, onChange, onStart, bare }: FieldEditorProps) {
   return (
     <div className="space-y-1">
-      {!bare && field.type !== 'toggle' && field.type !== 'number' && <div className="text-[11px] text-subtle">{field.label}</div>}
+      {!bare && !['toggle', 'number', 'color'].includes(field.type) && <div className="text-xs text-muted">{field.label}</div>}
       <Control field={field} value={value} onChange={onChange} onStart={onStart} />
       {field.hint && <p className="text-[11px] text-subtle">{field.hint}</p>}
     </div>
@@ -48,44 +53,71 @@ function Control({ field, value, onChange, onStart }: FieldEditorProps) {
     case 'longtext':
     case 'lines':
       return <TextControl field={field} value={value} onChange={onChange} onStart={onStart} />;
-    case 'number':
+    case 'number': {
+      const number = typeof value === 'number' ? value : 0;
+      // Shows the number as it was typed: a fraction is never rounded away.
+      const digits = field.step && field.step < 1 ? 2 : !Number.isInteger(number) ? 3 : 0;
+      if (hasSlider(field))
+        return (
+          <SliderRow
+            label={field.label}
+            value={number}
+            min={field.min!}
+            max={field.max!}
+            step={field.step}
+            digits={digits}
+            suffix={field.unit}
+            onStart={onStart}
+            onChange={(v, final) => onChange(v, final)}
+          />
+        );
       return (
         <NumberField
           label={field.label}
-          value={typeof value === 'number' ? value : 0}
+          value={number}
           min={field.min}
           max={field.max}
           step={field.step}
           suffix={field.unit}
-          // Shows the number as it was typed: a fraction is never rounded away.
-          digits={field.step && field.step < 1 ? 2 : typeof value === 'number' && !Number.isInteger(value) ? 3 : 0}
+          digits={digits}
           onScrubStart={onStart}
           onChange={(v, final) => onChange(v, final)}
         />
       );
-    case 'select':
+    }
+    case 'select': {
+      const options = field.options ?? [];
+      // A few short choices are all in view; more are a dropdown.
+      if (options.length >= 2 && options.length <= 3 && options.every((o) => o.label.length <= 9))
+        return (
+          <Segmented<string> label={field.label} value={String(value ?? '')} onChange={(v) => onChange(v, true)} options={[...options]} />
+        );
       return (
         <select
           aria-label={field.label}
-          className={cn(INPUT, 'h-7 text-xs')}
+          className={cn(INPUT, 'h-8 text-xs')}
           value={String(value ?? '')}
           onChange={(e) => onChange(e.target.value, true)}
         >
-          {field.options?.map((o) => (
+          {options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
           ))}
         </select>
       );
+    }
     case 'toggle':
-      return (
-        <Toggle label={field.label} checked={value === true} onChange={(v) => onChange(v, true)}>
-          {field.label}
-        </Toggle>
-      );
+      return <SwitchRow label={field.label} checked={value === true} onChange={(v) => onChange(v, true)} />;
     case 'color':
-      return <ColorControl field={field} value={value} onChange={onChange} onStart={onStart} />;
+      return (
+        <ColorField
+          label={field.label}
+          value={typeof value === 'string' ? value : '#ffffff'}
+          onStart={onStart}
+          onChange={(v, final) => onChange(v, final)}
+        />
+      );
   }
 }
 
@@ -127,7 +159,7 @@ function TextControl({ field, value, onChange, onStart }: FieldEditorProps) {
     return (
       <input
         {...common}
-        className={cn(INPUT, 'h-7')}
+        className={cn(INPUT, 'h-8')}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
@@ -147,32 +179,5 @@ function TextControl({ field, value, onChange, onStart }: FieldEditorProps) {
         if (e.key === 'Escape') (e.target as HTMLTextAreaElement).blur();
       }}
     />
-  );
-}
-
-function ColorControl({ field, value, onChange, onStart }: FieldEditorProps) {
-  const color = typeof value === 'string' && /^#[0-9a-f]{6}/i.test(value) ? value.slice(0, 7) : '#ffffff';
-  const started = useRef(false);
-  return (
-    <label className="flex h-7 items-center gap-2 rounded-md border border-border bg-surface-2 px-2 text-xs">
-      <input
-        type="color"
-        aria-label={field.label}
-        value={color}
-        className="h-4 w-6 cursor-pointer border-0 bg-transparent p-0"
-        onChange={(e) => {
-          if (!started.current) {
-            started.current = true;
-            onStart?.();
-          }
-          onChange(e.target.value, false);
-        }}
-        onBlur={(e) => {
-          if (started.current) onChange(e.target.value, true);
-          started.current = false;
-        }}
-      />
-      <span className="font-mono text-muted">{color}</span>
-    </label>
   );
 }

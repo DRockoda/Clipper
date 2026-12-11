@@ -17,12 +17,13 @@ import {
   type ParamValue,
   type Short,
 } from '@clipper/core';
-import { cn, Slider, Toggle } from '@clipper/ui';
+import { cn, Slider } from '@clipper/ui';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
 import { activeShort, beginGesture, commitShort, endGesture, previewShortGesture } from '../../state/editor';
 import { setPosition, usePlayback } from '../../state/playback';
-import { NumberField } from '../common';
+import { NumberField, Segmented } from '../common';
+import { ColorField, Row, SelectRow, SliderRow, SwitchRow } from '../controls';
 
 /**
  * Edits one item with grouped undo: typing commits immediately; scrubbing a field or dragging a
@@ -331,35 +332,33 @@ export function BlurFillControls({
 }) {
   return (
     <div className="space-y-1.5" data-blur-fill>
-      <div className="flex items-center gap-2">
-        <span className="w-14 shrink-0 text-xs text-subtle">Blur</span>
-        <SliderGesture
-          label="Blur intensity"
-          value={Math.round(amount * 100)}
-          min={0}
-          max={100}
-          onStart={onStart}
-          onChange={(v, final) => onChange({ amount: v / 100 }, final)}
-        />
-        <span className="tabular w-9 shrink-0 text-right text-[11px] text-muted">{Math.round(amount * 100)}%</span>
-      </div>
-      <div className="flex items-center gap-2">
-        <span className="w-14 shrink-0 text-xs text-subtle">Zoom</span>
-        <SliderGesture
-          label="Background zoom"
-          value={Math.round(zoom * 100)}
-          min={100}
-          max={300}
-          onStart={onStart}
-          onChange={(v, final) => onChange({ zoom: v / 100 }, final)}
-        />
-        <span className="tabular w-9 shrink-0 text-right text-[11px] text-muted">{Math.round(zoom * 100)}%</span>
-      </div>
+      <SliderRow
+        label="Blur"
+        name="Blur intensity"
+        value={Math.round(amount * 100)}
+        min={0}
+        max={100}
+        suffix="%"
+        def={50}
+        onStart={onStart}
+        onChange={(v, final) => onChange({ amount: v / 100 }, final)}
+      />
+      <SliderRow
+        label="Zoom"
+        name="Background zoom"
+        value={Math.round(zoom * 100)}
+        min={100}
+        max={300}
+        suffix="%"
+        def={100}
+        onStart={onStart}
+        onChange={(v, final) => onChange({ zoom: v / 100 }, final)}
+      />
     </div>
   );
 }
 
-/** A keyframe-aware slider row: label, slider, readout, ◇. */
+/** A keyframe-aware slider row: label, slider, value, ◇. */
 export function KeyedSlider<T extends Item>({
   item,
   path,
@@ -370,7 +369,8 @@ export function KeyedSlider<T extends Item>({
   step = 1,
   scale = 1,
   fallback = 0,
-  format,
+  suffix,
+  digits,
 }: {
   item: T;
   path: string;
@@ -379,27 +379,29 @@ export function KeyedSlider<T extends Item>({
   min: number;
   max: number;
   step?: number;
+  /** Converts stored → shown (100 for %). */
   scale?: number;
+  /** The stored default. */
   fallback?: number;
-  format: (stored: number) => string;
+  suffix?: string;
+  digits?: number;
 }) {
   const { local } = useLocalTime(item);
   const v = valueAt(item, path, local, fallback);
   return (
-    <div className="flex items-center gap-2">
-      <span className="w-14 shrink-0 text-xs text-subtle">{label}</span>
-      <SliderGesture
-        label={label}
-        value={v * scale}
-        min={min}
-        max={max}
-        step={step}
-        onStart={edit.start}
-        onChange={(n, final) => edit.change(label, (it) => setPropertyValue(it, path, local, n / scale), final)}
-      />
-      <span className="tabular w-14 shrink-0 text-right text-xs text-muted">{format(v)}</span>
-      <KeyframeButton item={item} path={path} edit={edit} label={label} />
-    </div>
+    <SliderRow
+      label={label}
+      value={v * scale}
+      min={min}
+      max={max}
+      step={step}
+      suffix={suffix}
+      digits={digits}
+      def={fallback * scale}
+      onStart={edit.start}
+      onChange={(n, final) => edit.change(label, (it) => setPropertyValue(it, path, local, n / scale), final)}
+      after={<KeyframeButton item={item} path={path} edit={edit} label={label} />}
+    />
   );
 }
 
@@ -445,72 +447,65 @@ export function ParamField<T extends Item>({
   if (def.type === 'number') {
     const unit = def.unit ? UNIT[def.unit]! : { suffix: '', scale: 1, digits: 2 };
     const step = (def.step ?? (def.max - def.min) / 100) * unit.scale;
+    const bounds = { min: def.min * unit.scale, max: def.max * unit.scale };
+    // As many decimals as a step needs.
+    const digits = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
     if (!write && item && edit && isKeyframeable(def))
       return (
-        <KeyedNumber
+        <KeyedSlider
           item={item}
           path={path}
           label={def.label}
           edit={edit}
-          suffix={unit.suffix}
+          suffix={unit.suffix || undefined}
           scale={unit.scale}
-          min={def.min * unit.scale}
-          max={def.max * unit.scale}
+          {...bounds}
           step={step}
-          digits={unit.digits}
-          fallback={typeof value === 'number' ? value : def.default}
+          digits={digits}
+          fallback={def.default}
         />
       );
     return (
-      <NumberField
+      <SliderRow
         label={def.label}
-        suffix={unit.suffix}
         value={(typeof value === 'number' ? value : def.default) * unit.scale}
-        min={def.min * unit.scale}
-        max={def.max * unit.scale}
+        {...bounds}
         step={step}
-        digits={unit.digits}
-        onScrubStart={scrubStart}
+        digits={digits}
+        suffix={unit.suffix || undefined}
+        def={def.default * unit.scale}
+        onStart={scrubStart}
         onChange={(v, final) => set(v / unit.scale, final)}
       />
     );
   }
-  if (def.type === 'select')
+  if (def.type === 'select') {
+    const missing = def.open && !def.options.some((o) => o.value === value);
+    // A few short choices are all in view; more are a dropdown.
+    if (!missing && def.options.length <= 3 && def.options.every((o) => o.label.length <= 9))
+      return (
+        <Row label={def.label}>
+          <Segmented<string>
+            label={def.label}
+            className="w-full"
+            value={String(value)}
+            onChange={(v) => set(v, true)}
+            options={[...def.options]}
+          />
+        </Row>
+      );
     return (
-      <label className="flex h-7 items-center gap-2 rounded-md border border-border bg-surface-2 pl-2 text-xs">
-        <span className="shrink-0 text-subtle">{def.label}</span>
-        <select
-          className="h-full min-w-0 flex-1 bg-transparent pr-1 text-right text-text outline-none"
-          value={String(value)}
-          onChange={(e) => set(e.target.value, true)}
-        >
-          {def.options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-          {def.open && !def.options.some((o) => o.value === value) && (
-            <option value={String(value)}>{`${String(value)} (not installed)`}</option>
-          )}
-        </select>
-      </label>
+      <SelectRow label={def.label} value={String(value)} onChange={(v) => set(v, true)}>
+        {def.options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+        {missing && <option value={String(value)}>{`${String(value)} (not installed)`}</option>}
+      </SelectRow>
     );
+  }
   if (def.type === 'color')
-    return (
-      <label className="flex h-7 items-center gap-2 rounded-md border border-border bg-surface-2 px-2 text-xs">
-        <span className="flex-1 text-subtle">{def.label}</span>
-        <input
-          type="color"
-          value={String(value)}
-          aria-label={def.label}
-          className="h-5 w-8 cursor-pointer bg-transparent"
-          onChange={(e) => set(e.target.value, true)}
-        />
-      </label>
-    );
-  return (
-    <Toggle checked={value === true} onChange={(v) => set(v, true)} label={def.label} className="h-7">
-      {def.label}
-    </Toggle>
-  );
+    return <ColorField label={def.label} value={String(value)} onStart={scrubStart} onChange={(v, final) => set(v, final)} />;
+  return <SwitchRow label={def.label} checked={value === true} onChange={(v) => set(v, true)} />;
 }

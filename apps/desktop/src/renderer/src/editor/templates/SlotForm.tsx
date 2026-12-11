@@ -1,9 +1,9 @@
 import { isMediaValue, type MediaAsset, type Slot, type SlotValue, type SlotValues, type Template } from '@clipper/core';
-import { Button } from '@clipper/ui';
-import { FilePlus2 } from 'lucide-react';
+import { FilePlus2, Upload, X } from 'lucide-react';
 import { useState } from 'react';
 import { errorText, importPaths, notify, useEditor } from '../../state/editor';
 import { NumberField } from '../common';
+import { Section } from '../controls';
 import { FieldEditor, type FieldSpec } from '../FieldEditor';
 import { MEDIA_DRAG_TYPE } from '../MediaPanel';
 
@@ -35,22 +35,43 @@ interface SlotFormProps {
   onChange: (slotId: string, value: SlotValue | undefined, final: boolean) => void;
 }
 
+/** Numbers and times under a post that are rarely changed: folded away until asked for. */
+const isDetail = (slot: Slot): boolean => /^(time|likes|replies|reposts|reactions|comments|upvotes|shares|views)$/.test(slot.id);
+
 export function SlotForm({ template, slots, values, onChange }: SlotFormProps) {
   const groups = new Map<string, Slot[]>();
   for (const slot of slots) {
     const key = slot.group ?? (slot.type === 'media' ? 'Media' : template.slots.some((s) => s.group) ? 'Options' : '');
     groups.set(key, [...(groups.get(key) ?? []), slot]);
   }
+  const control = (slot: Slot) => (
+    <SlotControl key={slot.id} slot={slot} value={values[slot.id]} onChange={(v, final) => onChange(slot.id, v, final)} />
+  );
   return (
-    <div className="space-y-4">
-      {[...groups.entries()].map(([group, list]) => (
-        <section key={group} className="space-y-2.5">
-          {group && <h3 className="text-[11px] font-semibold tracking-wide text-subtle uppercase">{group}</h3>}
-          {list.map((slot) => (
-            <SlotControl key={slot.id} slot={slot} value={values[slot.id]} onChange={(v, final) => onChange(slot.id, v, final)} />
-          ))}
-        </section>
-      ))}
+    <div className="divide-y divide-border">
+      {[...groups.entries()].map(([group, list]) => {
+        const details = list.filter(isDetail);
+        const main = list.filter((s) => !isDetail(s));
+        const body = (
+          <>
+            {main.map(control)}
+            {details.length > 0 && (
+              <Section id={`preset-${group}-more`} title="Counts and time" defaultOpen={false} className="px-0 py-0">
+                {details.map(control)}
+              </Section>
+            )}
+          </>
+        );
+        return group ? (
+          <Section key={group} id={`preset-${group}`} title={group} className="px-0 py-1">
+            {body}
+          </Section>
+        ) : (
+          <div key="options" className="space-y-2.5 py-1">
+            {body}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -88,8 +109,7 @@ function SlotControl({
   };
   return (
     <div className="space-y-1">
-      {slot.type === 'number' && <div className="text-[11px] text-subtle">{slot.label}</div>}
-      <FieldEditor field={spec} value={value} onChange={(v, final) => onChange(v, final)} bare={slot.type === 'number'} />
+      <FieldEditor field={spec} value={value} onChange={(v, final) => onChange(v, final)} />
       {slot.optional && slot.type === 'text' && !String(value ?? '').trim() && (
         <p className="text-[11px] text-subtle">Left empty, this is left out.</p>
       )}
@@ -158,31 +178,56 @@ function MediaControl({
       }}
       onDrop={onDrop}
     >
-      <div className="flex items-center justify-between text-[11px] text-subtle">
+      <div className="flex items-center justify-between text-xs text-muted">
         <span>
           {slot.label}
           {slot.optional ? ' (optional)' : ''}
         </span>
+        {current && slot.optional && (
+          <button
+            type="button"
+            aria-label={`Remove ${slot.label}`}
+            className="text-subtle hover:text-text"
+            onClick={() => onChange(undefined)}
+          >
+            <X size={13} />
+          </button>
+        )}
       </div>
-      <div className="flex gap-1.5">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void addFile()}
+        aria-label={`Add a file for ${slot.label}`}
+        className="flex w-full items-center gap-2.5 rounded-xl border border-dashed border-border-strong bg-surface-2 px-3 py-2.5 text-left hover:border-accent hover:bg-accent-soft disabled:opacity-50"
+      >
+        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-surface text-muted">
+          {asset ? <FilePlus2 size={15} /> : <Upload size={15} />}
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-xs font-semibold text-text">
+            {asset ? asset.name : `Choose a ${ACCEPT_LABEL[slot.accept]}`}
+          </span>
+          <span className="block truncate text-[11px] text-subtle">
+            {asset ? 'Click or drop a file to change it' : 'Click, or drop a file here'}
+          </span>
+        </span>
+      </button>
+      {options.length > 0 && (
         <select
           aria-label={slot.label}
-          className="h-7 min-w-0 flex-1 rounded-md border border-border bg-surface-2 px-1.5 text-xs outline-none focus:border-accent"
+          className="h-8 w-full min-w-0 rounded-lg border border-border bg-surface-2 px-2 text-xs outline-none focus:border-accent"
           value={current?.mediaId ?? ''}
           onChange={(e) => onChange(e.target.value ? { mediaId: e.target.value, sourceIn: 0 } : undefined)}
         >
-          <option value="">{slot.optional ? 'None' : `Choose a ${ACCEPT_LABEL[slot.accept]}…`}</option>
+          <option value="">{slot.optional ? 'None' : 'Or pick one from My library…'}</option>
           {options.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
             </option>
           ))}
         </select>
-        <Button size="sm" variant="secondary" disabled={busy} onClick={() => void addFile()} aria-label={`Add a file for ${slot.label}`}>
-          <FilePlus2 size={13} />
-          Add file…
-        </Button>
-      </div>
+      )}
       {current && asset && asset.kind !== 'image' && asset.durationMicros > 0 && (
         <NumberField
           label="Start at"
@@ -196,7 +241,6 @@ function MediaControl({
         />
       )}
       {slot.hint && <p className="text-[11px] text-subtle">{slot.hint}</p>}
-      <p className="text-[11px] text-subtle">You can also drop a file here.</p>
     </div>
   );
 }

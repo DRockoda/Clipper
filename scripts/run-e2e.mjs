@@ -694,12 +694,61 @@ function checkUi() {
   }
   const mg = u.merged;
   check(
-    !!mg && !mg.tabs.includes('Filters') && mg.tabs.includes('Effects') && mg.buttons[0] === 'Filters' && mg.buttons.length >= 8,
-    `ui: filters are inside the Effects tab, first of its jump buttons (tabs ${mg?.tabs.join(', ')}; buttons ${mg?.buttons.join(', ')})`,
+    !!mg && !mg.tabs.includes('Filters') && mg.tabs.includes('Effects') && mg.jumpBar === false && mg.first === 'filters',
+    `ui: filters are the first group of the Effects tab, with no row of group buttons (tabs ${mg?.tabs.join(', ')}; first ${mg?.first})`,
+  );
+  const lb = u.tools?.library;
+  check(
+    !!lb &&
+      lb.shown.open === 1 &&
+      lb.shown.buttonBottom > lb.shown.height - 24 &&
+      lb.shown.trackLeft >= lb.shown.buttonRight &&
+      lb.collapsed.open === 0 &&
+      lb.collapsed.stage > lb.shown.stage + 100 &&
+      lb.expanded.stage === lb.shown.stage &&
+      lb.again.open === 0 &&
+      lb.back.open === 1,
+    `ui: the library is as tall as the window, and folds away from the button under the tools or a second click on the open tool (${JSON.stringify(lb)})`,
+  );
+  const zm = u.tools?.zoom;
+  check(
+    !!zm &&
+      zm.zoomed > 1.5 &&
+      zm.grew > 1.5 &&
+      Math.abs(zm.under[0] - 0.25) < 0.02 &&
+      Math.abs(zm.under[1] - 0.3) < 0.02 &&
+      zm.reset === 1 &&
+      !zm.button,
+    `ui: the wheel zooms the canvas about the pointer, and Reset fits it again (${JSON.stringify(zm)})`,
+  );
+  const nm = u.tools?.name;
+  check(
+    !!nm && nm.selected === 0 && nm.renamed === 'Renamed here' && nm.undone,
+    `ui: the name over the canvas opens the canvas settings and renames the short (${JSON.stringify(nm)})`,
+  );
+  const sh = u.tools?.shape;
+  const half = (v) => (sh ? v / 2 / sh.resized.canvas : 0);
+  check(
+    !!sh &&
+      sh.drawn?.kind === 'shape' &&
+      sh.drawn.shape === 'ellipse' &&
+      Math.abs(sh.drawn.x - 0.4) < 0.02 &&
+      Math.abs(sh.drawn.y - 0.4) < 0.02 &&
+      Math.abs(sh.drawn.w - 432) < 12 &&
+      sh.resized.w > sh.drawn.w + 150 &&
+      sh.resized.h === sh.drawn.h &&
+      Math.abs(sh.handleMoved - sh.pointerMoved) <= 4,
+    `ui: the shape tool draws a shape where it is dragged, and its side handles resize it (${JSON.stringify(sh && { drawn: sh.drawn, resized: sh.resized, handleMoved: sh.handleMoved, pointerMoved: sh.pointerMoved })})`,
   );
   check(
-    !!mg && Math.abs(mg.blur) <= 12 && Math.abs(mg.filters) <= 12,
-    `ui: a jump button brings its group to the top (Blur ${mg?.blur}px, Filters ${mg?.filters}px from it)`,
+    !!sh &&
+      Math.abs(sh.left.x - half((sh.resized.w * sh.resized.canvas) / 1080)) < 0.005 &&
+      Math.abs(sh.right.x - (1 - half((sh.resized.w * sh.resized.canvas) / 1080))) < 0.005 &&
+      Math.abs(sh.centre.x - 0.5) < 0.002 &&
+      sh.top.y < 0.4 &&
+      sh.sections.includes('card') &&
+      !sh.sections.includes('placement'),
+    `ui: the align buttons put a clip against the canvas's sides and in its middle (${JSON.stringify(sh && { left: sh.left, right: sh.right, centre: sh.centre, top: sh.top, sections: sh.sections })})`,
   );
   check(
     !!mg?.clicked && JSON.stringify(mg.clicked.has) === JSON.stringify(mg.clicked.had) && mg.clicked.hints === 1 && mg.clicked.none === 0,

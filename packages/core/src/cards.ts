@@ -84,6 +84,21 @@ export const POST_FONTS = [
   'Consolas',
 ] as const;
 
+/** The outlines the shape tool can draw. */
+export const SHAPE_KINDS = [
+  { value: 'rectangle', label: 'Rectangle' },
+  { value: 'ellipse', label: 'Ellipse' },
+  { value: 'triangle', label: 'Triangle' },
+  { value: 'diamond', label: 'Diamond' },
+  { value: 'pentagon', label: 'Pentagon' },
+  { value: 'hexagon', label: 'Hexagon' },
+  { value: 'star', label: 'Star' },
+  { value: 'heart', label: 'Heart' },
+  { value: 'arrow', label: 'Arrow' },
+  { value: 'line', label: 'Line' },
+  { value: 'bubble', label: 'Speech bubble' },
+] as const;
+
 /** The looks a headline card can have: each sets the fonts, sizes and decoration of its lines. */
 export const HEADLINE_LOOKS = [
   { value: 'editorial', label: 'Editorial (serif, big middle line)' },
@@ -701,6 +716,24 @@ export const CARD_DEFS: readonly CardDef[] = [
       f.color('accent', 'Dial colour', '#ffcc33'),
     ],
   },
+  {
+    kind: 'shape',
+    name: 'Shape',
+    description: 'A rectangle, circle, arrow, star and so on.',
+    dynamic: false,
+    // The width the shape is drawn at is its own "width" field.
+    width: 360,
+    fields: [
+      f.select('shape', 'Shape', 'rectangle', SHAPE_KINDS),
+      f.num('width', 'Width', 360, 4, 4000),
+      f.num('height', 'Height', 360, 4, 4000),
+      f.toggle('filled', 'Filled', true),
+      f.color('fill', 'Fill colour', '#5657e8'),
+      f.num('outline', 'Outline', 0, 0, 80),
+      f.color('outlineColor', 'Outline colour', '#ffffff'),
+      f.num('radius', 'Rounded corners', 0, 0, 500),
+    ],
+  },
 ];
 
 const BY_KIND = new Map(CARD_DEFS.map((d) => [d.kind, d]));
@@ -754,6 +787,7 @@ export function cardData(card: Card): Record<string, CardValue> {
 export function cardSummary(card: Card): string {
   const def = cardDef(card.kind);
   const data = cardData(card);
+  if (card.kind === 'shape') return SHAPE_KINDS.find((s) => s.value === data['shape'])?.label ?? 'Shape';
   for (const field of def?.fields ?? []) {
     if (field.type !== 'text' && field.type !== 'longtext') continue;
     const v = data[field.key];

@@ -140,7 +140,11 @@ interface ExportCheck {
 export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, request: CaptureRequest): Promise<void> {
   const wc = win.webContents;
   const report: Record<string, unknown> = { startedAt: new Date().toISOString() };
-  const exec = <R = unknown>(code: string): Promise<R> => wc.executeJavaScript(code, true) as Promise<R>;
+  const exec = <R = unknown>(code: string): Promise<R> =>
+    (wc.executeJavaScript(code, true) as Promise<R>).catch((error: unknown) => {
+      // The renderer's own message is lost on the way here: say which script it was.
+      throw new Error(`${String(error)} in: ${code.slice(0, 400)}`);
+    });
   const shot = async (name: string): Promise<void> => {
     // Let React and the compositor finish painting what the last step changed.
     await exec(
@@ -174,7 +178,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
   const importViaButton = async (paths: string[], expectTotal: number): Promise<void> => {
     devDialogs.nextPick = paths;
     // The side panel remembers its tab between runs; the plus lives on My library.
-    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'My library')?.click()`);
+    await exec(
+      `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'My library' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+    );
     await sleep(200);
     await clickButton('Add media');
     await waitFor('add media popup', `document.querySelector('[role=dialog][aria-label="Add media"] [data-upload]')`, 5000);
@@ -352,7 +358,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       `(() => { const z = document.querySelector('[data-safe-zone]'); return { mock: !!z?.getAttribute('data-safe-zone-mock'), boxes: z?.querySelectorAll('[class*="bg-black/40"]').length ?? 0, options: [...document.querySelectorAll('select[aria-label="Safe zones for"] option')].map((o) => o.value) }; })()`,
     );
     await exec(`${T}.playback.setSafeZoneId('tiktok')`);
-    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties')?.click()`);
+    await exec(
+      `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+    );
     await sleep(900);
     await shot('08f-content-pack-dark');
     const zoneShown = await exec<string | null>(`document.querySelector('[data-safe-zone]')?.getAttribute('data-safe-zone') ?? null`);
@@ -423,10 +431,14 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const clipIds = (): Promise<string[]> =>
       exec<string[]>(`${T}.editor.activeShort().tracks.find((t) => t.kind === 'video').items.map((i) => i.id)`);
     const inspector = (): Promise<unknown> =>
-      exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties')?.click()`);
+      exec(
+        `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+      );
     // A layout is picked in the library: the Layouts tab, its Layouts half, one tile.
     const pickMode = async (tile: string): Promise<void> => {
-      await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Layouts')?.click()`);
+      await exec(
+        `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Layouts' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+      );
       await sleep(300);
       await exec(`${T}.layoutEdit.showLibraryHalf('layouts')`);
       await sleep(300);
@@ -532,7 +544,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
   /** Paste a link, look it up, pick 720p and 1:00–1:20, download: the file lands in the project with its link data. */
   const linkImport = async (url: string): Promise<Record<string, unknown>> => {
     const dialog = '[role=dialog][aria-label="Add media"]';
-    await exec(`document.querySelector('[role=tablist][aria-label=Library] [role=tab]')?.click()`); // My library
+    await exec(
+      `document.querySelector('[role=tablist][aria-label=Library] [role=tab]:not([aria-selected=true])') && [...document.querySelectorAll('[role=tablist][aria-label=Library] [role=tab]')][0].getAttribute('aria-selected') !== 'true' && document.querySelector('[role=tablist][aria-label=Library] [role=tab]').click()`,
+    ); // My library
     await sleep(300);
     await clickButton('Add media');
     await waitFor('link dialog', `document.querySelector('${dialog}')`, 5000);
@@ -664,7 +678,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const out: Record<string, unknown> = {};
     const find = (needle: string): string => `${T}.state().doc.project.media.find((a) => a.name.includes(${JSON.stringify(needle)}))`;
     const tab = (name: string): Promise<unknown> =>
-      exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(name)})?.click()`);
+      exec(
+        `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(name)} && b.getAttribute('aria-selected') !== 'true')?.click()`,
+      );
 
     // 1. Gallery: every template has a picture that isn't blank.
     await tab('Layouts');
@@ -920,7 +936,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
   const uiFlow = async (videoId: string): Promise<Record<string, unknown>> => {
     const out: Record<string, unknown> = {};
     const tab = async (label: string): Promise<void> => {
-      await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(label)})?.click()`);
+      await exec(
+        `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(label)} && b.getAttribute('aria-selected') !== 'true')?.click()`,
+      );
       await sleep(500);
     };
     /** Right-clicks the element found by `find` (an expression that returns it) and returns the menu's entries. */
@@ -1417,11 +1435,12 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await waitFor('graphic tiles', `document.querySelectorAll('[data-graphic-tile="bignumber"]').length >= 1`, 15_000);
     await exec(`document.querySelector('[data-graphic-tile="bignumber"]').click()`);
     await sleep(1500);
+    const fieldNamed = (label: string): string =>
+      `([...document.querySelectorAll('label')].find((x) => x.querySelector('span')?.textContent.trim() === ${JSON.stringify(label)})?.querySelector('input') ?? document.querySelector('input[aria-label=${JSON.stringify(`${label} value`)}]'))`;
     const typeNumber = async (label: string, value: string): Promise<void> => {
       await exec(`(() => {
-        const l = [...document.querySelectorAll('label')].find((x) => x.querySelector('span')?.textContent.trim() === ${JSON.stringify(label)});
-        if (!l) throw new Error('No field ' + ${JSON.stringify(label)} + ' in: ' + [...document.querySelectorAll('label')].map((x) => x.textContent).join(' | ') + ' sel=' + ${T}.state().selection.length);
-        const i = l.querySelector('input');
+        const i = ${fieldNamed(label)};
+        if (!i) throw new Error('No field ' + ${JSON.stringify(label)});
         i.focus();
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(value)});
         i.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1429,9 +1448,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       // Let React take the typed text before the field loses focus (the value is committed on blur).
       await sleep(120);
       // (focusout, as typeInto does: a window without focus fires no blur of its own)
-      await exec(
-        `(() => { const l = [...document.querySelectorAll('label')].find((x) => x.querySelector('span')?.textContent.trim() === ${JSON.stringify(label)}); l?.querySelector('input')?.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); })()`,
-      );
+      await exec(`${fieldNamed(label)}?.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))`);
       await sleep(300);
     };
     const counter = (): Promise<Record<string, unknown>> =>
@@ -1656,26 +1673,13 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(`${T}.editor.undo()`);
     await tab('Effects');
     await sleep(200);
-    // One tab for filters and effects: no Filters tab, and the buttons at the top bring a group into view.
-    const groupTop = (id: string): Promise<number> =>
-      exec(
-        `(() => { const g = document.querySelector('[data-group="${id}"]'); const list = g.closest('.overflow-y-auto'); const bar = list.querySelector('nav[aria-label="Jump to a group"]'); return Math.round(g.getBoundingClientRect().top - list.getBoundingClientRect().top - bar.offsetHeight); })()`,
-      );
-    const jumpTo = async (label: string, id: string): Promise<number> => {
-      await exec(
-        `[...document.querySelectorAll('nav[aria-label="Jump to a group"] button')].find((b) => b.textContent === '${label}').click()`,
-      );
-      await sleep(250);
-      return groupTop(id);
-    };
+    // One tab for filters and effects: no Filters tab, no row of group buttons, and the filters come first.
     out['merged'] = {
       tabs: await exec<string[]>(`[...document.querySelectorAll('[aria-label="Library"] [role=tab]')].map((t) => t.textContent.trim())`),
-      buttons: await exec<string[]>(`[...document.querySelectorAll('nav[aria-label="Jump to a group"] button')].map((b) => b.textContent)`),
-      blur: await jumpTo('Blur', 'blur'),
+      jumpBar: await exec<boolean>(`!!document.querySelector('nav[aria-label="Jump to a group"]')`),
+      first: await exec<string>(`document.querySelector('[data-group]')?.getAttribute('data-group') ?? ''`),
     };
-    await shot('27e-effects-jumped-to-blur-dark');
-    (out['merged'] as Record<string, unknown>)['filters'] = await jumpTo('Filters', 'filters');
-    await shot('27f-effects-filters-dark');
+    await shot('27e-effects-dark');
     // A click on a tile puts nothing on the clip; it says to drag it.
     const pictureNow = (): Promise<string[]> =>
       exec<string[]>(
@@ -1707,12 +1711,15 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     out['filterDrop'] = await filtersNow();
     out['library'] = await libraryShelves();
     out['studio'] = await studioControls();
+    out['tools'] = await editorTools();
     return out;
   };
 
   /** My library: the All, Videos and Audio tabs, and the popup behind the plus. */
   const libraryShelves = async (): Promise<Record<string, unknown>> => {
-    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'My library')?.click()`);
+    await exec(
+      `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'My library' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+    );
     await sleep(300);
     const shelves: Record<string, number> = {};
     for (const name of ['Videos', 'Audio', 'All']) {
@@ -1731,6 +1738,135 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(200);
     const closed = await exec<boolean>(`!document.querySelector('[role=dialog][aria-label="Add media"]')`);
     return { shelves, popup, closed, all: await exec<number>(`${T}.state().doc.project.media.length`) };
+  };
+
+  /** The library that folds away, zooming the canvas, the name over it, the shape tool and alignment. */
+  const editorTools = async (): Promise<Record<string, unknown>> => {
+    const out: Record<string, unknown> = {};
+    const rect = (selector: string): Promise<{ x: number; y: number; width: number; height: number }> =>
+      exec(
+        `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`,
+      );
+    const click = async (selector: string): Promise<void> => {
+      await exec(`document.querySelector(${JSON.stringify(selector)}).click()`);
+      await sleep(350);
+    };
+    // The playhead goes back where it was afterwards: later steps drag it from there.
+    const playhead = await exec<number>(`${T}.playback.shortTime(${T}.editor.activeShort().id)`);
+    await exec(`${T}.editor.setMode('timeline'); ${T}.playback.seek(1e6); ${T}.editor.select([])`);
+    await sleep(500);
+
+    // The library: the button under the tools, and a second click on the open tool.
+    const layout = (): Promise<{
+      stage: number;
+      open: number;
+      buttonBottom: number;
+      height: number;
+      trackLeft: number;
+      buttonRight: number;
+    }> =>
+      exec(`(() => {
+        const b = document.querySelector('[aria-label="Collapse the library"], [aria-label="Expand the library"]').getBoundingClientRect();
+        return {
+          stage: Math.round(document.querySelector('[data-preview-stage]').getBoundingClientRect().width),
+          open: document.querySelectorAll('[role=tablist][aria-label=Library] [role=tab][aria-selected=true]').length,
+          buttonBottom: Math.round(b.bottom), height: window.innerHeight, buttonRight: Math.round(b.right),
+          trackLeft: Math.round(document.querySelector('[data-track-id]').getBoundingClientRect().left),
+        };
+      })()`);
+    const shown = await layout();
+    await click('[aria-label="Collapse the library"]');
+    const collapsed = await layout();
+    await shot('27h-library-collapsed-dark');
+    await click('[aria-label="Expand the library"]');
+    const expanded = await layout();
+    const activeTab = '[role=tablist][aria-label=Library] [role=tab][aria-selected=true]';
+    const name = await exec<string>(`document.querySelector(${JSON.stringify(activeTab)}).textContent`);
+    await click(activeTab);
+    const again = await layout();
+    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(name)})?.click()`);
+    await sleep(350);
+    out['library'] = { shown, collapsed, expanded, again, back: await layout() };
+
+    // Zoom with the wheel about the pointer, then back to fit.
+    const zoom = (): Promise<number> => exec<number>(`Number(document.querySelector('[data-preview-stage]').dataset.zoom)`);
+    const before = await rect('canvas[data-preview]');
+    const at = { x: before.x + before.width * 0.25, y: before.y + before.height * 0.3 };
+    await exec(
+      `document.querySelector('[data-preview-stage]').dispatchEvent(new WheelEvent('wheel', { deltaY: -400, clientX: ${at.x}, clientY: ${at.y}, bubbles: true, cancelable: true }))`,
+    );
+    await sleep(400);
+    const after = await rect('canvas[data-preview]');
+    const zoomed = await zoom();
+    await shot('27i-canvas-zoomed-dark');
+    await click('[data-reset-view]');
+    out['zoom'] = {
+      zoomed,
+      grew: after.width / before.width,
+      under: [(at.x - after.x) / after.width, (at.y - after.y) / after.height],
+      reset: await zoom(),
+      button: await exec<boolean>(`!!document.querySelector('[data-reset-view]')`),
+    };
+
+    // The name over the canvas opens the canvas settings, and renames the short.
+    const shortName = (): Promise<string> => exec<string>(`${T}.editor.activeShort().name`);
+    const had = await shortName();
+    await exec(`${T}.editor.select([${T}.editor.activeShort().tracks.flatMap((t) => t.items)[0].id])`);
+    await sleep(250);
+    await click('[data-short-name] button');
+    const selected = await exec<number>(`${T}.state().selection.length`);
+    await exec(`document.querySelector('[data-short-name] button').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await sleep(300);
+    await exec(
+      `(() => { const i = document.querySelector('input[aria-label="Rename this short"]'); i.value = 'Renamed here'; i.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); })()`,
+    );
+    await sleep(300);
+    out['name'] = { selected, renamed: await shortName() };
+    await exec(`${T}.editor.undo()`);
+    (out['name'] as Record<string, unknown>)['undone'] = (await shortName()) === had;
+
+    // The shape tool: pick a circle, draw it, widen it by its right side, then align it.
+    const shape = (): Promise<{ kind: string; shape: string; w: number; h: number; x: number; y: number; canvas: number } | null> =>
+      exec(`(() => {
+        const short = ${T}.editor.activeShort();
+        const it = short.tracks.flatMap((t) => t.items).find((i) => ${T}.state().selection.includes(i.id));
+        return it?.card ? { kind: it.card.kind, shape: it.card.data.shape, w: it.card.data.width, h: it.card.data.height, x: it.transform.x, y: it.transform.y, canvas: short.canvas.width } : null;
+      })()`);
+    await click('[aria-label="Add a shape"]');
+    await click('[role=menu][aria-label=Shapes] [aria-label="Circle"]');
+    const picture = await rect('canvas[data-preview]');
+    const layer = await rect('[data-shape-draw]');
+    const fx = (f: number): number => (picture.x + picture.width * f - layer.x) / layer.width;
+    const fy = (f: number): number => (picture.y + picture.height * f - layer.y) / layer.height;
+    await dragOn('[data-shape-draw]', fx(0.2), fy(0.3), fx(0.6), fy(0.5));
+    const drawn = await shape();
+    await shot('27j-shape-drawn-dark');
+    const handle = await rect('[data-handle="size-right"]');
+    await dragElement('[data-handle="size-right"]', Math.round(picture.width * 0.2), 0);
+    const resized = await shape();
+    const handleAfter = await rect('[data-handle="size-right"]');
+    const align = async (label: string): Promise<{ x: number; y: number }> => {
+      await click(`[aria-label="${label}"]`);
+      const s = (await shape())!;
+      return { x: s.x, y: s.y };
+    };
+    out['shape'] = {
+      drawn,
+      resized,
+      handleMoved: Math.round(handleAfter.x - handle.x),
+      pointerMoved: Math.round(picture.width * 0.2),
+      left: await align('Align left'),
+      right: await align('Align right'),
+      centre: await align('Align centre'),
+      top: await align('Align top'),
+      sections: await exec<string[]>(`[...document.querySelectorAll('[data-section]')].map((s) => s.dataset.section)`),
+    };
+    await shot('27k-shape-properties-dark');
+    // Undo the four alignments, the resize and the shape itself.
+    for (let i = 0; i < 6; i++) await exec(`${T}.editor.undo()`);
+    await exec(`${T}.editor.select([]); ${T}.playback.seek(${playhead})`);
+    await sleep(300);
+    return out;
   };
 
   /** The colour tools (added as effects, each with its own controls), blend mode, speed ramp and copy/paste, on the first clip. */
@@ -1899,7 +2035,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await shot('28f-colour-every-clip-dark');
 
     // Dropped on one of two picked clips, an effect goes on both.
-    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Effects')?.click()`);
+    await exec(
+      `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Effects' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+    );
     await exec(`[...document.querySelectorAll('[role=radio]')].find((r) => r.textContent === 'Video').click()`);
     await sleep(300);
     const two = await exec<string[]>(`${clips}.sort((a, b) => a.start - b.start).slice(0, 2).map((i) => i.id)`);
@@ -1968,7 +2106,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       // What the Import button does: the file dialog answers with these files.
       devDialogs.nextPick = paths;
       await exec(`${T}.editor.importFiles()`);
-      await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'My library')?.click()`);
+      await exec(
+        `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'My library' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+      );
     };
     const baseFolders = await cacheFolders();
     const baseNames = await names();
@@ -2083,7 +2223,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const items = (type: string): Promise<number> =>
       exec<number>(`${T}.editor.activeShort().tracks.flatMap((t) => t.items).filter((i) => i.type === ${JSON.stringify(type)}).length`);
     const tab = async (label: string): Promise<void> => {
-      await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(label)})?.click()`);
+      await exec(
+        `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(label)} && b.getAttribute('aria-selected') !== 'true')?.click()`,
+      );
       await sleep(500);
     };
 
@@ -2689,7 +2831,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const cid = JSON.stringify(clip);
     const shortId = await exec<string>(`${T}.state().activeShortId`);
     await exec(`${T}.editor.select([${cid}], { linked: false }); ${T}.playback.seek(1e6)`);
-    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties')?.click()`);
+    await exec(
+      `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+    );
     await sleep(800);
     out['inspector'] = await exec<boolean>(`!!document.querySelector('[role=toolbar][aria-label="Mask tools"]')`);
 
@@ -2754,7 +2898,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       `${T}.editor.activeShort().tracks.filter((t) => t.kind === 'video').flatMap((t) => t.items).map((i) => ({ id: i.id, masks: i.masks.length, effects: i.effects.map((e) => e.type) }))`,
     );
     out['popOut'] = clips;
-    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties')?.click()`);
+    await exec(
+      `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+    );
     await sleep(500);
     await shot('18d-mask-popout-dark');
     out['popSpot'] = await effectSpot(shortId, 4.8e6, true);
@@ -2820,7 +2966,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await waitFor('timeline', `${T}.state().mode === 'timeline'`, 5000);
     await sleep(1200);
     out['shortLen'] = await shortLen();
-    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Music')?.click()`);
+    await exec(
+      `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Music' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+    );
     await waitFor('music panel', 'document.querySelector("input[aria-label=\\"Search music\\"]")', 3000);
     await sleep(300);
     await shot('19a-music-empty-dark');
@@ -2932,7 +3080,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       `(async () => { const t = ${T}.templates.findTemplate('talking-head'); await ${T}.templates.createShortFromTemplate(t, { ...${T}.templates.startingValues(t), main: { mediaId: ${id}, sourceIn: 0 } }); })()`,
     );
     await sleep(1500);
-    await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Music')?.click()`);
+    await exec(
+      `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Music' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+    );
     await sleep(500);
     const origShortId = await exec<string>(`${T}.state().doc.project.shorts[0].id`);
     const idsBefore = await audioIds();
@@ -2984,6 +3134,10 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(800);
     // Start from the dark theme.
     await exec(`localStorage.setItem('clipper.theme', 'dark')`);
+    await exec(`localStorage.removeItem('clipper.libraryOpen')`);
+    await exec(
+      `['transform','crop','masks','speed','audio','transition','effects','sound-effects','layout','text','text-look','animation','placement','card','preset','frame','template'].forEach((id) => localStorage.setItem('clipper.section.' + id, '1'))`,
+    );
     wc.reload();
     await new Promise<void>((r) => wc.once('did-finish-load', () => r()));
     await waitFor('test hooks', `${T}`, 10_000);
@@ -3158,13 +3312,17 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
           );
         await exec(`${T}.editor.addTextFromPreset(${T}.core.textPreset('hook-bold'), 0); ${T}.playback.seek(1.2e6)`);
         await sleep(900);
-        await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties')?.click()`);
+        await exec(
+          `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+        );
         await sleep(300);
         await shot('08d-text-inspector-dark');
         await exec(
           `${T}.editor.addEffectTo('punch-in', 0, ${JSON.stringify(clipId)}); ${T}.editor.select([${JSON.stringify(clipId)}], { linked: false }); ${T}.playback.seek(4.2e6)`,
         );
-        await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties')?.click()`);
+        await exec(
+          `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+        );
         await sleep(900);
         await shot('08e-effects-inspector-dark');
         report['style'] = await exec(
@@ -3181,7 +3339,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
         report['templates'] = await templatesFlow();
         report['masks'] = await masksFlow(video.id);
         report['music'] = await musicFlow(video.id);
-        await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'My library')?.click()`);
+        await exec(
+          `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'My library' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+        );
       }
     }
 

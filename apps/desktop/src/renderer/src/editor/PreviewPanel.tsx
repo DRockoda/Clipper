@@ -1,6 +1,6 @@
 import { contentGhostShort, frameShape, shortDuration, sourceViewShort, type Short } from '@clipper/core';
 import { cn, IconButton, Panel, Tooltip } from '@clipper/ui';
-import { Grid2x2, RectangleHorizontal, RectangleVertical, Square } from 'lucide-react';
+import { Grid2x2, Maximize, RectangleHorizontal, RectangleVertical, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { sourceShort, stableResolver } from '../engine/source-short';
 import { TimelinePlayer } from '../engine/timeline-player';
@@ -25,6 +25,9 @@ import {
 import { NumberField, Segmented, useElementSize } from './common';
 import { LayoutWindows, SourceRects, useLayoutItem } from './LayoutOverlay';
 import { MaskOverlay } from './MaskOverlay';
+import { ShapeButton, ShapeDrawLayer } from './shape-tool';
+import { ShortNameTag } from './ShortNameTag';
+import { useStageView } from './stage-view';
 import { setShortFormat, showCanvasOptions } from '../state/templates';
 import { openContextMenu, type ContextMenuItem } from './ContextMenu';
 import { PhonePreview } from './PhonePreview';
@@ -32,6 +35,13 @@ import { PlaybackBar } from './PlaybackBar';
 import { useColourUi, withoutGrade } from '../state/colour-ui';
 import { hasSafeZoneLook, SafeZones } from './SafeZones';
 import { TransformOverlay } from './TransformOverlay';
+
+/** Room kept round a fitted canvas, in pixels (the top holds the short's name). */
+const STAGE_PAD_X = 16;
+const STAGE_PAD_TOP = 32;
+const STAGE_PAD_BOTTOM = 12;
+/** The fitted canvas sits this far under the stage's middle, to leave the name its room. */
+const STAGE_SHIFT = (STAGE_PAD_TOP - STAGE_PAD_BOTTOM) / 2;
 
 /** The short (or source clip) the preview shows, and the key its playhead is remembered under. */
 export function usePreviewTarget(): { short: Short | null; key: string | null; mode: EditorMode } {
@@ -135,13 +145,19 @@ export function PreviewPanel() {
     }
   }, [shown, resolver, key]);
 
-  // Fit the frame into the stage; render at screen resolution × playback quality.
-  const display = useMemo(() => {
+  // Fit the frame into the stage, with room above it for the short's name; zoom works on from there.
+  const fit = useMemo(() => {
     if (!shown) return { width: 0, height: 0 };
     const aspect = shown.canvas.width / shown.canvas.height;
-    const height = Math.max(0, Math.min(stage.height, stage.width / aspect));
-    return { width: Math.round(height * aspect), height: Math.round(height) };
+    const height = Math.max(0, Math.min(stage.height - STAGE_PAD_TOP - STAGE_PAD_BOTTOM, (stage.width - 2 * STAGE_PAD_X) / aspect));
+    return { width: height * aspect, height };
   }, [shown, stage.width, stage.height]);
+  const { view, moved, startPan, reset } = useStageView(stageRef, fit, key, STAGE_SHIFT);
+  const display = { width: Math.round(fit.width * view.zoom), height: Math.round(fit.height * view.zoom) };
+  const origin = {
+    left: Math.round((stage.width - display.width) / 2 + view.x),
+    top: Math.round((stage.height - display.height) / 2 + STAGE_SHIFT + view.y),
+  };
 
   useEffect(() => {
     const player = playerRef.current;
@@ -207,8 +223,10 @@ export function PreviewPanel() {
     >
       <div
         ref={stageRef}
-        className="relative m-3 flex min-h-0 flex-1 items-center justify-center"
+        className="relative min-h-0 flex-1 overflow-hidden bg-pasteboard"
         data-preview-stage
+        data-zoom={view.zoom}
+        onPointerDownCapture={startPan}
         // The empty space round the picture (as in Photoshop's pasteboard): clicking it opens the canvas settings.
         onPointerDown={(e) => {
           if (e.button === 0 && e.target === e.currentTarget && mode === 'timeline' && short) showCanvasOptions();
@@ -218,7 +236,15 @@ export function PreviewPanel() {
           openContextMenu(e.clientX, e.clientY, previewMenu(shapeZones, zone?.id ?? null, safeZones, quality, !!short));
         }}
       >
-        <div className="relative bg-canvas shadow-panel" style={{ width: display.width, height: display.height }}>
+        {short && mode === 'timeline' && display.width > 0 && (
+          <ShortNameTag
+            short={short}
+            left={Math.max(4, origin.left)}
+            top={Math.max(2, origin.top - 28)}
+            maxWidth={Math.max(180, display.width)}
+          />
+        )}
+        <div className="absolute bg-canvas shadow-panel" style={{ ...origin, width: display.width, height: display.height }}>
           <canvas ref={canvasRef} data-preview className="block size-full" />
           {!short && (
             <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-white/60">
@@ -242,6 +268,23 @@ export function PreviewPanel() {
             <LayoutWindows short={short} item={layoutItem} width={display.width} height={display.height} />
           )}
         </div>
+        {short && mode === 'timeline' && !editingItem && !maskOverlay && (
+          <>
+            <ShapeDrawLayer shortId={short.id} canvas={short.canvas} picture={{ ...origin, ...display }} />
+            <ShapeButton />
+          </>
+        )}
+        {moved && (
+          <button
+            type="button"
+            onClick={reset}
+            title="Fit the canvas to the window again (scroll to zoom, drag with the middle button to move)"
+            className="tabular absolute right-3 bottom-3 z-10 flex h-8 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 text-xs font-semibold text-text shadow-panel hover:bg-surface-3"
+            data-reset-view
+          >
+            <Maximize size={13} /> {Math.round(view.zoom * 100)}% · Reset
+          </button>
+        )}
       </div>
       {mode === 'source' && short && <SourceScrubber short={short} />}
       <PlaybackBar short={short} />

@@ -31,8 +31,9 @@ import {
   useLayoutEdit,
 } from '../../state/layout-edit';
 import { openSideTab } from '../SidePanel';
-import { NumberField, SectionTitle, Segmented } from '../common';
-import { EaseControl, KeyedNumber, SliderGesture, useItemEdit, useLocalTime, BlurFillControls } from './fields';
+import { NumberField, Segmented } from '../common';
+import { ColorField, Row, Section, SliderRow } from '../controls';
+import { EaseControl, KeyedNumber, useItemEdit, useLocalTime, BlurFillControls } from './fields';
 
 /** Colours that tell the speakers' rectangles apart (the same on the source frame, the canvas and here). */
 export const REGION_COLORS = ['#6e4fff', '#31c48d', '#f5a524', '#f05252', '#3f83f8', '#e74694', '#14b8a6', '#a3a3a3'];
@@ -74,19 +75,19 @@ export function LayoutSection({ item }: { item: VideoItem }) {
     edit.change(label, (it) => setLayoutParams(it, patch, canvas, source), final);
 
   return (
-    <section className="space-y-2" data-layout-section>
-      <SectionTitle
-        action={
-          layout && (
-            <IconButton label="Reset layout" size="sm" onClick={() => resetAllFrames(item.id)}>
-              <RotateCcw size={13} />
-            </IconButton>
-          )
-        }
-      >
-        {layout ? `Layout: ${layoutLabel(layout)}` : 'Layout'}
-      </SectionTitle>
-
+    <Section
+      id="layout"
+      data-layout-section
+      defaultOpen={!!layout}
+      title={layout ? `Layout: ${layoutLabel(layout)}` : 'Layout'}
+      action={
+        layout && (
+          <IconButton label="Reset layout" size="sm" onClick={() => resetAllFrames(item.id)}>
+            <RotateCcw size={13} />
+          </IconButton>
+        )
+      }
+    >
       {!layout && (
         <>
           <p className="text-[11px] leading-snug text-subtle">
@@ -316,7 +317,7 @@ export function LayoutSection({ item }: { item: VideoItem }) {
           <BackgroundControls item={item} edit={edit} />
         </>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -340,47 +341,42 @@ function ArrangeControls({
   return (
     <div className="space-y-1.5">
       {twoWay && (
-        <div className="flex items-center gap-2">
-          <span className="w-14 shrink-0 text-xs text-subtle">Split</span>
-          <SliderGesture
-            label="Split"
-            value={Math.round(p.split * 100)}
-            min={20}
-            max={80}
-            onStart={edit.start}
-            onChange={(v, final) => params({ split: v / 100 }, 'Split', final)}
-          />
-          <span className="tabular w-10 shrink-0 text-right text-xs text-muted">{Math.round(p.split * 100)}%</span>
-        </div>
+        <SliderRow
+          label="Split"
+          value={Math.round(p.split * 100)}
+          min={20}
+          max={80}
+          suffix="%"
+          def={50}
+          onStart={edit.start}
+          onChange={(v, final) => params({ split: v / 100 }, 'Split', final)}
+        />
       )}
       {mode !== 'pip' && (
         <>
-          <div className="grid grid-cols-2 gap-1.5">
-            <NumberField
-              label="Gap"
-              suffix="px"
-              value={p.gap}
-              min={0}
-              max={200}
-              step={2}
-              digits={0}
-              onScrubStart={edit.start}
-              onChange={(v, final) => params({ gap: v }, 'Gap', final)}
-            />
-            <NumberField
-              label="Line"
-              suffix="px"
-              value={p.divider?.width ?? 0}
-              min={0}
-              max={40}
-              step={1}
-              digits={0}
-              onScrubStart={edit.start}
-              onChange={(v, final) =>
-                params({ divider: v > 0 ? { width: v, color: p.divider?.color ?? '#ffffff' } : null }, 'Divider', final)
-              }
-            />
-          </div>
+          <SliderRow
+            label="Gap"
+            value={p.gap}
+            min={0}
+            max={200}
+            step={2}
+            suffix="px"
+            def={0}
+            onStart={edit.start}
+            onChange={(v, final) => params({ gap: v }, 'Gap', final)}
+          />
+          <SliderRow
+            label="Line"
+            value={p.divider?.width ?? 0}
+            min={0}
+            max={40}
+            suffix="px"
+            def={0}
+            onStart={edit.start}
+            onChange={(v, final) =>
+              params({ divider: v > 0 ? { width: v, color: p.divider?.color ?? '#ffffff' } : null }, 'Divider', final)
+            }
+          />
           {p.divider && (
             <ColorRow
               label="Line colour"
@@ -392,39 +388,34 @@ function ArrangeControls({
       )}
       {mode === 'pip' && (
         <>
-          <div className="flex items-center gap-2">
-            <span className="w-14 shrink-0 text-xs text-subtle">Corner</span>
+          <Row label="Corner">
             <Segmented<PipCorner>
-              className="flex-1"
+              className="w-full"
               value={p.pipCorner}
               onChange={(c) => params({ pipCorner: c, pipX: null, pipY: null }, 'Corner', true)}
               options={CORNERS.map((c) => ({ value: c.value, label: c.label, title: c.value.replace('-', ' ') }))}
             />
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-14 shrink-0 text-xs text-subtle">Size</span>
-            <SliderGesture
-              label="Window size"
-              value={Math.round(p.pipSize * 100)}
-              min={10}
-              max={90}
-              onStart={edit.start}
-              onChange={(v, final) => params({ pipSize: v / 100 }, 'Window size', final)}
-            />
-            <span className="tabular w-10 shrink-0 text-right text-xs text-muted">{Math.round(p.pipSize * 100)}%</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-14 shrink-0 text-xs text-subtle">Height</span>
-            <SliderGesture
-              label="Window height"
-              value={Math.round(p.pipAspect * 100)}
-              min={20}
-              max={300}
-              onStart={edit.start}
-              onChange={(v, final) => params({ pipAspect: v / 100 }, 'Window height', final)}
-            />
-            <span className="tabular w-10 shrink-0 text-right text-xs text-muted">{Math.round(p.pipAspect * 100)}%</span>
-          </div>
+          </Row>
+          <SliderRow
+            label="Size"
+            name="Window size"
+            value={Math.round(p.pipSize * 100)}
+            min={10}
+            max={90}
+            suffix="%"
+            onStart={edit.start}
+            onChange={(v, final) => params({ pipSize: v / 100 }, 'Window size', final)}
+          />
+          <SliderRow
+            label="Height"
+            name="Window height"
+            value={Math.round(p.pipAspect * 100)}
+            min={20}
+            max={300}
+            suffix="%"
+            onStart={edit.start}
+            onChange={(v, final) => params({ pipAspect: v / 100 }, 'Window height', final)}
+          />
           {p.pipX !== null && (
             <Button
               size="sm"
@@ -619,31 +610,29 @@ function BackgroundControls({ item, edit }: { item: VideoItem; edit: Edit }) {
         />
       )}
       {bg.type === 'blur' && (
-        <div className="flex items-center gap-2">
-          <span className="w-14 shrink-0 text-xs text-subtle">Darken</span>
-          <SliderGesture
-            label="Darken"
-            value={Math.round(bg.dim * 100)}
-            min={0}
-            max={100}
-            onStart={edit.start}
-            onChange={(v, final) => set({ ...bg, dim: v / 100 }, 'Darken', final)}
-          />
-        </div>
+        <SliderRow
+          label="Darken"
+          value={Math.round(bg.dim * 100)}
+          min={0}
+          max={100}
+          suffix="%"
+          def={25}
+          onStart={edit.start}
+          onChange={(v, final) => set({ ...bg, dim: v / 100 }, 'Darken', final)}
+        />
       )}
       {bg.type === 'color' && <ColorRow label="Colour" value={bg.color} onChange={(color) => set({ ...bg, color }, 'Background colour')} />}
       {bg.type === 'gradient' && (
         <>
           <ColorRow label="From" value={bg.from} onChange={(from) => set({ ...bg, from }, 'Gradient colour')} />
           <ColorRow label="To" value={bg.to} onChange={(to) => set({ ...bg, to }, 'Gradient colour')} />
-          <NumberField
+          <SliderRow
             label="Angle"
-            suffix="°"
             value={bg.angle}
             min={0}
             max={360}
-            digits={0}
-            onScrubStart={edit.start}
+            suffix="°"
+            onStart={edit.start}
             onChange={(angle, final) => set({ ...bg, angle }, 'Gradient angle', final)}
           />
         </>
@@ -653,21 +642,9 @@ function BackgroundControls({ item, edit }: { item: VideoItem; edit: Edit }) {
 }
 
 function ColorRow({ label, value, onChange }: { label: string; value: string; onChange: (c: string) => void }) {
-  return (
-    <label className="flex h-7 items-center gap-2 rounded-md border border-border bg-surface-2 px-2 text-xs">
-      <span className="flex-1 text-subtle">{label}</span>
-      <input
-        type="color"
-        value={value}
-        aria-label={label}
-        className="h-5 w-8 cursor-pointer bg-transparent"
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </label>
-  );
+  return <ColorField label={label} value={value} onChange={(c) => onChange(c)} />;
 }
 
-/** What a window is called in the list: the first is the main window, the others speakers or sections. */
 export function windowLabel(name: string, index: number): string {
   if (index === 0) return name === 'Face cam' ? name : 'Main window';
   if (!name || name === 'Window') return index === 1 ? 'Small window' : `Section ${index + 1}`;

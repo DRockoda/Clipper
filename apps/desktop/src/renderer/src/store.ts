@@ -25,7 +25,7 @@ const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
 function readTheme(): ThemeSource {
   const saved = localStorage.getItem(THEME_KEY);
-  return saved === 'dark' || saved === 'light' || saved === 'system' ? saved : 'dark';
+  return saved === 'dark' || saved === 'light' || saved === 'system' ? saved : 'light';
 }
 
 function resolve(theme: ThemeSource): 'dark' | 'light' {

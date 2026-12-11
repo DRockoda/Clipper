@@ -2,8 +2,8 @@ import { BrowserWindow, nativeTheme, shell } from 'electron';
 import { join } from 'node:path';
 
 const COLORS = {
-  dark: { bg: '#0d0e10', bar: '#15171a', symbol: '#a0a6ae' },
-  light: { bg: '#f3f4f6', bar: '#ffffff', symbol: '#565e69' },
+  dark: { bg: '#0f0f10', bar: '#19191b', symbol: '#b2b2b6' },
+  light: { bg: '#f5f5f5', bar: '#ffffff', symbol: '#5c5c5c' },
 };
 
 export const TITLE_BAR_HEIGHT = 40;

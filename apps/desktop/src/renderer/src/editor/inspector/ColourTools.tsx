@@ -5,6 +5,7 @@ import {
   effectDef,
   effectValues,
   encodeLut,
+  formatCurve,
   HSL_BANDS,
   parseCube,
   resolveStatic,
@@ -27,6 +28,7 @@ import { stableResolver } from '../../engine/source-short';
 import { useColourUi } from '../../state/colour-ui';
 import { applyGradeToAll, notify, useEditor } from '../../state/editor';
 import { Segmented } from '../common';
+import { GroupLabel, SliderRow } from '../controls';
 import { ColourWheel, CurveEditor } from './ColourControls';
 import { KeyframeButton, SliderGesture, useItemEdit, useLocalTime, type ItemEdit } from './fields';
 
@@ -46,6 +48,54 @@ const CHANNELS: Array<{ value: CurveChannel; label: string; colour: string }> = 
   { value: 'curveR', label: 'Red', colour: '#ff5a5f' },
   { value: 'curveG', label: 'Green', colour: '#4cc366' },
   { value: 'curveB', label: 'Blue', colour: '#4a9eff' },
+];
+
+/** Colour ramps behind the sliders that move a colour, so which way to drag is plain. */
+const TRACKS: Record<string, string> = {
+  temperature: 'linear-gradient(90deg, #4a8fe7, #d8d8d8, #f2a63b)',
+  tint: 'linear-gradient(90deg, #3fbf6b, #d8d8d8, #d65ab8)',
+  saturation: 'linear-gradient(90deg, #9a9a9a, #e5484d, #ffd60a, #46a758, #0090ff)',
+  vibrance: 'linear-gradient(90deg, #9a9a9a, #c98a8a, #46a758)',
+  hue: 'linear-gradient(90deg, #00c2c2, #3b5bff, #d03bd0, #e5484d, #ffb800, #46a758, #00c2c2)',
+  exposure: 'linear-gradient(90deg, #222, #888, #f4f4f4)',
+};
+
+/** One-click curves, for the curve of all channels. */
+const CURVE_PRESETS: Array<{ label: string; points: Array<[number, number]> }> = [
+  {
+    label: 'Contrast',
+    points: [
+      [0, 0],
+      [0.27, 0.19],
+      [0.73, 0.81],
+      [1, 1],
+    ],
+  },
+  {
+    label: 'Matte',
+    points: [
+      [0, 0.11],
+      [0.3, 0.3],
+      [0.75, 0.76],
+      [1, 0.95],
+    ],
+  },
+  {
+    label: 'Brighter',
+    points: [
+      [0, 0],
+      [0.5, 0.63],
+      [1, 1],
+    ],
+  },
+  {
+    label: 'Darker',
+    points: [
+      [0, 0],
+      [0.5, 0.37],
+      [1, 1],
+    ],
+  },
 ];
 
 /** Largest imported table kept in a project; bigger files are resampled to it. */
@@ -77,14 +127,15 @@ export function ColourToolBody({ item, effect }: { item: VideoItem; effect: Effe
 
   const num = (key: string): number => Number(values[key] ?? numberDef(key).default);
   const text = (key: string): string => String(values[key] ?? '');
-  const slider = (key: string, label = numberDef(key).label) => (
-    <GradeSlider key={key} item={item} path={path(key)} def={numberDef(key)} label={label} value={num(key)} edit={edit} />
+  const slider = (key: string, label = numberDef(key).label, track = TRACKS[key]) => (
+    <GradeSlider key={key} item={item} path={path(key)} def={numberDef(key)} label={label} value={num(key)} edit={edit} track={track} />
   );
 
   return (
     <div className="space-y-2" data-colour={tool}>
-      <div className="flex items-center justify-end gap-0.5">
+      <div className="flex items-center gap-0.5">
         {tool === 'colour-correction' && <AutoButton item={item} local={local} apply={(patch) => setNumbers('Auto colour', patch, true)} />}
+        <span className="flex-1" />
         <IconButton
           label="Hold to see the original"
           size="sm"
@@ -107,27 +158,50 @@ export function ColourToolBody({ item, effect }: { item: VideoItem; effect: Effe
 
       {tool === 'colour-correction' &&
         BASIC.map(([title, keys]) => (
-          <div key={title} className="space-y-1.5">
-            <div className="text-[11px] text-subtle">{title}</div>
+          <div key={title} className="space-y-1">
+            <GroupLabel>{title}</GroupLabel>
             {keys.map((k) => slider(k))}
           </div>
         ))}
       {tool === 'colour-curves' && <Curves text={text} start={edit.start} set={setText} />}
       {tool === 'colour-wheels' && (
-        <div className="space-y-3">
-          {WHEELS.map((w) => (
-            <div key={w.id} className="space-y-1.5">
-              <div className="text-center text-[11px] text-subtle">{w.label}</div>
-              <ColourWheel
-                label={w.label}
-                x={num(`${w.id}X`)}
-                y={num(`${w.id}Y`)}
-                onStart={edit.start}
-                onChange={(x, y, final) => setNumbers(`${w.label} colour`, { [`${w.id}X`]: x, [`${w.id}Y`]: y }, final)}
-              />
-              {slider(`${w.id}L`, 'Level')}
-            </div>
-          ))}
+        <div className="grid grid-cols-3 gap-2">
+          {WHEELS.map((w) => {
+            const level = numberDef(`${w.id}L`);
+            const value = num(`${w.id}L`);
+            return (
+              <div key={w.id} className="min-w-0 space-y-1">
+                <div className="text-center text-[11px] font-semibold text-muted">{w.label}</div>
+                <ColourWheel
+                  label={w.label}
+                  x={num(`${w.id}X`)}
+                  y={num(`${w.id}Y`)}
+                  onStart={edit.start}
+                  onChange={(x, y, final) => setNumbers(`${w.label} colour`, { [`${w.id}X`]: x, [`${w.id}Y`]: y }, final)}
+                />
+                <div className="flex items-center gap-1">
+                  <SliderGesture
+                    label={level.label}
+                    value={value * 100}
+                    min={level.min * 100}
+                    max={level.max * 100}
+                    step={1}
+                    onStart={edit.start}
+                    onChange={(v, final) => setNumbers(level.label, { [`${w.id}L`]: v / 100 }, final)}
+                  />
+                  <KeyframeButton item={item} path={path(`${w.id}L`)} edit={edit} label={level.label} />
+                </div>
+                <button
+                  type="button"
+                  className="tabular block w-full text-center text-[10px] text-subtle hover:text-text"
+                  title="Reset this range"
+                  onClick={() => setNumbers(`Reset ${w.label}`, { [`${w.id}X`]: 0, [`${w.id}Y`]: 0, [`${w.id}L`]: 0 }, true)}
+                >
+                  Level {Math.round(value * 100)} · reset
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
       {tool === 'colour-hsl' && <Hsl slider={slider} />}
@@ -150,6 +224,7 @@ function GradeSlider({
   label,
   value,
   edit,
+  track,
 }: {
   item: VideoItem;
   path: string;
@@ -157,35 +232,26 @@ function GradeSlider({
   label: string;
   value: number;
   edit: ItemEdit<VideoItem>;
+  track?: string;
 }) {
   const { local } = useLocalTime(item);
   const scale = def.unit === 'percent' ? 100 : 1;
   const set = (v: number, final: boolean): void => edit.change(def.label, (it) => setPropertyValue(it, path, local, v), final);
-  const shown = def.unit === 'percent' ? `${Math.round(value * 100)}` : def.unit === 'deg' ? `${Math.round(value)}°` : value.toFixed(2);
   return (
-    <div className="flex items-center gap-2">
-      <button
-        type="button"
-        className="w-[72px] shrink-0 truncate text-left text-xs text-subtle hover:text-text"
-        title={`${label} (click to reset)`}
-        onClick={() => value !== def.default && set(def.default, true)}
-      >
-        {label}
-      </button>
-      <SliderGesture
-        label={def.label}
-        value={value * scale}
-        min={def.min * scale}
-        max={def.max * scale}
-        step={(def.step ?? 0.01) * scale}
-        onStart={edit.start}
-        onChange={(v, final) => set(v / scale, final)}
-      />
-      <span className={cn('tabular w-9 shrink-0 text-right text-[11px]', value === def.default ? 'text-subtle' : 'text-text')}>
-        {shown}
-      </span>
-      <KeyframeButton item={item} path={path} edit={edit} label={def.label} />
-    </div>
+    <SliderRow
+      label={label}
+      name={def.label}
+      value={value * scale}
+      min={def.min * scale}
+      max={def.max * scale}
+      step={(def.step ?? 0.01) * scale}
+      suffix={def.unit === 'deg' ? '°' : undefined}
+      def={def.default * scale}
+      track={track}
+      onStart={edit.start}
+      onChange={(v, final) => set(v / scale, final)}
+      after={<KeyframeButton item={item} path={path} edit={edit} label={def.label} />}
+    />
   );
 }
 
@@ -201,7 +267,7 @@ function Curves({
   const [channel, setChannel] = useState<CurveChannel>(CURVE_CHANNELS[0]);
   const current = CHANNELS.find((c) => c.value === channel)!;
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <Segmented<CurveChannel> value={channel} onChange={setChannel} options={CHANNELS} />
       <CurveEditor
         key={channel}
@@ -211,8 +277,22 @@ function Curves({
         onStart={start}
         onChange={(v, final) => set(`${current.label} curve`, { [channel]: v }, final)}
       />
+      {channel === CURVE_CHANNELS[0] && (
+        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Ready-made curves">
+          {CURVE_PRESETS.map((p) => (
+            <Button
+              key={p.label}
+              size="sm"
+              className="px-0"
+              onClick={() => set(`${p.label} curve`, { [channel]: formatCurve(p.points.map(([x, y]) => ({ x, y }))) }, true)}
+            >
+              {p.label}
+            </Button>
+          ))}
+        </div>
+      )}
       <div className="flex items-center justify-between gap-2 text-[11px] text-subtle">
-        <span>Press to add a point, double-click to remove it.</span>
+        <span>Drag to shape. Double-click a point to remove it.</span>
         <Button
           size="sm"
           variant="ghost"
@@ -229,11 +309,13 @@ function Curves({
   );
 }
 
-function Hsl({ slider }: { slider: (key: string, label?: string) => ReactNode }) {
+function Hsl({ slider }: { slider: (key: string, label?: string, track?: string) => ReactNode }) {
   const [band, setBand] = useState<HslBand>('red');
+  const current = HSL_BANDS.find((b) => b.id === band)!;
+  const hue = (shift: number): string => `hsl(${(current.hue + shift + 360) % 360} 70% 52%)`;
   return (
-    <div className="space-y-2">
-      <div className="flex justify-between" role="radiogroup" aria-label="Colour to change">
+    <div className="space-y-1.5">
+      <div className="flex justify-between pb-1" role="radiogroup" aria-label="Colour to change">
         {HSL_BANDS.map((b) => (
           <button
             key={b.id}
@@ -242,15 +324,15 @@ function Hsl({ slider }: { slider: (key: string, label?: string) => ReactNode })
             aria-checked={band === b.id}
             aria-label={b.label}
             title={b.label}
-            className={cn('size-6 rounded-full border-2', band === b.id ? 'border-text' : 'border-transparent')}
+            className={cn('size-6 rounded-full', band === b.id && 'ring-2 ring-accent ring-offset-2 ring-offset-surface')}
             style={{ background: b.swatch }}
             onClick={() => setBand(b.id)}
           />
         ))}
       </div>
-      {slider(`hsl_${band}_h`, 'Hue')}
-      {slider(`hsl_${band}_s`, 'Saturation')}
-      {slider(`hsl_${band}_l`, 'Lightness')}
+      {slider(`hsl_${band}_h`, 'Hue', `linear-gradient(90deg, ${hue(-40)}, ${hue(0)}, ${hue(40)})`)}
+      {slider(`hsl_${band}_s`, 'Saturation', `linear-gradient(90deg, #9a9a9a, ${current.swatch})`)}
+      {slider(`hsl_${band}_l`, 'Lightness', `linear-gradient(90deg, #222, ${current.swatch}, #f4f4f4)`)}
     </div>
   );
 }
@@ -333,8 +415,8 @@ function AutoButton({ item, local, apply }: { item: VideoItem; local: number; ap
     }
   };
   return (
-    <IconButton label="Auto correct" size="sm" disabled={busy} onClick={() => void run()}>
-      <Wand2 size={13} />
-    </IconButton>
+    <Button size="sm" variant="primary" aria-label="Auto correct" icon={<Wand2 size={13} />} disabled={busy} onClick={() => void run()}>
+      Auto
+    </Button>
   );
 }

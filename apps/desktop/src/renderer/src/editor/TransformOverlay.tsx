@@ -1,10 +1,10 @@
 import {
   animatedLayer,
+  cardData,
   fitSize,
   hitTestLayer,
   itemEnd,
   layerCorners,
-  layerGeometry,
   setPropertyValue,
   updateItem,
   valueAt,
@@ -16,11 +16,11 @@ import {
   type VideoItem,
   type VisualItem,
 } from '@clipper/core';
-import { rasterizeStyledText } from '@clipper/render';
 import { cn } from '@clipper/ui';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { beginGesture, endGesture, previewShortGesture, select, useEditor } from '../state/editor';
 import { usePlayback } from '../state/playback';
+import { clearMeasured, itemGeometry } from './geometry';
 
 /** Screen pixels within which a layer snaps to a guide. */
 const SNAP_PX = 6;
@@ -29,7 +29,8 @@ type Drag =
   | { kind: 'move'; x0: number; y0: number; item: VisualItem; local: Micros }
   | { kind: 'scale'; item: VisualItem; local: Micros; d0: number }
   | { kind: 'rotate'; item: VisualItem; local: Micros; a0: number }
-  | { kind: 'crop'; item: VideoItem; local: Micros; edge: Edge; x0: number; y0: number };
+  | { kind: 'crop'; item: VideoItem; local: Micros; edge: Edge; x0: number; y0: number }
+  | { kind: 'size'; item: TextItem; local: Micros; edge: Edge; x0: number; y0: number; g0: LayerGeometry };
 
 type Edge = 'left' | 'right' | 'top' | 'bottom';
 const EDGES: Edge[] = ['top', 'right', 'bottom', 'left'];
@@ -53,21 +54,6 @@ function writeValues<T extends VisualItem>(item: T, local: Micros, values: Recor
   let next = item;
   for (const [path, v] of Object.entries(values)) next = setPropertyValue(next, path, local, v);
   return next;
-}
-
-// Text size at scale 1 on a 1080-wide frame, by content and style. Measured once (at half size) per look.
-const TEXT_PX = 0.5;
-const textSizes = new Map<string, { width: number; height: number }>();
-function textSize(item: TextItem): { width: number; height: number } {
-  const key = `${item.content}|${JSON.stringify(item.style)}`;
-  let size = textSizes.get(key);
-  if (!size) {
-    const r = rasterizeStyledText({ content: item.content, style: item.style, pxScale: TEXT_PX });
-    size = { width: r.width / TEXT_PX, height: r.height / TEXT_PX };
-    if (textSizes.size > 200) textSizes.clear();
-    textSizes.set(key, size);
-  }
-  return size;
 }
 
 /** Visible picture and text items at `time`, bottom track (V1) to top. */
@@ -98,7 +84,7 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
   // Text measured before its font arrived is the wrong size: measure again once fonts load.
   useEffect(() => {
     const onFonts = (): void => {
-      textSizes.clear();
+      clearMeasured();
       refresh();
     };
     document.fonts.addEventListener('loadingdone', onFonts);
@@ -112,33 +98,8 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
   };
 
   /** Where the item is drawn at item-local time: keyframes and motion effects applied. */
-  const geometryAt = (item: VisualItem, local: Micros): LayerGeometry => {
-    const anim = animatedLayer(item, local, short.canvas);
-    let g: LayerGeometry;
-    if (item.type === 'video' && item.layout) {
-      // A layout clip is a canvas-sized picture; its windows have their own handles (LayoutWindows).
-      g = layerGeometry(box, box, { transform: anim.transform, crop: anim.crop, fit: 'fill' });
-    } else if (item.type === 'video') {
-      g = layerGeometry(box, sourceSize(item), { transform: anim.transform, crop: anim.crop, fit: item.fit });
-    } else {
-      const k = (width / 1080) * anim.transform.scale;
-      const size = textSize(item);
-      g = layerGeometry(
-        box,
-        { width: 1, height: 1 },
-        { transform: anim.transform, crop: { left: 0, top: 0, right: 0, bottom: 0 }, fit: 'fit' },
-      );
-      g = { ...g, width: size.width * k, height: size.height * k };
-    }
-    if (anim.shift.x || anim.shift.y) {
-      const sx = anim.shift.x * g.width;
-      const sy = anim.shift.y * g.height;
-      const cos = Math.cos(g.rotation);
-      const sin = Math.sin(g.rotation);
-      g = { ...g, cx: g.cx + sx * cos - sy * sin, cy: g.cy + sx * sin + sy * cos };
-    }
-    return g;
-  };
+  const geometryAt = (item: VisualItem, local: Micros): LayerGeometry =>
+    itemGeometry(item, local, box, short.canvas, item.type === 'video' ? sourceSize(item) : box);
 
   const visuals = visibleItems(short, time);
   // The selected layer on top, if any is on screen now.
@@ -165,6 +126,8 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
       if (target === 'rotate') drag.current = { kind: 'rotate', item: selected, local, a0: Math.atan2(p.y - g.cy, p.x - g.cx) };
       else if (target.startsWith('crop-') && selected.type === 'video')
         drag.current = { kind: 'crop', item: selected, local, edge: target.slice(5) as Edge, x0: p.x, y0: p.y };
+      else if (target.startsWith('size-') && selected.type === 'text')
+        drag.current = { kind: 'size', item: selected, local, edge: target.slice(5) as Edge, x0: p.x, y0: p.y, g0: g };
       else drag.current = { kind: 'scale', item: selected, local, d0: Math.max(1, Math.hypot(p.x - g.cx, p.y - g.cy)) };
     } else {
       // Topmost visible layer under the pointer.
@@ -213,6 +176,8 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
       apply(d.item, d.local, { 'transform.x': x, 'transform.y': y });
     } else if (d.kind === 'crop') {
       apply(d.item, d.local, cropDrag(d.item, d.local, d.edge, p.x - d.x0, p.y - d.y0));
+    } else if (d.kind === 'size') {
+      resizeShape(d, p.x - d.x0, p.y - d.y0, e.altKey);
     } else if (d.kind === 'scale') {
       const g0 = geometryAt(d.item, d.local);
       const dist = Math.hypot(p.x - g0.cx, p.y - g0.cy);
@@ -232,7 +197,32 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
     const d = drag.current;
     drag.current = null;
     setGuides({ x: null, y: null });
-    if (d) endGesture({ move: 'Move', scale: 'Scale', rotate: 'Rotate', crop: 'Crop' }[d.kind]);
+    if (d) endGesture({ move: 'Move', scale: 'Scale', rotate: 'Rotate', crop: 'Crop', size: 'Resize shape' }[d.kind]);
+  };
+
+  /** Drags one side of a shape: its width or height changes, the opposite side stays (with Alt, the middle does). */
+  const resizeShape = (d: Extract<Drag, { kind: 'size' }>, dx: number, dy: number, fromMiddle: boolean): void => {
+    const horizontal = d.edge === 'left' || d.edge === 'right';
+    const sign = d.edge === 'left' || d.edge === 'top' ? -1 : 1;
+    const cos = Math.cos(d.g0.rotation);
+    const sin = Math.sin(d.g0.rotation);
+    const [ax, ay] = horizontal ? [cos, sin] : [-sin, cos];
+    const key = horizontal ? 'width' : 'height';
+    const units = Number(cardData(d.item.card!)[key]);
+    const pxPerUnit = (horizontal ? d.g0.width : d.g0.height) / units;
+    const grow = (sign * (dx * ax + dy * ay) * (fromMiddle ? 2 : 1)) / pxPerUnit;
+    const next = Math.min(4000, Math.max(4, Math.round(units + grow)));
+    const shift = fromMiddle ? 0 : (sign * (next - units) * pxPerUnit) / 2;
+    const base = baseTransform(d.item, d.local);
+    previewShortGesture((s) =>
+      updateItem<VisualItem>(s, d.item.id, () => {
+        const moved = writeValues(d.item, d.local, {
+          'transform.x': base.x + (shift * ax) / width,
+          'transform.y': base.y + (shift * ay) / height,
+        });
+        return { ...moved, card: { ...moved.card!, data: { ...moved.card!.data, [key]: next } } };
+      }),
+    );
   };
 
   /**
@@ -303,8 +293,10 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
   };
 
   const corners = g ? layerCorners(g) : null;
+  // The side handles crop a video and resize a shape.
+  const sides = selected?.type === 'video' ? 'crop' : selected?.type === 'text' && selected.card?.kind === 'shape' ? 'size' : null;
   const edgeMids =
-    corners && selected?.type === 'video'
+    corners && sides
       ? EDGES.map((edge, i) => ({
           edge,
           x: (corners[i]!.x + corners[(i + 1) % 4]!.x) / 2,
@@ -342,8 +334,8 @@ export function TransformOverlay({ short, width, height }: { short: Short; width
         edgeMids?.map((m) => (
           <div
             key={m.edge}
-            data-handle={`crop-${m.edge}`}
-            title="Drag to crop"
+            data-handle={`${sides}-${m.edge}`}
+            title={sides === 'crop' ? 'Drag to crop' : 'Drag to resize (Alt: from the middle)'}
             className={cn(
               'absolute -translate-1/2 rounded-sm border border-accent bg-white',
               m.edge === 'left' || m.edge === 'right' ? 'h-4 w-1.5' : 'h-1.5 w-4',

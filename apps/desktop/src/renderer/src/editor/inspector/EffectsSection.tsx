@@ -11,6 +11,7 @@ import {
   removeEffect,
   resolveStatic,
   updateEffect,
+  setStaticValue,
   type AudioItem,
   type Effect,
   type EffectsItem,
@@ -22,7 +23,8 @@ import { useState } from 'react';
 import { useContent } from '../../state/content';
 import { applyEffectPresetTo, applyEffectsToAll, copyEffects, hasCopiedEffects, pasteEffects, useEditor } from '../../state/editor';
 import { saveEffectPreset, usePresets } from '../../state/presets';
-import { SectionTitle } from '../common';
+import { Section } from '../controls';
+import { LookPicker } from './LookPicker';
 import { ColourToolBody } from './ColourTools';
 import { EaseControl, ParamField, useItemEdit } from './fields';
 import { NamePrompt } from './NamePrompt';
@@ -43,76 +45,72 @@ export function EffectsSection({ item, title = 'Effects' }: { item: EffectsItem;
   const shown = shownEffects(item);
 
   return (
-    <section>
-      <SectionTitle
-        action={
-          <span className="flex items-center">
-            {!sound && shown.length > 0 && (
-              <IconButton label="Save this stack as a preset" size="sm" onClick={() => setNaming(true)}>
-                <BookmarkPlus size={13} />
+    <Section
+      id={sound ? 'sound-effects' : 'effects'}
+      title={title}
+      action={
+        <span className="flex items-center">
+          {!sound && shown.length > 0 && (
+            <IconButton label="Save this stack as a preset" size="sm" onClick={() => setNaming(true)}>
+              <BookmarkPlus size={13} />
+            </IconButton>
+          )}
+          <Menu>
+            <MenuTrigger asChild>
+              <IconButton label={sound ? 'Add sound effect' : 'Add effect'} size="sm">
+                <Plus size={14} />
               </IconButton>
-            )}
-            <Menu>
-              <MenuTrigger asChild>
-                <IconButton label={sound ? 'Add sound effect' : 'Add effect'} size="sm">
-                  <Plus size={14} />
-                </IconButton>
-              </MenuTrigger>
-              <MenuContent align="end" className="max-h-96 overflow-y-auto">
-                <MenuItem disabled={item.effects.length === 0} onSelect={() => copyEffects(item.id)}>
-                  Copy effects
-                </MenuItem>
-                <MenuItem disabled={!hasCopiedEffects()} onSelect={() => pasteEffects(item.id)}>
-                  Paste effects
-                </MenuItem>
-                {!sound && <MenuItem onSelect={() => applyEffectsToAll(item.id)}>Put these on every clip</MenuItem>}
-                <MenuSeparator />
-                {!sound && presets.length > 0 && (
-                  <>
-                    <MenuLabel>My presets</MenuLabel>
-                    {presets.map((p) => (
-                      <MenuItem key={p.id} onSelect={() => applyEffectPresetTo(p, 0, item.id)}>
-                        {p.name}
+            </MenuTrigger>
+            <MenuContent align="end" className="max-h-96 overflow-y-auto">
+              <MenuItem disabled={item.effects.length === 0} onSelect={() => copyEffects(item.id)}>
+                Copy effects
+              </MenuItem>
+              <MenuItem disabled={!hasCopiedEffects()} onSelect={() => pasteEffects(item.id)}>
+                Paste effects
+              </MenuItem>
+              {!sound && <MenuItem onSelect={() => applyEffectsToAll(item.id)}>Put these on every clip</MenuItem>}
+              <MenuSeparator />
+              {!sound && presets.length > 0 && (
+                <>
+                  <MenuLabel>My presets</MenuLabel>
+                  {presets.map((p) => (
+                    <MenuItem key={p.id} onSelect={() => applyEffectPresetTo(p, 0, item.id)}>
+                      {p.name}
+                    </MenuItem>
+                  ))}
+                  <MenuSeparator />
+                </>
+              )}
+              {!sound && starters.length > 0 && (
+                <>
+                  <MenuLabel>Starter presets</MenuLabel>
+                  {starters.map((p) => (
+                    <MenuItem key={p.id} onSelect={() => applyEffectPresetTo(p, 0, item.id)}>
+                      {p.name}
+                    </MenuItem>
+                  ))}
+                  <MenuSeparator />
+                </>
+              )}
+              {EFFECT_CATEGORIES.map((c) => {
+                const defs = available.filter((d) => d.category === c.id);
+                if (!defs.length) return null;
+                return (
+                  <div key={c.id}>
+                    <MenuLabel>{c.label}</MenuLabel>
+                    {defs.map((d) => (
+                      <MenuItem key={d.type} onSelect={() => edit.change(`Add ${d.name}`, (it) => addEffect(it, newEffect(d.type)), true)}>
+                        {d.name}
                       </MenuItem>
                     ))}
-                    <MenuSeparator />
-                  </>
-                )}
-                {!sound && starters.length > 0 && (
-                  <>
-                    <MenuLabel>Starter presets</MenuLabel>
-                    {starters.map((p) => (
-                      <MenuItem key={p.id} onSelect={() => applyEffectPresetTo(p, 0, item.id)}>
-                        {p.name}
-                      </MenuItem>
-                    ))}
-                    <MenuSeparator />
-                  </>
-                )}
-                {EFFECT_CATEGORIES.map((c) => {
-                  const defs = available.filter((d) => d.category === c.id);
-                  if (!defs.length) return null;
-                  return (
-                    <div key={c.id}>
-                      <MenuLabel>{c.label}</MenuLabel>
-                      {defs.map((d) => (
-                        <MenuItem
-                          key={d.type}
-                          onSelect={() => edit.change(`Add ${d.name}`, (it) => addEffect(it, newEffect(d.type)), true)}
-                        >
-                          {d.name}
-                        </MenuItem>
-                      ))}
-                    </div>
-                  );
-                })}
-              </MenuContent>
-            </Menu>
-          </span>
-        }
-      >
-        {title}
-      </SectionTitle>
+                  </div>
+                );
+              })}
+            </MenuContent>
+          </Menu>
+        </span>
+      }
+    >
       {naming && (
         <NamePrompt
           placeholder="Preset name"
@@ -147,7 +145,7 @@ export function EffectsSection({ item, title = 'Effects' }: { item: EffectsItem;
           />
         ))}
       </ul>
-    </section>
+    </Section>
   );
 }
 
@@ -200,8 +198,8 @@ function EffectRow({
   const allCut = masks.length > 0 && masks.every((m) => m.cut || !m.enabled);
 
   return (
-    <li className={cn('rounded-md border border-border', !effect.enabled && 'opacity-60')}>
-      <div className="flex h-8 items-center gap-1 pr-1 pl-1.5">
+    <li className={cn('overflow-hidden rounded-xl border border-border bg-surface', !effect.enabled && 'opacity-60')}>
+      <div className="flex h-9 items-center gap-1 pr-1 pl-2">
         <button
           type="button"
           aria-label={open ? 'Collapse' : 'Expand'}
@@ -251,7 +249,7 @@ function EffectRow({
         </IconButton>
       </div>
       {open && def && (def.params.length > 0 || scopable) && (
-        <div className="space-y-1.5 border-t border-border p-2">
+        <div className="space-y-2 border-t border-border p-2.5">
           {scopable && (
             <label className="flex h-7 items-center gap-2 rounded-md border border-border bg-surface-2 pl-2 text-xs">
               <span className="shrink-0 text-subtle">Applies to</span>
@@ -292,6 +290,18 @@ function EffectRow({
           )}
           {isColourTool(def.type) && item.type === 'video' ? (
             <ColourToolBody item={item} effect={effect} />
+          ) : def.type === 'filter' ? (
+            <>
+              <LookPicker
+                value={String(values['preset'])}
+                onChange={(look) => edit.change('Filter', (it) => setStaticValue(it, `effects.${effect.id}.preset`, look), true)}
+              />
+              {def.params
+                .filter((p) => p.key !== 'preset')
+                .map((p) => (
+                  <ParamField key={p.key} def={p} item={item} path={`effects.${effect.id}.${p.key}`} value={values[p.key]!} edit={edit} />
+                ))}
+            </>
           ) : (
             def.params.map((p) => (
               <ParamField key={p.key} def={p} item={item} path={`effects.${effect.id}.${p.key}`} value={values[p.key]!} edit={edit} />
