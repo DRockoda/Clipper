@@ -239,7 +239,8 @@ export function creditOf(track: MusicTrack, kind: MusicKind): MusicCredit {
  * Adds a track to the project: downloaded, imported with its credit, and (with `to: 'timeline'`) placed on the
  * active short at the playhead. Music goes under the voice and ends with the short; an effect plays whole.
  */
-export async function addTrack(track: MusicTrack, to: 'timeline' | 'media'): Promise<void> {
+/** `at`: where on the timeline (in microseconds) when it was dropped there; otherwise at the playhead. */
+export async function addTrack(track: MusicTrack, to: 'timeline' | 'media', at?: number): Promise<void> {
   if (!useEditor.getState().doc) return notify('Open or create a project first.', 'error');
   if (get().adding.includes(track.id)) return;
   if (!track.canUse)
@@ -265,8 +266,7 @@ export async function addTrack(track: MusicTrack, to: 'timeline' | 'media'): Pro
       const media = p.media.map((m) => (m.id === asset.id ? withCredit : m));
       const target = wantTimeline ? p.shorts.find((s) => s.id === short?.id) : undefined;
       if (!target) return { ...p, media };
-      const at = shortTime(target.id);
-      const r = placeAudioTrack(target, { media: withCredit, at, kind, shortEnd: shortDuration(target) });
+      const r = placeAudioTrack(target, { media: withCredit, at: at ?? shortTime(target.id), kind, shortEnd: shortDuration(target) });
       placed.id = r.id;
       return replaceShort({ ...p, media }, r.short);
     });

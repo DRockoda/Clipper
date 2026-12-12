@@ -6,6 +6,7 @@ import { deleteShort, duplicateShort, setActiveShort, setMode, updateShort, useE
 import { openContextMenu } from './ContextMenu';
 import { useApp } from '../store';
 import { useActiveProfile } from '../state/profiles';
+import { phoneReturn, setPhonePreview, usePhonePreview } from '../state/phone-preview';
 import { addShortWithProfile, newShortFromProfile } from '../state/templates';
 import { formatDuration } from './common';
 import { SHORT_DRAG_TYPE } from './drag-types';
@@ -113,7 +114,10 @@ function ShortRow({ short, active, current }: { short: Short; active: boolean; c
   );
 }
 
-/** The play button on a short: opens it and plays it from the start of its range (or pauses it when it is playing). */
+/**
+ * The play button on a short: opens the phone preview on it, so the short is seen as it will look on a phone, and plays it
+ * from the start of its range. Closing the window puts the editor back as it was.
+ */
 function playShort(short: Short, playing: boolean): void {
   if (playing) {
     pause();
@@ -121,7 +125,10 @@ function playShort(short: Short, playing: boolean): void {
   }
   const { start, end } = shortRange(short);
   const wasCurrent = usePlayback.getState().contextKey === `short:${short.id}`;
+  const before = useEditor.getState();
+  if (!usePhonePreview.getState().open) phoneReturn.to = { mode: before.mode, shortId: before.activeShortId };
   setActiveShort(short.id);
+  setPhonePreview({ open: true });
   // The preview switches to the short on the next frames; playing starts once it has.
   const go = (tries: number): void => {
     const ready = usePlayback.getState().contextKey === `short:${short.id}`;

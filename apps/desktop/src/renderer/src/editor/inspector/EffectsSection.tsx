@@ -197,7 +197,8 @@ function EffectRow({
   const allCut = masks.length > 0 && masks.every((m) => m.cut || !m.enabled);
 
   return (
-    <li className={cn('animate-rise overflow-hidden rounded-lg bg-surface-2', !effect.enabled && 'opacity-60')}>
+    // The card spans the diamonds' gutter too, so its fields have room (the diamonds sit inside it).
+    <li className={cn('animate-rise -mr-7 overflow-hidden rounded-lg bg-surface-2', !effect.enabled && 'opacity-60')}>
       <div className="flex h-9 items-center gap-1 pr-1 pl-2">
         <button
           type="button"
@@ -248,7 +249,7 @@ function EffectRow({
         </IconButton>
       </div>
       {open && def && (def.params.length > 0 || scopable) && (
-        <div className="space-y-2 border-t border-border p-2.5">
+        <div className="space-y-2 border-t border-border py-2.5 pr-[38px] pl-2.5">
           {scopable && (
             <label className="flex h-7 items-center gap-2 rounded-lg bg-surface-3 pl-2 text-xs">
               <span className="shrink-0 text-subtle">Applies to</span>

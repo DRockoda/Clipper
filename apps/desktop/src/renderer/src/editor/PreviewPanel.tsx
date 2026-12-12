@@ -14,7 +14,7 @@ import {
   Tooltip,
   Select,
 } from '@clipper/ui';
-import { Maximize, RectangleHorizontal, RectangleVertical, Square } from 'lucide-react';
+import { Check, Maximize, RectangleHorizontal, RectangleVertical, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { sourceShort, stableResolver } from '../engine/source-short';
 import { TimelinePlayer } from '../engine/timeline-player';
@@ -40,6 +40,7 @@ import { Segmented, useElementSize } from './common';
 import { ADD_DRAG_TYPE, takeAddDrop } from './drag-types';
 import { GuidesOverlay } from './GuidesOverlay';
 import { LayoutWindows, SourceRects, useLayoutItem } from './LayoutOverlay';
+import { WindowCapsules } from './inspector/LayoutSection';
 import { MaskOverlay } from './MaskOverlay';
 import { ShapeDrawLayer } from './shape-tool';
 import { ShortNameTag } from './ShortNameTag';
@@ -286,12 +287,32 @@ export function PreviewPanel() {
         {short && mode === 'timeline' && !editingItem && !maskOverlay && (
           <ShapeDrawLayer shortId={short.id} canvas={short.canvas} picture={{ ...origin, ...display }} />
         )}
+        {short && editingItem && (
+          // While frames are drawn: the windows to switch between (bottom left) and the way out (bottom right), on the stage, clear of the picture.
+          <>
+            <div className="absolute bottom-3 left-3 z-20 max-w-[60%]" data-keep-edit data-stage-windows>
+              <WindowCapsules item={editingItem} stage />
+            </div>
+            <button
+              type="button"
+              data-keep-edit
+              data-done-drawing
+              onClick={doneEditingSource}
+              className="absolute right-3 bottom-3 z-20 flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary shadow-panel hover:brightness-95"
+            >
+              <Check size={14} aria-hidden /> Done drawing
+            </button>
+          </>
+        )}
         {moved && (
           <button
             type="button"
             onClick={reset}
             title="Fit the canvas to the window again (scroll to zoom, drag with the middle button to move)"
-            className="tabular absolute right-3 bottom-3 z-10 flex h-8 items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-text shadow-panel hover:bg-surface-3"
+            className={cn(
+              'tabular absolute right-3 z-10 flex h-8 items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 text-xs font-semibold text-text shadow-panel hover:bg-surface-3',
+              editingItem ? 'bottom-16' : 'bottom-3',
+            )}
             data-reset-view
           >
             <Maximize size={13} /> {Math.round(view.zoom * 100)}% · Reset

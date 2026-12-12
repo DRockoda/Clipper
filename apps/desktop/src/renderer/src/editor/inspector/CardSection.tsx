@@ -1,7 +1,6 @@
 import { cardData, cardDef, cardSummary, setPath, type CardValue, type TextItem } from '@clipper/core';
 
-import { ColorField, Section, SliderRow, SwitchRow, SelectRow } from '../controls';
-import { NumberField } from '../common';
+import { ColorField, SlotNumber, Section, SliderRow, SwitchRow, SelectRow } from '../controls';
 import { SHAPE_PICKS } from '../shape-tool';
 import { FieldEditor } from '../FieldEditor';
 import { useItemEdit } from './fields';
@@ -61,7 +60,7 @@ function ShapeSettings({
   const shape = String(data['shape']);
   const number = (key: string): number => Number(data[key]);
   const size = (key: 'width' | 'height', label: string) => (
-    <NumberField
+    <SlotNumber
       label={label}
       value={number(key)}
       min={4}
@@ -80,7 +79,7 @@ function ShapeSettings({
           </option>
         ))}
       </SelectRow>
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="pair-grid gap-y-1.5">
         {size('width', 'Width')}
         {size('height', shape === 'line' ? 'Thickness' : 'Height')}
       </div>

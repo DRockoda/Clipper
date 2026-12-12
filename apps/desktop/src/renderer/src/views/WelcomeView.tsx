@@ -1,6 +1,8 @@
 import { Button, cn, IconButton, Kbd } from '@clipper/ui';
 import {
+  ArrowLeft,
   ArrowRight,
+  Check,
   FilePlus2,
   FolderOpen,
   History,
@@ -9,7 +11,9 @@ import {
   Link2,
   List,
   Play,
+  RotateCcw,
   Search,
+  Trash2,
   Upload,
   X,
   type LucideIcon,
@@ -17,7 +21,17 @@ import {
 import { useState, type CSSProperties } from 'react';
 import type { RecentProject, RecoverableProject } from '../../../shared/ipc';
 import { openSideTab } from '../editor/SidePanel';
-import { discardRecovery, importFiles, newProject, openProject, recoverProject, removeRecent, useEditor } from '../state/editor';
+import {
+  deleteRecents,
+  discardRecovery,
+  importFiles,
+  newProject,
+  openProject,
+  recoverProject,
+  removeRecent,
+  restoreRecents,
+  useEditor,
+} from '../state/editor';
 import { useApp } from '../store';
 
 type HomeView = 'grid' | 'list';
@@ -79,6 +93,8 @@ const stagger = (i: number): CSSProperties => ({ animationDelay: `${Math.min(i, 
 export function WelcomeView() {
   const recents = useEditor((s) => s.recents);
   const recoverable = useEditor((s) => s.recoverable);
+  const binned = useEditor((s) => s.bin.length);
+  const [showBin, setShowBin] = useState(false);
   const [view, setView] = useState<HomeView>(() => (localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'));
   const [query, setQuery] = useState('');
   const choose = (next: HomeView): void => {
@@ -119,64 +135,212 @@ export function WelcomeView() {
 
         {recoverable.length > 0 && <Recovery items={recoverable} />}
 
-        <section className="mt-7 pb-4">
-          <div className="mb-4 flex items-center gap-3">
-            <h2 className="text-xl font-semibold tracking-[-0.02em]">Recent projects</h2>
-            {recents.length > 0 && (
-              <>
-                <span className="tabular rounded-md bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent-text">
-                  {recents.length}
-                </span>
-                <span className="flex-1" />
-                <label className="flex h-9 w-56 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-xs focus-within:border-accent">
-                  <Search size={14} className="shrink-0 text-subtle" aria-hidden />
-                  <input
-                    aria-label="Search recent projects"
-                    placeholder="Search projects"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    className="min-w-0 flex-1 bg-transparent outline-none"
-                  />
-                </label>
-                <div
-                  role="group"
-                  aria-label="Show recent projects as"
-                  className="flex gap-0.5 rounded-lg border border-border bg-surface p-0.5"
-                >
-                  <IconButton label="Grid view" active={view === 'grid'} onClick={() => choose('grid')}>
-                    <LayoutGrid size={15} />
-                  </IconButton>
-                  <IconButton label="List view" active={view === 'list'} onClick={() => choose('list')}>
-                    <List size={15} />
-                  </IconButton>
-                </div>
-              </>
+        {showBin ? (
+          <RecycleBin onBack={() => setShowBin(false)} />
+        ) : (
+          <section className="mt-7 pb-4">
+            <div className="mb-4 flex items-center gap-3">
+              <h2 className="text-xl font-semibold tracking-[-0.02em]">Recent projects</h2>
+              {recents.length > 0 && (
+                <>
+                  <span className="tabular rounded-md bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent-text">
+                    {recents.length}
+                  </span>
+                  <span className="flex-1" />
+                  <label className="flex h-9 w-56 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-xs focus-within:border-accent">
+                    <Search size={14} className="shrink-0 text-subtle" aria-hidden />
+                    <input
+                      aria-label="Search recent projects"
+                      placeholder="Search projects"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      className="min-w-0 flex-1 bg-transparent outline-none"
+                    />
+                  </label>
+                  <div
+                    role="group"
+                    aria-label="Show recent projects as"
+                    className="flex gap-0.5 rounded-lg border border-border bg-surface p-0.5"
+                  >
+                    <IconButton label="Grid view" active={view === 'grid'} onClick={() => choose('grid')}>
+                      <LayoutGrid size={15} />
+                    </IconButton>
+                    <IconButton label="List view" active={view === 'list'} onClick={() => choose('list')}>
+                      <List size={15} />
+                    </IconButton>
+                  </div>
+                </>
+              )}
+              {recents.length === 0 && <span className="flex-1" />}
+              <button
+                type="button"
+                data-open-bin
+                aria-label="Recycle bin"
+                title="Recycle bin: projects you removed, which you can bring back"
+                onClick={() => setShowBin(true)}
+                className="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-muted hover:border-border-strong hover:text-text"
+              >
+                <Trash2 size={14} aria-hidden />
+                Recycle bin
+                {binned > 0 && <span className="tabular rounded-md bg-surface-3 px-1.5 text-[11px] font-semibold text-text">{binned}</span>}
+              </button>
+            </div>
+            {shown.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border-strong px-3 py-12 text-center text-xs text-subtle">
+                {recents.length === 0 ? 'Projects you save or open show up here.' : `No project matches “${query.trim()}”.`}
+              </p>
+            ) : view === 'grid' ? (
+              <ul key="grid" className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-4" data-recent-grid>
+                {shown.map((r, i) => (
+                  <RecentTile key={r.path} item={r} index={i} />
+                ))}
+              </ul>
+            ) : (
+              <ul
+                key="list"
+                className="animate-slide divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface"
+                data-recent-list
+              >
+                {shown.map((r) => (
+                  <RecentRow key={r.path} item={r} />
+                ))}
+              </ul>
             )}
-          </div>
-          {shown.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border-strong px-3 py-12 text-center text-xs text-subtle">
-              {recents.length === 0 ? 'Projects you save or open show up here.' : `No project matches “${query.trim()}”.`}
-            </p>
-          ) : view === 'grid' ? (
-            <ul key="grid" className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-4" data-recent-grid>
-              {shown.map((r, i) => (
-                <RecentTile key={r.path} item={r} index={i} />
-              ))}
-            </ul>
-          ) : (
-            <ul
-              key="list"
-              className="animate-slide divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface"
-              data-recent-list
-            >
-              {shown.map((r) => (
-                <RecentRow key={r.path} item={r} />
-              ))}
-            </ul>
-          )}
-        </section>
+          </section>
+        )}
       </div>
     </div>
+  );
+}
+
+/** Projects removed from the home screen. They wait here: bring them back, or delete them (their files go to the system recycle bin). */
+function RecycleBin({ onBack }: { onBack: () => void }) {
+  const bin = useEditor((s) => s.bin);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [asking, setAsking] = useState(false);
+  const inBin = new Set(bin.map((b) => b.path));
+  const chosen = picked.filter((p) => inBin.has(p));
+  const all = bin.length > 0 && chosen.length === bin.length;
+  const toggle = (path: string): void => {
+    setAsking(false);
+    setPicked((p) => (p.includes(path) ? p.filter((x) => x !== path) : [...p, path]));
+  };
+  const restore = async (paths: string[]): Promise<void> => {
+    setAsking(false);
+    setPicked([]);
+    await restoreRecents(paths);
+  };
+  const remove = async (paths: string[]): Promise<void> => {
+    setAsking(false);
+    setPicked([]);
+    await deleteRecents(paths);
+  };
+  return (
+    <section className="mt-7 pb-4" data-recycle-bin>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <IconButton label="Back to recent projects" data-bin-back onClick={onBack}>
+          <ArrowLeft size={16} />
+        </IconButton>
+        <h2 className="text-xl font-semibold tracking-[-0.02em]">Recycle bin</h2>
+        <span className="tabular rounded-md bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent-text">{bin.length}</span>
+        <span className="flex-1" />
+        {bin.length > 0 &&
+          (asking ? (
+            <>
+              <span className="text-xs text-muted" data-bin-confirm>
+                Delete {chosen.length === 1 ? 'this project' : `${chosen.length} projects`}? The files go to the Windows recycle bin.
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>
+                Keep
+              </Button>
+              <Button size="sm" variant="danger" data-bin-delete-yes onClick={() => void remove(chosen)}>
+                Delete
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button size="sm" variant="ghost" data-bin-select-all onClick={() => setPicked(all ? [] : bin.map((b) => b.path))}>
+                {all ? 'Clear selection' : 'Select all'}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                data-bin-restore
+                icon={<RotateCcw size={13} />}
+                disabled={chosen.length === 0}
+                onClick={() => void restore(chosen)}
+              >
+                Restore
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                data-bin-delete
+                icon={<Trash2 size={13} />}
+                disabled={chosen.length === 0}
+                onClick={() => setAsking(true)}
+              >
+                Delete
+              </Button>
+            </>
+          ))}
+      </div>
+      {bin.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-border-strong px-3 py-12 text-center text-xs text-subtle">
+          The recycle bin is empty. A project you remove from the home screen waits here until you delete it.
+        </p>
+      ) : (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface" data-bin-list>
+          {bin.map((item) => {
+            const on = chosen.includes(item.path);
+            return (
+              <li key={item.path} className={cn('group flex items-center gap-3 pr-2', on && 'bg-accent-soft')} data-bin-item={item.name}>
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={on}
+                  aria-label={`Select ${item.name}`}
+                  onClick={() => toggle(item.path)}
+                  className="flex min-w-0 flex-1 items-center gap-3.5 px-4 py-3 text-left hover:bg-accent-soft"
+                >
+                  <span
+                    className={cn(
+                      'grid size-5 shrink-0 place-items-center rounded-md border',
+                      on ? 'border-accent bg-accent text-accent-fg' : 'border-border-strong',
+                    )}
+                  >
+                    {on && <Check size={13} strokeWidth={3} />}
+                  </span>
+                  <span
+                    className="grid h-14 w-11 shrink-0 place-items-center overflow-hidden rounded-md text-base font-semibold"
+                    style={tileStyle(item.name)}
+                  >
+                    {item.thumbnail ? (
+                      <img src={item.thumbnail} alt="" draggable={false} className="size-full object-cover" />
+                    ) : (
+                      item.name.slice(0, 1).toUpperCase()
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-semibold text-text">{item.name}</span>
+                    <span className="block truncate text-[11px] text-subtle">{item.path}</span>
+                  </span>
+                  <span className="tabular shrink-0 text-xs text-subtle">
+                    {item.removedAt ? `Removed ${relativeDate(item.removedAt)}` : ''}
+                  </span>
+                </button>
+                <IconButton label="Restore" size="sm" onClick={() => void restore([item.path])}>
+                  <RotateCcw size={13} />
+                </IconButton>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="mt-3 text-[11px] text-subtle">
+        Removing a project from the home screen never touches its file. Deleting from here sends the file to the Windows recycle bin.
+      </p>
+    </section>
   );
 }
 
@@ -233,7 +397,7 @@ const details = (item: RecentProject): string => (item.missing ? 'File not found
 
 function RemoveButton({ item, className }: { item: RecentProject; className?: string }) {
   return (
-    <IconButton label="Remove from list" size="sm" className={className} onClick={() => void removeRecent(item.path)}>
+    <IconButton label="Move to the recycle bin" size="sm" className={className} onClick={() => void removeRecent(item.path)}>
       <X size={13} />
     </IconButton>
   );

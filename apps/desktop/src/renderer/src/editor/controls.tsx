@@ -1,7 +1,8 @@
 import { cn, InfoTip, Slider, Toggle, Select } from '@clipper/ui';
+import { NumberField, type NumberFieldProps } from './common';
 import { ChevronDown, RotateCcw } from 'lucide-react';
 import { formatGradient, parseGradient } from '@clipper/core';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /**
  * The building blocks of the Properties panel, so every setting looks and works the same: a section that folds away, a
@@ -70,7 +71,8 @@ export function Section({
       </header>
       {open && !empty && (
         <div className="fold">
-          <div className="space-y-3 pt-1.5 pb-2">{children}</div>
+          {/* The right 28px is the gutter for the diamonds (see KeySlot): every field in the panel stops at the same edge. */}
+          <div className="space-y-3 pt-1.5 pr-7 pb-2">{children}</div>
         </div>
       )}
     </section>
@@ -86,9 +88,88 @@ export interface RowTip {
 /** The width of the column of names down the left of the panel; every row uses it so the fields line up. */
 const NAME_COLUMN = 'w-[92px]';
 
+/**
+ * The place for the ◇ keyframe button at the right end of a row. It hangs in the gutter the section keeps free on its right,
+ * so a row with a diamond and a row without one (and a full-width text box) all stop at the same edge. In a pair of fields
+ * (`pair-grid`) the left field's slot stays in its own column instead.
+ */
+export function KeySlot({ children }: { children?: ReactNode }) {
+  return <span className="key-slot -mr-7 flex size-5 shrink-0 items-center justify-center">{children}</span>;
+}
+
+/** A number field in a row that has no keyframes: it keeps the diamond's column so it lines up with those that do. */
+export function SlotNumber({ className, ...props }: NumberFieldProps) {
+  return (
+    <div className={cn('flex min-w-0 items-center gap-2', className)}>
+      <NumberField className="min-w-0 flex-1" {...props} />
+      <KeySlot />
+    </div>
+  );
+}
+
 /** A small heading for a group of rows inside a section. */
 export function GroupLabel({ children }: { children: ReactNode }) {
   return <div className="pt-2 text-[11px] font-semibold text-subtle">{children}</div>;
+}
+
+/**
+ * What a slider needs to feel smooth. While it is dragged the thumb follows the pointer at once (from here, not from the
+ * project), and the change is handed on at most once per frame: the pointer reports much more often than the screen draws,
+ * and each change redraws the preview. Letting go hands on the last value as the final change (one undo step).
+ */
+export function useSliderDrag(value: number, onChange: (value: number, final: boolean) => void, onStart?: () => void) {
+  const dragging = useRef(false);
+  const last = useRef(value);
+  const pending = useRef<number | null>(null);
+  const frame = useRef(0);
+  const [live, setLive] = useState<number | null>(null);
+  const send = useRef(onChange);
+  send.current = onChange;
+  useEffect(
+    () => () => {
+      if (frame.current) cancelAnimationFrame(frame.current);
+    },
+    [],
+  );
+  return {
+    /** The value to draw: where the pointer has the thumb, or the setting itself when nothing is dragged. */
+    shown: live ?? value,
+    /** Put on the element that holds the slider. */
+    handlers: {
+      onPointerDownCapture: (): void => {
+        dragging.current = true;
+        last.current = value;
+        onStart?.();
+      },
+      onPointerUpCapture: (): void => {
+        if (!dragging.current) return;
+        dragging.current = false;
+        if (frame.current) cancelAnimationFrame(frame.current);
+        frame.current = 0;
+        pending.current = null;
+        setLive(null);
+        send.current(last.current, true);
+      },
+    },
+    /** The slider's own change. */
+    change: (v: number): void => {
+      last.current = v;
+      // Keys have no pointer to let go: each press is a change of its own.
+      if (!dragging.current) {
+        send.current(v, true);
+        return;
+      }
+      setLive(v);
+      pending.current = v;
+      if (frame.current) return;
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        const p = pending.current;
+        pending.current = null;
+        if (p !== null) send.current(p, false);
+      });
+    },
+  };
 }
 
 /** The number beside a slider: type a value and press Enter. */
@@ -167,8 +248,11 @@ export function SliderRow({
   onStart,
   onChange,
   after,
+  tip,
 }: {
   label: string;
+  /** What the row's "i" says, beside its name. */
+  tip?: RowTip;
   /** What the slider is called, when the label shown is shorter. */
   name?: string;
   value: number;
@@ -186,15 +270,14 @@ export function SliderRow({
   /** Something at the end of the row, such as a keyframe diamond. */
   after?: ReactNode;
 }) {
-  const dragging = useRef(false);
-  const last = useRef(value);
+  const drag = useSliderDrag(value, onChange, onStart);
   const places = digits ?? (step >= 1 ? 0 : step >= 0.1 ? 1 : 2);
   const changed = def !== undefined && Math.abs(value - def) > 1e-9;
   const reset = (): void => {
     if (changed) onChange(def!, true);
   };
   return (
-    <div className="flex h-8 items-center gap-2.5" data-slider-row={name}>
+    <div className="flex h-8 items-center gap-2" data-slider-row={name}>
       <div className={cn('flex shrink-0 items-center gap-0.5', NAME_COLUMN)}>
         <span
           className={cn('line-clamp-2 min-w-0 flex-1 text-xs leading-tight break-words', changed ? 'font-medium text-text' : 'text-muted')}
@@ -202,6 +285,7 @@ export function SliderRow({
         >
           {label}
         </span>
+        {tip && <InfoTip label={tip.label} points={tip.points} side="top" className="size-4" />}
         {changed && (
           <button
             type="button"
@@ -213,59 +297,41 @@ export function SliderRow({
             <RotateCcw size={11} />
           </button>
         )}
-        {after}
       </div>
-      <div
-        className="min-w-0 flex-1"
-        onDoubleClick={reset}
-        onPointerDownCapture={() => {
-          dragging.current = true;
-          last.current = value;
-          onStart?.();
-        }}
-        onPointerUpCapture={() => {
-          if (!dragging.current) return;
-          dragging.current = false;
-          onChange(last.current, true);
-        }}
-      >
-        <Slider
-          label={name}
-          value={value}
-          min={min}
-          max={max}
-          step={step}
-          track={track}
-          onChange={(v) => {
-            last.current = v;
-            // Keys have no pointer to let go: each press is a change of its own.
-            onChange(v, !dragging.current);
-          }}
-        />
+      <div className="min-w-0 flex-1" onDoubleClick={reset} {...drag.handlers}>
+        <Slider label={name} value={drag.shown} min={min} max={max} step={step} track={track} onChange={drag.change} />
       </div>
       <ValueBox
         label={name}
-        value={value}
+        value={drag.shown}
         digits={places}
         suffix={suffix}
         changed={changed}
         onCommit={(v) => onChange(Math.min(max, Math.max(min, v)), true)}
       />
+      <KeySlot>{after}</KeySlot>
     </div>
   );
 }
 
-/** A named row with its control on the right. */
+/**
+ * A named row. The panel is two even columns: a pair of number fields takes one each, and here the name takes the left
+ * and the control the right, so a dropdown is as wide as a number field in the row above or below it, and every control
+ * ends at the same edge (with the diamond's column after it).
+ */
 export function Row({ label, tip, children }: { label: string; tip?: RowTip; children: ReactNode }) {
   return (
-    <div className="flex min-h-8 items-center gap-2.5">
-      <span className={cn('flex shrink-0 items-center gap-0.5', NAME_COLUMN)}>
+    <div className="pair-grid min-h-8 items-center">
+      <span className="flex min-w-0 items-center gap-0.5">
         <span className="min-w-0 text-xs leading-tight break-words text-muted" title={label}>
           {label}
         </span>
         {tip && <InfoTip label={tip.label} points={tip.points} side="top" className="size-4" />}
       </span>
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-1">{children}</div>
+      <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-1">{children}</div>
+        <KeySlot />
+      </div>
     </div>
   );
 }
@@ -288,7 +354,7 @@ export function SelectRow({
 }) {
   return (
     <Row label={label} tip={tip}>
-      <Select aria-label={label} value={value} style={style} onChange={(e) => onChange(e.target.value)} className="w-44 max-w-full">
+      <Select aria-label={label} value={value} style={style} onChange={(e) => onChange(e.target.value)} className="w-full">
         {children}
       </Select>
     </Row>
@@ -308,12 +374,13 @@ export function SwitchRow({
   tip?: RowTip;
 }) {
   return (
-    <div className="flex min-h-8 items-center justify-between gap-2.5">
-      <span className="flex min-w-0 items-center gap-0.5 text-xs text-muted">
+    <div className="flex min-h-8 items-center justify-between gap-2">
+      <span className="flex min-w-0 flex-1 items-center gap-0.5 text-xs text-muted">
         <span className="min-w-0 break-words">{label}</span>
         {tip && <InfoTip label={tip.label} points={tip.points} side="top" className="size-4" />}
       </span>
       <Toggle label={label} checked={checked} onChange={onChange} />
+      <KeySlot />
     </div>
   );
 }
@@ -403,8 +470,10 @@ export function ColorField({
   onStart,
   onChange,
   gradient = false,
+  tip,
 }: {
   label: string;
+  tip?: RowTip;
   value: string;
   onStart?: () => void;
   onChange: (value: string, final: boolean) => void;
@@ -418,7 +487,7 @@ export function ColorField({
   const setGradient = (patch: Partial<typeof g>, final: boolean): void => onChange(formatGradient({ ...g, ...patch }), final);
   return (
     <div data-colour-field={label}>
-      <Row label={label}>
+      <Row label={label} tip={tip}>
         <button
           type="button"
           aria-label={`Choose ${label.toLowerCase()}`}
@@ -434,7 +503,7 @@ export function ColorField({
       {open && (
         <div className="fold">
           <div>
-            <div className="space-y-2.5 pt-2 pl-[98px]">
+            <div className="space-y-2.5 pt-2">
               {gradient && (
                 <div className="flex gap-0.5 rounded-lg bg-surface-3 p-0.5" role="tablist" aria-label={`${label} type`}>
                   {(['Solid', 'Gradient'] as const).map((kind) => {

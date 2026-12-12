@@ -206,6 +206,9 @@
 .fold > * {
   min-height: 0;
   min-width: 0;
+  /* While the row grows from nothing, what is inside must not spill over the part below (a little room is left for outlines). */
+  overflow: clip;
+  overflow-clip-margin: 6px;
 }
 
 @layer base {
@@ -296,4 +299,17 @@
 :root[data-roomy='true'] [role='menuitem'],
 :root[data-roomy='true'] [role='menuitemradio'] {
   min-height: 32px;
+}
+
+/*
+ * Two even columns for the fields of Properties. The left column also holds its diamond (the panel keeps a gutter on the
+ * right for the right column's), so the fields in the two columns are the same width.
+ */
+.pair-grid {
+  display: grid;
+  grid-template-columns: calc(50% + 10px) calc(50% - 18px);
+  column-gap: 0.5rem;
+}
+.pair-grid > :nth-child(odd) .key-slot {
+  margin-right: 0;
 }

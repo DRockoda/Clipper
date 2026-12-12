@@ -38,6 +38,10 @@ const SLIDER_RANGE = 1000;
 const hasSlider = (field: FieldSpec): boolean =>
   field.type === 'number' && field.min !== undefined && field.max !== undefined && field.max - field.min <= SLIDER_RANGE;
 
+/** A field's hint as the "i" beside its name. */
+const tipOf = (field: FieldSpec): { label: string; points: string[] } | undefined =>
+  field.hint ? { label: field.label.toLowerCase(), points: [field.hint] } : undefined;
+
 export function FieldEditor({ field, value, onChange, onStart, bare }: FieldEditorProps) {
   return (
     <div className="space-y-1">
@@ -48,7 +52,7 @@ export function FieldEditor({ field, value, onChange, onStart, bare }: FieldEdit
         </div>
       )}
       <Control field={field} value={value} onChange={onChange} onStart={onStart} />
-      {field.hint && (bare || ['toggle', 'number', 'color'].includes(field.type)) && (
+      {field.hint && (bare || (field.type === 'number' && !hasSlider(field))) && (
         <div className="flex justify-end">
           <InfoTip label={field.label.toLowerCase()} points={[field.hint]} />
         </div>
@@ -77,6 +81,7 @@ function Control({ field, value, onChange, onStart }: FieldEditorProps) {
             step={field.step}
             digits={digits}
             suffix={field.unit}
+            tip={tipOf(field)}
             onStart={onStart}
             onChange={(v, final) => onChange(v, final)}
           />
@@ -113,12 +118,13 @@ function Control({ field, value, onChange, onStart }: FieldEditorProps) {
       );
     }
     case 'toggle':
-      return <SwitchRow label={field.label} checked={value === true} onChange={(v) => onChange(v, true)} />;
+      return <SwitchRow label={field.label} checked={value === true} tip={tipOf(field)} onChange={(v) => onChange(v, true)} />;
     case 'color':
       return (
         <ColorField
           label={field.label}
           value={typeof value === 'string' ? value : '#ffffff'}
+          tip={tipOf(field)}
           onStart={onStart}
           onChange={(v, final) => onChange(v, final)}
         />

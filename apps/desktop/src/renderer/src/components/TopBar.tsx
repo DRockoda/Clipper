@@ -1,8 +1,10 @@
-import { Badge, Button, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from '@clipper/ui';
-import { ChevronDown, Download, Play, RefreshCw, Scissors, Share } from 'lucide-react';
+import { Badge, Button, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from '@clipper/ui';
+import { Check, Download, RefreshCw, Scissors, Smartphone } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { queueSummary } from '../editor/ExportQueue';
 import {
   closeProject,
+  commitProject,
   errorText,
   importFiles,
   isDirty,
@@ -36,6 +38,7 @@ export function TopBar() {
 
       <div className="no-drag ml-2 flex min-w-0 items-center gap-0.5">
         <FileAndEditMenus />
+        <ProfileSwitcher />
         <HelpMenu />
       </div>
 
@@ -44,9 +47,8 @@ export function TopBar() {
       <div className="flex-1" />
 
       <div className="no-drag flex items-center gap-1">
-        <ProfileSwitcher />
         <PreviewButton />
-        <ExportButton />
+        <ExportProgress />
         <UpdateChip />
       </div>
       <div style={{ width: WINDOW_CONTROLS_WIDTH }} className="h-full shrink-0" />
@@ -54,26 +56,86 @@ export function TopBar() {
   );
 }
 
-/** The project's name, centred in the bar, with a dot while there is unsaved work. */
+/** Gives the open project a new name (one undo step); an empty name leaves it as it was. */
+export function renameProject(name: string): void {
+  const next = name.trim().slice(0, 120);
+  if (next) commitProject('Rename project', (p) => (p.name === next ? p : { ...p, name: next }));
+}
+
+/** The project's name, centred in the bar, with a dot while there is unsaved work. Click it to rename the project. */
 function ProjectTitle() {
   const doc = useEditor((s) => s.doc);
   const dirty = useEditor(isDirty);
+  const [editing, setEditing] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const cancelled = useRef(false);
+  useEffect(() => {
+    if (editing) input.current?.select();
+  }, [editing]);
   if (!doc) return null;
+  const finish = (): void => {
+    if (!cancelled.current && input.current) renameProject(input.current.value);
+    cancelled.current = false;
+    setEditing(false);
+  };
   return (
     <div
-      className="pointer-events-none absolute top-1/2 left-1/2 flex max-w-[28vw] -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 text-xs text-muted"
+      className="no-drag absolute top-1/2 left-1/2 flex max-w-[34vw] -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 text-xs text-muted"
       title={doc.path ?? 'Not saved yet'}
     >
-      <span className="truncate font-medium text-text">{doc.project.name}</span>
-      {dirty && <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-label="Unsaved changes" />}
+      {editing ? (
+        <>
+          <input
+            ref={input}
+            autoFocus
+            aria-label="Project name"
+            data-project-name-input
+            maxLength={120}
+            defaultValue={doc.project.name}
+            onBlur={finish}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              else if (e.key === 'Escape') {
+                cancelled.current = true;
+                (e.target as HTMLInputElement).blur();
+              }
+            }}
+            className="h-7 w-64 max-w-full rounded-md border border-accent bg-surface px-2 text-center text-xs font-medium text-text outline-none"
+          />
+          <button
+            type="button"
+            data-project-name-confirm
+            aria-label="Save the name"
+            title="Save the name (Enter)"
+            // Pressing it must not take focus from the box first, or the box would save and close before the click lands.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => input.current?.blur()}
+            className="grid size-7 shrink-0 place-items-center rounded-md bg-accent text-accent-fg hover:bg-accent-hover"
+          >
+            <Check size={14} strokeWidth={2.5} />
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          data-project-name
+          title="Rename the project"
+          onClick={() => setEditing(true)}
+          className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 hover:bg-surface-3"
+        >
+          <span className="truncate font-medium text-text">{doc.project.name}</span>
+          {dirty && <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-label="Unsaved changes" />}
+        </button>
+      )}
     </div>
   );
 }
 
-function MenuButton({ children }: { children: string }) {
+function MenuButton({ children, label }: { children: string; label?: string }) {
   return (
     <MenuTrigger asChild>
-      <Button size="sm" variant="ghost" className="px-2">
+      <Button size="sm" variant="ghost" className="px-2" aria-label={label}>
         {children}
       </Button>
     </MenuTrigger>
@@ -175,17 +237,12 @@ function ProfileSwitcher() {
   return (
     <Menu>
       <MenuTrigger asChild>
-        <Button size="sm" variant="ghost" className="max-w-40 gap-1.5 px-2" aria-label={`Profile: ${active?.name ?? 'none'}`}>
-          <span
-            className="size-2.5 shrink-0 rounded-full border border-border-strong"
-            style={{ background: active?.color ?? 'transparent' }}
-          />
-          <span className="truncate">{active?.name ?? 'No profile'}</span>
-          <ChevronDown size={12} className="shrink-0 text-subtle" />
+        <Button size="sm" variant="ghost" className="px-2" aria-label={`Profile: ${active?.name ?? 'none'}`}>
+          Profile
         </Button>
       </MenuTrigger>
-      <MenuContent align="end">
-        <MenuLabel>Profile</MenuLabel>
+      <MenuContent>
+        <MenuLabel>{active ? `Profile: ${active.name}` : 'Profile'}</MenuLabel>
         <MenuItem onSelect={() => void setActiveProfile(null)}>No profile{active ? '' : '  ✓'}</MenuItem>
         {list.map((p) => (
           <MenuItem key={p.id} onSelect={() => void setActiveProfile(p.id)}>
@@ -222,44 +279,38 @@ function ProfileSwitcher() {
   );
 }
 
-/** Opens the Preview window: the short on a phone. */
+/** Opens the Preview window: the short on a phone. Drawn like the buttons of the left panel: an outline icon, quiet until used. */
 function PreviewButton() {
   const ready = useEditor((s) => !!s.doc?.project.shorts.some((sh) => sh.tracks.some((t) => t.items.length > 0)));
   return (
-    <IconButton label="Preview on a phone" disabled={!ready} onClick={() => setPhonePreview({ open: true })}>
-      <Play size={16} fill="currentColor" />
-    </IconButton>
+    <Button
+      size="sm"
+      variant="ghost"
+      className="gap-1.5 px-2 text-muted hover:text-text"
+      disabled={!ready}
+      aria-label="Preview on a phone"
+      title="Preview on a phone"
+      icon={<Smartphone size={15} strokeWidth={1.75} />}
+      onClick={() => setPhonePreview({ open: true })}
+    >
+      Preview
+    </Button>
   );
 }
 
-function ExportButton() {
-  const hasContent = useEditor((s) => !!s.doc?.project.shorts.some((sh) => sh.tracks.some((t) => t.items.length > 0)));
-  const hasDoc = useEditor((s) => s.doc !== null);
+/** While shorts export, how far along they are (a click opens the queue). Exporting itself is File → Export. */
+function ExportProgress() {
   const summary = queueSummary(useExports((s) => s.jobs));
-  if (!hasDoc) return null;
+  if (!summary) return null;
   return (
-    <>
-      {summary && (
-        <button
-          type="button"
-          className="no-drag tabular rounded-md px-2 text-[11px] text-muted hover:text-text"
-          title="Show the export queue"
-          onClick={() => useExports.setState({ collapsed: false })}
-        >
-          Exporting {summary.done + 1}/{summary.total} · {Math.round(summary.fraction * 100)}%
-        </button>
-      )}
-      <Button
-        size="sm"
-        variant="primary"
-        icon={<Share size={13} />}
-        disabled={!hasContent}
-        className="mr-1"
-        onClick={() => useApp.getState().openDialog('export')}
-      >
-        Export
-      </Button>
-    </>
+    <button
+      type="button"
+      className="no-drag tabular rounded-md px-2 text-[11px] text-muted hover:text-text"
+      title="Show the export queue"
+      onClick={() => useExports.setState({ collapsed: false })}
+    >
+      Exporting {summary.done + 1}/{summary.total} · {Math.round(summary.fraction * 100)}%
+    </button>
   );
 }
 

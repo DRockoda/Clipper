@@ -17,6 +17,8 @@ import type { RecentProject, RecoverableProject } from '../shared/ipc';
 
 export const PROJECT_EXTENSION = 'clipper';
 const RECENT_LIMIT = 10;
+/** How many projects the recycle bin keeps before the oldest drop out of it (their files stay where they are). */
+const BIN_LIMIT = 100;
 const AUTOSAVE_KEEP = 20;
 
 export interface LoadedProject {
@@ -105,18 +107,20 @@ export class RecentProjects {
 
   async has(path: string): Promise<boolean> {
     const key = norm(path);
-    return (await this.list()).some((i) => norm(i.path) === key);
+    return (await this.list()).some((i) => !i.removedAt && norm(i.path) === key);
   }
 
   async add(path: string, name: string, now = new Date()): Promise<void> {
     const key = norm(path);
     const items = await this.list();
     const rest = items.filter((i) => norm(i.path) !== key);
-    // Opening or saving again keeps the picture it had.
+    // Opening or saving again keeps the picture it had (and takes the project out of the recycle bin).
     const thumbnail = items.find((i) => norm(i.path) === key)?.thumbnail;
-    await this.write(
-      [{ path, name, openedAt: now.toISOString(), missing: false, ...(thumbnail ? { thumbnail } : {}) }, ...rest].slice(0, RECENT_LIMIT),
-    );
+    const kept = [
+      { path, name, openedAt: now.toISOString(), missing: false, ...(thumbnail ? { thumbnail } : {}) },
+      ...rest.filter((i) => !i.removedAt),
+    ];
+    await this.write([...kept.slice(0, RECENT_LIMIT), ...rest.filter((i) => i.removedAt).slice(0, BIN_LIMIT)]);
   }
 
   /** The picture shown for a project already in the list; for any other path nothing happens. */
@@ -127,9 +131,31 @@ export class RecentProjects {
     await this.write(items.map((i) => (norm(i.path) === key ? { ...i, thumbnail } : i)));
   }
 
-  async remove(path: string): Promise<void> {
+  /** Puts a project in the recycle bin: it leaves the recent list but can come back. */
+  async remove(path: string, now = new Date()): Promise<void> {
     const key = norm(path);
-    await this.write((await this.list()).filter((i) => norm(i.path) !== key));
+    await this.write((await this.list()).map((i) => (norm(i.path) === key && !i.removedAt ? { ...i, removedAt: now.toISOString() } : i)));
+  }
+
+  /** Brings binned projects back to the recent list (the list's own limit applies to the oldest). */
+  async restore(paths: string[]): Promise<void> {
+    const keys = new Set(paths.map(norm));
+    const items = (await this.list()).map((i): RecentProject => {
+      if (!keys.has(norm(i.path)) || !i.removedAt) return i;
+      const { removedAt: _r, ...back } = i;
+      return back;
+    });
+    const live = items.filter((i) => !i.removedAt).sort((a, b) => b.openedAt.localeCompare(a.openedAt));
+    await this.write([...live.slice(0, RECENT_LIMIT), ...items.filter((i) => i.removedAt)]);
+  }
+
+  /** Forgets binned projects for good; only the entries in the bin can be dropped, and the paths of those are returned. */
+  async purge(paths: string[]): Promise<string[]> {
+    const keys = new Set(paths.map(norm));
+    const items = await this.list();
+    const gone = items.filter((i) => i.removedAt && keys.has(norm(i.path)));
+    await this.write(items.filter((i) => !gone.includes(i)));
+    return gone.map((i) => i.path);
   }
 
   private async write(items: RecentProject[]): Promise<void> {

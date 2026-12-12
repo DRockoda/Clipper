@@ -180,9 +180,10 @@ function MediaControl({
       onDrop={onDrop}
     >
       <div className="flex items-center justify-between text-xs text-muted">
-        <span>
+        <span className="flex items-center gap-0.5">
           {slot.label}
           {slot.optional ? ' (optional)' : ''}
+          {slot.hint && <InfoTip label={slot.label.toLowerCase()} points={[slot.hint]} side="top" className="size-4" />}
         </span>
         {current && slot.optional && (
           <button
@@ -240,11 +241,6 @@ function MediaControl({
           value={current.sourceIn / 1e6}
           onChange={(v) => onChange({ mediaId: current.mediaId, sourceIn: Math.round(Math.max(0, v) * 1e6) })}
         />
-      )}
-      {slot.hint && (
-        <div className="flex justify-end">
-          <InfoTip label={slot.label.toLowerCase()} points={[slot.hint]} />
-        </div>
       )}
     </div>
   );

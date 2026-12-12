@@ -62,6 +62,8 @@ const api: ClipperApi = {
     save: (request) => ipcRenderer.invoke(IPC.projectSave, request),
     recent: () => ipcRenderer.invoke(IPC.projectRecent),
     removeRecent: (path) => ipcRenderer.invoke(IPC.projectRemoveRecent, path),
+    restoreRecent: (paths) => ipcRenderer.invoke(IPC.projectRestoreRecent, paths),
+    deleteRecent: (paths) => ipcRenderer.invoke(IPC.projectDeleteRecent, paths),
     setThumbnail: (path, dataUrl) => ipcRenderer.invoke(IPC.projectThumbnail, path, dataUrl),
     autosave: (project, path) => ipcRenderer.invoke(IPC.projectAutosave, project, path),
     discard: (projectId) => ipcRenderer.invoke(IPC.projectDiscard, projectId),
@@ -87,6 +89,7 @@ const api: ClipperApi = {
     status: () => ipcRenderer.invoke(IPC.toolsStatus),
     ensure: () => ipcRenderer.invoke(IPC.toolsEnsure),
     update: () => ipcRenderer.invoke(IPC.toolsUpdate),
+    findUpdates: () => ipcRenderer.invoke(IPC.toolsFindUpdates),
     onStatus: (listener) => subscribe<ToolsStatus>(IPC.toolsEvent, listener),
   },
   links: {
@@ -95,11 +98,6 @@ const api: ClipperApi = {
     list: () => ipcRenderer.invoke(IPC.linksList),
     control: (id, action) => ipcRenderer.invoke(IPC.linksControl, id, action),
     onJobs: (listener) => subscribe<LinkJob[]>(IPC.linksEvent, listener),
-  },
-  gifs: {
-    search: (query, page) => ipcRenderer.invoke(IPC.gifSearch, query, page),
-    thumb: (id) => ipcRenderer.invoke(IPC.gifThumb, id),
-    fetch: (id) => ipcRenderer.invoke(IPC.gifFetch, id),
   },
   music: {
     search: (request) => ipcRenderer.invoke(IPC.musicSearch, request),
@@ -115,6 +113,7 @@ const api: ClipperApi = {
   content: {
     get: () => ipcRenderer.invoke(IPC.contentGet),
     check: () => ipcRenderer.invoke(IPC.contentCheck),
+    findUpdates: () => ipcRenderer.invoke(IPC.contentFindUpdates),
     onChange: (listener) => subscribe<ContentState>(IPC.contentEvent, listener),
   },
   profiles: {

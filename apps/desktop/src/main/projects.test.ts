@@ -94,6 +94,32 @@ describe('recent projects', () => {
     await recents.remove(join(dir, 'p11.clipper'));
     expect(await recents.has(join(dir, 'p11.clipper'))).toBe(false);
   });
+
+  it('keeps removed projects in a bin that can restore or purge them, and saving again takes one out of it', async () => {
+    const recents = new RecentProjects(join(dir, 'bin.json'));
+    const [a, b, c] = ['a', 'b', 'c'].map((n) => join(dir, `${n}.clipper`)) as [string, string, string];
+    for (const [i, p] of [a, b, c].entries()) await recents.add(p, `p${i}`, new Date(2026, 0, 1, 0, i));
+    await recents.remove(a);
+    await recents.remove(b);
+    let list = await recents.list();
+    expect(
+      list
+        .filter((r) => r.removedAt)
+        .map((r) => r.path)
+        .sort(),
+    ).toEqual([a, b]);
+    expect(list.filter((r) => !r.removedAt).map((r) => r.path)).toEqual([c]);
+    // Restoring brings one back; purging forgets the other and reports its path (only binned ones can be purged).
+    await recents.restore([a]);
+    expect(await recents.purge([a, c, b])).toEqual([b]);
+    list = await recents.list();
+    expect(list.map((r) => r.path).sort()).toEqual([a, c]);
+    expect(list.every((r) => !r.removedAt)).toBe(true);
+    // A project saved again while in the bin leaves it.
+    await recents.remove(c);
+    await recents.add(c, 'p2');
+    expect((await recents.list()).find((r) => r.path === c)?.removedAt).toBeUndefined();
+  });
 });
 
 describe('autosave and recovery', () => {

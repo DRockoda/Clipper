@@ -1,6 +1,6 @@
 import { cn } from '@clipper/ui';
 import { Upload } from 'lucide-react';
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ContextMenuHost } from '../editor/ContextMenu';
 import { SpeedDialog } from '../editor/SpeedDialog';
 import { Notices, UnsavedPrompt } from '../editor/Dialogs';
@@ -24,7 +24,7 @@ const MIN_TIMELINE = 160;
 const MIN_TOP = 260;
 /** The library on the left (its icon rail included) and Properties on the right. */
 const LEFT = { min: 300, def: 372, max: 600 };
-const RIGHT = { min: 280, def: 340, max: 520 };
+const RIGHT = { min: 300, def: 340, max: 520 };
 /** The preview in the middle never gets narrower than this. */
 const MIN_PREVIEW = 340;
 
@@ -95,6 +95,12 @@ export function EditorView() {
   );
 }
 
+// The panels take their data from the stores, not from Workspace, so a column being dragged does not redraw them.
+const MemoSidePanel = memo(SidePanel);
+const MemoPreviewPanel = memo(PreviewPanel);
+const MemoTimeline = memo(Timeline);
+const MemoInspector = memo(Inspector);
+
 function Workspace() {
   const container = useRef<HTMLDivElement>(null);
   const [timelineHeight, setTimelineHeight] = useState(() => saved(TIMELINE_KEY, 340));
@@ -120,20 +126,37 @@ function Workspace() {
   const left = libraryOpen ? openLeft : RAIL_WIDTH;
   const right = clamp(rightWidth, RIGHT.min, Math.max(RIGHT.min, Math.min(RIGHT.max, room - left)));
 
-  /** Starts dragging a separator; `apply` turns the pointer position into the new size and keeps it. */
+  /**
+   * Starts dragging a separator; `apply` turns the pointer position into the new size. The pointer reports far more often
+   * than the screen draws, so the size follows it once per frame (and the panels, which do not depend on it, are not redrawn);
+   * what is kept for next time is written when the separator is let go.
+   */
   const startDrag =
-    (apply: (ev: PointerEvent, box: DOMRect) => void) =>
+    (apply: (ev: PointerEvent, box: DOMRect) => [key: string, size: number]) =>
     (e: ReactPointerEvent<HTMLDivElement>): void => {
       const box = container.current?.getBoundingClientRect();
       if (!box) return;
       e.preventDefault();
       const handle = e.currentTarget;
       handle.setPointerCapture(e.pointerId);
-      const move = (ev: PointerEvent): void => apply(ev, box);
+      let frame = 0;
+      let latest: PointerEvent | null = null;
+      let kept: [string, number] | null = null;
+      const paint = (): void => {
+        frame = 0;
+        if (latest) kept = apply(latest, box);
+      };
+      const move = (ev: PointerEvent): void => {
+        latest = ev;
+        if (!frame) frame = requestAnimationFrame(paint);
+      };
       const up = (): void => {
         handle.removeEventListener('pointermove', move);
         handle.removeEventListener('pointerup', up);
         handle.removeEventListener('pointercancel', up);
+        if (frame) cancelAnimationFrame(frame);
+        paint();
+        if (kept) localStorage.setItem(kept[0], String(kept[1]));
       };
       handle.addEventListener('pointermove', move);
       handle.addEventListener('pointerup', up);
@@ -143,17 +166,17 @@ function Workspace() {
   const dragTimeline = startDrag((ev, box) => {
     const height = clamp(box.bottom - ev.clientY, MIN_TIMELINE, box.height - MIN_TOP);
     setTimelineHeight(height);
-    localStorage.setItem(TIMELINE_KEY, String(height));
+    return [TIMELINE_KEY, height];
   });
   const dragLeft = startDrag((ev, box) => {
     const width = clamp(ev.clientX - box.left, LEFT.min, Math.min(LEFT.max, box.width - right - MIN_PREVIEW));
     setLeftWidth(width);
-    localStorage.setItem(LEFT_KEY, String(width));
+    return [LEFT_KEY, width];
   });
   const dragRight = startDrag((ev, box) => {
     const width = clamp(box.right - ev.clientX, RIGHT.min, Math.min(RIGHT.max, box.width - left - MIN_PREVIEW));
     setRightWidth(width);
-    localStorage.setItem(RIGHT_KEY, String(width));
+    return [RIGHT_KEY, width];
   });
 
   const grip = 'absolute z-10 hover:bg-accent/40';
@@ -167,16 +190,16 @@ function Workspace() {
         }}
       >
         <div className="col-start-1 row-span-2 row-start-1 grid min-h-0 min-w-0">
-          <SidePanel panelWidth={openLeft - RAIL_WIDTH} />
+          <MemoSidePanel panelWidth={openLeft - RAIL_WIDTH} />
         </div>
         <div className="col-start-2 row-start-1 grid min-h-0 min-w-0">
-          <PreviewPanel />
+          <MemoPreviewPanel />
         </div>
         <div className="col-start-2 row-start-2 grid min-h-0 min-w-0">
-          <Timeline />
+          <MemoTimeline />
         </div>
         <div className="col-start-3 row-span-2 row-start-1 grid min-h-0 min-w-0">
-          <Inspector />
+          <MemoInspector />
         </div>
       </div>
       {libraryOpen && (

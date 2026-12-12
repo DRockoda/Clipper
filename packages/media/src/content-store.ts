@@ -27,6 +27,14 @@ export interface ContentPackInfo {
   counts: { textPresets: number; effectPresets: number; looks: number; safeZones: number };
 }
 
+/** A pack the server has a newer version of. */
+export interface ContentUpdate {
+  id: string;
+  name: string;
+  from: number;
+  to: number;
+}
+
 export interface ContentSnapshot {
   /** Active packs (newest usable version of each), in merge order: built-in first. */
   packs: ContentPack[];
@@ -158,6 +166,21 @@ export class ContentStore {
   private publish(patch: Pick<ContentSnapshot, 'state' | 'message'>): void {
     this.status = patch;
     this.options.emit?.(this.snapshot());
+  }
+
+  /** Which packs the server has newer versions of, without installing them. Empty when downloads are off. */
+  async findUpdates(): Promise<ContentUpdate[]> {
+    await this.loaded;
+    const url = this.options.manifestUrl;
+    if (!url) return [];
+    const manifest = ContentManifestSchema.parse(JSON.parse(new TextDecoder().decode(await this.get(url, MANIFEST_MAX_BYTES))));
+    const found: ContentUpdate[] = [];
+    for (const entry of manifest.packs) {
+      if (compareVersions(entry.minAppVersion, this.options.appVersion) > 0) continue;
+      const have = this.active.find((l) => l.pack.id === entry.id)?.pack.version ?? 0;
+      if (entry.version > have) found.push({ id: entry.id, name: entry.name, from: have, to: entry.version });
+    }
+    return found;
   }
 
   /** Fetches the manifest and installs newer packs. Resolves when done; never throws. */

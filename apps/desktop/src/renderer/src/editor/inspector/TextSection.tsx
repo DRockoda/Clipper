@@ -16,7 +16,7 @@ import { FONT_CHOICES, FONT_GROUPS } from '../../fonts';
 import { activeShort, beginGesture, cancelGesture, endGesture, previewShortGesture } from '../../state/editor';
 import { saveTextPreset } from '../../state/presets';
 import { NumberField, Segmented } from '../common';
-import { Section, SliderRow, SelectRow } from '../controls';
+import { Section, SlotNumber, SliderRow, SelectRow } from '../controls';
 import { useItemEdit, useLocalTime, type ItemEdit } from './fields';
 import { NamePrompt } from './NamePrompt';
 
@@ -169,8 +169,8 @@ function FontControls({
           ))}
         </Select>
       </div>
-      <div className="grid grid-cols-2 gap-1.5">
-        <NumberField
+      <div className="pair-grid gap-y-1.5">
+        <SlotNumber
           label="Size"
           value={s.size}
           min={8}
@@ -180,7 +180,7 @@ function FontControls({
           onScrubStart={edit.start}
           onChange={(v, f) => setStyle('Text size', { size: v }, f)}
         />
-        <NumberField
+        <SlotNumber
           label="Width"
           suffix="%"
           value={s.maxWidth * 100}
@@ -191,7 +191,7 @@ function FontControls({
           onScrubStart={edit.start}
           onChange={(v, f) => setStyle('Wrap width', { maxWidth: v / 100 }, f)}
         />
-        <NumberField
+        <SlotNumber
           label="Spacing"
           value={s.letterSpacing * 100}
           min={-20}
@@ -201,7 +201,7 @@ function FontControls({
           onScrubStart={edit.start}
           onChange={(v, f) => setStyle('Letter spacing', { letterSpacing: v / 100 }, f)}
         />
-        <NumberField
+        <SlotNumber
           label="Line"
           value={s.lineHeight}
           min={0.6}

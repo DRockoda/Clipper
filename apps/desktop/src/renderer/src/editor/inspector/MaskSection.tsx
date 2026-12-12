@@ -25,8 +25,7 @@ import {
   popOutMaskArea,
   useMaskUi,
 } from '../../state/masks';
-import { NumberField } from '../common';
-import { Section } from '../controls';
+import { Section, SlotNumber } from '../controls';
 import { EaseControl, KeyedNumber, useItemEdit, useLocalTime } from './fields';
 import { MASK_ICONS } from '../timeline/DrawTools';
 
@@ -144,7 +143,7 @@ function MaskControls({ item, mask }: { item: VideoItem; mask: Mask }) {
           ))}
         </Select>
       </label>
-      <div className="grid grid-cols-2 gap-x-1.5 gap-y-1">
+      <div className="pair-grid gap-y-1.5">
         <Toggle checked={mask.invert} onChange={(invert) => change('Invert mask', { invert })} label="Invert" className="h-7">
           Invert
         </Toggle>
@@ -157,7 +156,7 @@ function MaskControls({ item, mask }: { item: VideoItem; mask: Mask }) {
           Cut out the clip
         </Toggle>
       </div>
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="pair-grid gap-y-1.5">
         <KeyedNumber item={item} path={path('feather')} label="Feather" suffix="px" min={0} max={500} step={1} digits={0} edit={edit} />
         <KeyedNumber item={item} path={path('expansion')} label="Expand" suffix="px" min={-500} max={500} step={1} digits={0} edit={edit} />
         <KeyedNumber
@@ -238,7 +237,7 @@ function MaskControls({ item, mask }: { item: VideoItem; mask: Mask }) {
       </div>
       <div className="space-y-1 border-t border-border pt-1.5">
         <div className="flex items-center gap-1.5">
-          <NumberField
+          <SlotNumber
             className="w-28"
             label="Zoom"
             suffix="%"

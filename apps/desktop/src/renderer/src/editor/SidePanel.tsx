@@ -61,7 +61,7 @@ export function openSideTab(tab: SideTab): void {
 }
 
 /** Width of the rail of icons down the left edge of the library. */
-export const RAIL_WIDTH = 68;
+export const RAIL_WIDTH = 76;
 
 /**
  * The library on the left: a rail of icons (media, shorts, layouts, text, graphics, effects, transitions, music) and the
@@ -107,7 +107,7 @@ export function SidePanel({ panelWidth }: { panelWidth: number }) {
               )}
             >
               <Icon size={18} strokeWidth={1.75} aria-hidden />
-              <span className="w-full truncate text-center">{tr(t.label)}</span>
+              <span className="w-full text-center leading-tight break-words">{tr(t.label)}</span>
             </button>
           );
         })}

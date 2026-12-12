@@ -28,7 +28,7 @@ export function SectionTitle({ children, action }: { children: ReactNode; action
   );
 }
 
-interface NumberFieldProps {
+export interface NumberFieldProps {
   label: string;
   value: number;
   onChange: (value: number, final: boolean) => void;

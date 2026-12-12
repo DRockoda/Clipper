@@ -171,6 +171,8 @@ export interface EditorState {
   /** A clip the timeline should scroll into view without selecting it (one just added from the Music tab). */
   revealItemId: string | null;
   recents: RecentProject[];
+  /** Projects removed from the home screen, which can still be brought back. */
+  bin: RecentProject[];
   recoverable: RecoverableProject[];
   /** Set while the "save changes?" dialog is open. */
   unsavedPrompt: { title: string } | null;
@@ -210,6 +212,7 @@ export const useEditor = create<EditorState>(() => ({
   notices: [],
   revealItemId: null,
   recents: [],
+  bin: [],
   recoverable: [],
   unsavedPrompt: null,
   missingMediaIds: [],
@@ -1100,7 +1103,18 @@ export async function saveProject(saveAs: boolean): Promise<boolean> {
 }
 
 export async function refreshRecents(): Promise<void> {
-  set({ recents: await window.clipper.project.recent() });
+  const all = await window.clipper.project.recent();
+  set({ recents: all.filter((r) => !r.removedAt), bin: all.filter((r) => r.removedAt) });
+}
+
+export async function restoreRecents(paths: string[]): Promise<void> {
+  await window.clipper.project.restoreRecent(paths);
+  await refreshRecents();
+}
+
+export async function deleteRecents(paths: string[]): Promise<void> {
+  await window.clipper.project.deleteRecent(paths);
+  await refreshRecents();
 }
 
 export async function removeRecent(path: string): Promise<void> {

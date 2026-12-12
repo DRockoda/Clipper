@@ -1,6 +1,7 @@
 import { devDialogs } from './dev-dialogs';
 import { ProjectSchema, ProjectVersionError, type Project } from '@clipper/core';
-import { app, dialog, type BrowserWindow } from 'electron';
+import { app, dialog, shell, type BrowserWindow } from 'electron';
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { IPC, type OpenedProject, type ProjectState } from '../shared/ipc';
@@ -109,6 +110,19 @@ export function registerProjectIpc({ getWindow, registry }: ProjectIpcDeps): voi
 
   handle(IPC.projectRecent, () => recents.list());
   handle(IPC.projectRemoveRecent, (_e, path: unknown) => recents.remove(z.string().min(1).parse(path)));
+  handle(IPC.projectRestoreRecent, (_e, paths: unknown) => recents.restore(z.array(z.string().min(1)).max(500).parse(paths)));
+  handle(IPC.projectDeleteRecent, async (_e, paths: unknown) => {
+    // Only what is in the bin can go, and the file is moved to the system's recycle bin rather than erased.
+    const gone = await recents.purge(z.array(z.string().min(1)).max(500).parse(paths));
+    for (const path of gone) {
+      knownProjectPaths.delete(key(path));
+      try {
+        if (existsSync(path)) await shell.trashItem(path);
+      } catch (err) {
+        log.warn(`couldn't move ${path} to the recycle bin`, err);
+      }
+    }
+  });
   handle(IPC.projectThumbnail, (_e, path: unknown, dataUrl: unknown) =>
     recents.setThumbnail(z.string().min(1).parse(path), THUMBNAIL.parse(dataUrl)),
   );

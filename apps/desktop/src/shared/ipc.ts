@@ -44,6 +44,8 @@ export const IPC = {
   projectSave: 'project:save',
   projectRecent: 'project:recent',
   projectRemoveRecent: 'project:remove-recent',
+  projectRestoreRecent: 'project:restore-recent',
+  projectDeleteRecent: 'project:delete-recent',
   projectThumbnail: 'project:thumbnail',
   projectAutosave: 'project:autosave',
   projectDiscard: 'project:discard',
@@ -66,15 +68,13 @@ export const IPC = {
   toolsStatus: 'tools:status',
   toolsEnsure: 'tools:ensure',
   toolsUpdate: 'tools:update',
+  toolsFindUpdates: 'tools:find-updates',
   toolsEvent: 'tools:event',
   linksProbe: 'links:probe',
   linksEnqueue: 'links:enqueue',
   linksList: 'links:list',
   linksControl: 'links:control',
   linksEvent: 'links:event',
-  gifSearch: 'gif:search',
-  gifThumb: 'gif:thumb',
-  gifFetch: 'gif:fetch',
   musicSearch: 'music:search',
   musicFetch: 'music:fetch',
   musicWaveform: 'music:waveform',
@@ -90,6 +90,7 @@ export const IPC = {
   exportWorkerFail: 'export-worker:fail',
   contentGet: 'content:get',
   contentCheck: 'content:check',
+  contentFindUpdates: 'content:find-updates',
   contentEvent: 'content:event',
   profilesList: 'profiles:list',
   profilesCreate: 'profiles:create',
@@ -233,6 +234,8 @@ export interface RecentProject {
   missing: boolean;
   /** A small JPEG of the project, as a data URL, for the home screen. */
   thumbnail?: string;
+  /** When it was put in the recycle bin; absent while it is in the recent list. */
+  removedAt?: string;
 }
 
 export interface RecoverableProject {
@@ -419,35 +422,6 @@ export interface MusicSearchResult {
   cached: boolean;
 }
 
-/** A GIF found by a search; its address stays in main. */
-export interface GifItem {
-  id: string;
-  title: string;
-  creator?: string | undefined;
-  /** "CC BY 4.0". */
-  licence: string;
-  /** The line to give as credit. */
-  credit: string;
-  landingUrl?: string | undefined;
-  width: number;
-  height: number;
-}
-
-export interface GifSearchResult {
-  items: GifItem[];
-  page: number;
-  pageCount: number;
-  total: number;
-}
-
-/** A GIF turned into a video file, ready to import. */
-export interface GifFile {
-  id: string;
-  path: string;
-  name: string;
-  credit: string;
-}
-
 /** A track downloaded into the music cache: the file, and the address the preview and import use. */
 export interface MusicFile {
   id: string;
@@ -573,6 +547,14 @@ export interface ContentPackInfo {
 }
 
 /** The content packs in use and what the daily update check is doing. */
+/** Something with a newer version on offer (a link tool or a content pack): what it is, what is here and what is there. */
+export interface UpdateOffer {
+  id: string;
+  name: string;
+  from: string;
+  to: string;
+}
+
 export interface ContentState {
   /** Newest usable version of each pack, built-in first (later packs win on equal ids). */
   packs: ContentPack[];
@@ -638,7 +620,12 @@ export interface ClipperApi {
     /** Saves; asks for a location when needed. The project takes the file's name. Null when cancelled. */
     save(request: SaveProjectRequest): Promise<{ path: string; name: string } | null>;
     recent(): Promise<RecentProject[]>;
+    /** Puts a project in the recycle bin (its file is not touched). */
     removeRecent(path: string): Promise<void>;
+    /** Takes projects out of the recycle bin and back into the recent list. */
+    restoreRecent(paths: string[]): Promise<void>;
+    /** Deletes binned projects for good: their files go to the system's recycle bin. */
+    deleteRecent(paths: string[]): Promise<void>;
     /** Keeps a picture of a recent project for the home screen. */
     setThumbnail(path: string, dataUrl: string): Promise<void>;
     autosave(project: Project, path: string | null): Promise<void>;
@@ -673,6 +660,8 @@ export interface ClipperApi {
     ensure(): Promise<ToolsStatus>;
     /** Checks for newer releases and installs them. */
     update(): Promise<ToolsStatus>;
+    /** Which installed tools have a newer release (nothing is installed). */
+    findUpdates(): Promise<UpdateOffer[]>;
     onStatus(listener: (status: ToolsStatus) => void): () => void;
   };
   links: {
@@ -682,14 +671,6 @@ export interface ClipperApi {
     list(): Promise<LinkJob[]>;
     control(id: string, action: LinkAction): Promise<void>;
     onJobs(listener: (jobs: LinkJob[]) => void): () => void;
-  };
-  gifs: {
-    /** Looks for GIFs (free to use, with credit) by a word. */
-    search(query: string, page: number): Promise<GifSearchResult>;
-    /** The picture for a tile, as an image address (empty when there is none). */
-    thumb(id: string): Promise<string>;
-    /** Downloads a GIF found by search() as a video file the editor can import. */
-    fetch(id: string): Promise<GifFile>;
   };
   music: {
     search(request: MusicSearchRequest): Promise<MusicSearchResult>;
@@ -709,6 +690,8 @@ export interface ClipperApi {
     get(): Promise<ContentState>;
     /** Checks for new packs now (Settings → "Check now"). */
     check(): Promise<ContentState>;
+    /** Which packs have a newer version on the server (nothing is installed). */
+    findUpdates(): Promise<UpdateOffer[]>;
     onChange(listener: (state: ContentState) => void): () => void;
   };
   profiles: {

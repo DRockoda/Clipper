@@ -29,7 +29,7 @@ A free Windows editor for turning long videos into vertical shorts and reels. Th
 
 **What the screen is made of**
 
-- **Top bar:** project name, the **profile** switcher, **Export** and update notices. Settings are in **Edit → Settings**. Keyboard shortcuts (which you can also change) and the **Product guide**, a tour of what the app does and what is new, are in the **Help** menu, with the app version at its top.
+- **Top bar:** the menus (**File**, **Edit**, **Profile**, **Help**), the project name (click it to rename the project; press Enter, click the tick or click away to keep the new name), **Preview** and update notices. To export, use **File → Export** (`Ctrl+E`). Settings are in **Edit → Settings**. Keyboard shortcuts (which you can also change) and the **Product guide**, a tour of what the app does and what is new, are in the **Help** menu, with the app version at its top.
 - **Library** down the left: a column of icons for **My library**, **Shorts**, **Templates**, **Text**, **Effects**, **Transitions** and **Music**. Click one to open it beside the icons. The library is as tall as the window; to give the preview and timeline more room, click the open tool again, or the panel button at the very bottom of the column. The same button, or any tool, opens it again.
 - **Preview** in the middle, with the **Source** and **Editor** switch above it. In the Editor the short's **name** sits over the canvas: click it for the canvas settings, double-click it to rename the short.
 - **Properties** down the right, always there: it shows the settings of whatever is selected, or of the short when nothing is.
@@ -52,7 +52,7 @@ The app starts in its light look; the dark one is in Settings under **Theme**.
 
 **Projects**
 
-- `Ctrl+N` new, `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S` save as. The home screen has **New project** and **Open project** at the top; **Upload a video**, **Paste a link** and **Pick a layout** start a new project at that first step. Unsaved work from last time shows as one line (**Show all** lists the rest). Your recent projects are under it, as picture tiles or as a list (the two buttons beside the search box switch), and the search box finds one by name or folder. A project gets its picture when you save or close it.
+- `Ctrl+N` new, `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S` save as. The home screen has **New project** and **Open project** at the top; **Upload a video**, **Paste a link** and **Pick a layout** start a new project at that first step. Unsaved work from last time shows as one line (**Show all** lists the rest). Your recent projects are under it, as picture tiles or as a list (the two buttons beside the search box switch), and the search box finds one by name or folder. A project gets its picture when you save or close it. The **X** on a tile moves the project to the **Recycle bin** (button at the right of the heading): it only leaves the list, the file is not touched. In the bin, tick projects (or **Select all**), then **Restore** them to the list or **Delete** them: the app asks first and the files go to the Windows recycle bin, so they can still be got back from there.
 - The app **autosaves** and offers to **recover** your work after a crash.
 - Undo and redo (`Ctrl+Z`, `Ctrl+Y`) cover almost everything, including mask and keyframe edits. A drag counts as one undo step.
 
@@ -75,7 +75,7 @@ The app starts in its light look; the dark one is in Settings under **Theme**.
 Things to know:
 
 - YouTube **chapters** and the "most replayed" **heatmap** are kept with the clip, so you can see where the good parts are.
-- The first time you use a link, the app downloads its helper tools (yt-dlp and Deno), checks them, and keeps them up to date weekly. **Settings → Updates** has "Check now" for them.
+- The first time you use a link, the app downloads its helper tools (yt-dlp and Deno), checks them, and keeps them up to date weekly. **Settings → Updates** has **Check for updates** for them.
 - Only download what you have the right to use. The app shows a rights notice.
 
 ---
@@ -94,7 +94,7 @@ To add more to a short you already have, drag a clip from My library onto the ti
 
 **Shorts list.** The **Shorts** tab lists every short in the project. Each row shows the shape and length. Start a new 9:16 short with the **+** button at the top of the list (change its size later in **Frame properties**), double-click a name to rename it, and use the buttons on each row to play, duplicate or delete it. **Play** opens the short and plays it right there. **Drag a short onto the timeline** to reuse it: all its clips, effects, transitions and layers arrive as they are (only the part between its anchors, if it has them), starting where you let go. They go on free rows, or new ones, so nothing already there is changed.
 
-**Canvas shape.** With nothing selected, Properties shows the short's name, its preset and its **Frame**:
+**Canvas shape.** With nothing selected, Properties shows the short's name, its preset and its **Frame**. Once a preset is on the short, its options move to a **Layout** tab next to **Properties** (the name, Frame and Template stay in Properties); with no preset there is no such tab. Number fields and dropdowns in Properties all end at the same edge, with the keyframe diamonds in a column to the right of them:
 
 - **Frame:** 9:16 (default), 1:1, 4:5 or 16:9 from the **Size** list, or type your own **width** and **height** in the two boxes above the preview (even numbers from 16 to 7680).
 - **Frame rate** and a **Background** colour.
@@ -102,7 +102,7 @@ To add more to a short you already have, drag a clip from My library onto the ti
 
 **Safe zones.** The grid button above the preview lays a stand-in of the app on top of your video: for TikTok, Instagram Reels or YouTube Shorts you see the tabs along the top, the like, comment and share buttons down the right, the name, caption and sound at the bottom left, and the bar along the bottom, drawn with the real kind of icons and sample words. Keep your text and faces clear of those. Pick which app to show next to the button, or right-click the preview.
 
-**Preview.** The play-icon button next to **Export** in the top bar opens a window that shows your short on a phone, with the real shape of the screen, its camera cutout, status bar and bezel. The player has icon buttons: a play / pause button, a slider and the time. Pick the phone from the list: iPhone 18 Pro Max (shown with the 17 Pro Max screen until Apple publishes its own), iPhone 16 Pro, iPhone SE, Galaxy S25 Ultra, Galaxy A16 and Pixel 9 Pro. The whole frame always shows (it fits the phone's width, with bars above and below on a taller screen). **Play** (in the panel beside the phone) plays the **Region** (the part between the start and end anchors on the timeline, offered once you have moved them) or the **Whole short**; the slider under the phone moves through it. **Safe zones** can be turned on there and set to TikTok, Instagram Reels or YouTube Shorts: the app's tabs, buttons, caption and bar are laid over the whole phone screen, under that phone's status bar and above its gesture bar or home button, with icons at the size a phone shows them, so a narrow phone looks more crowded than a wide one. `Space` plays and pauses, `Esc` closes. It is only a view: edit in the preview as usual.
+**Preview.** The **Preview** button in the top bar opens a window that shows your short on a phone, with the real shape of the screen, its camera cutout, status bar and bezel. The player has icon buttons: a play / pause button, a slider and the time. Pick the phone from the list: iPhone 18 Pro Max (shown with the 17 Pro Max screen until Apple publishes its own), iPhone 16 Pro, iPhone SE, Galaxy S25 Ultra, Galaxy A16 and Pixel 9 Pro. The whole frame always shows (it fits the phone's width, with bars above and below on a taller screen). **Play** (in the panel beside the phone) plays the **Region** (the part between the start and end anchors on the timeline, offered once you have moved them) or the **Whole short**; the slider under the phone moves through it. **Safe zones** can be turned on there and set to TikTok, Instagram Reels or YouTube Shorts: the app's tabs, buttons, caption and bar are laid over the whole phone screen, under that phone's status bar and above its gesture bar or home button, with icons at the size a phone shows them, so a narrow phone looks more crowded than a wide one. `Space` plays and pauses, `Esc` closes. It is only a view: edit in the preview as usual.
 
 **Play and pause.** The play controls (start, previous frame, play / pause, next frame, end, and the time) sit centred right under the preview. `Space` works anywhere. Undo and redo, and the In / Out buttons that move the anchors, are in the bar above the timeline.
 
@@ -147,7 +147,7 @@ To add more to a short you already have, drag a clip from My library onto the ti
 
 **The scroll bar.** Under the timeline is a plain cyan scroll bar with rounded ends. Drag it to scroll, click the track to jump there, and drag its ends to zoom in and out.
 
-**Speed and freeze.** A clip's **Speed** section in Properties sets its speed. Speed changes the pitch of its sound. For the quick way, **right-click the clip and choose Speed/Duration…** (or press `Ctrl+R`). Type a **Speed** in percent (200% is twice as fast) or the **Duration** you want in seconds: the other one follows. The presets give 25%, 50%, 75%, 100%, 150%, 200% and 400%. **Move later clips to match** slides the clips after it earlier or later so there is no gap or overlap; switch it off to leave them where they are. With several clips selected they all get the same speed.
+**Speed and freeze.** A clip's **Speed** section in Properties sets its speed. Speed changes the pitch of its sound. For the quick way, **right-click the clip and choose Speed/Duration…** (or press `Ctrl+R`). Type a **Speed** in percent (200% is twice as fast) or the **Duration** you want in hours:minutes:seconds (for example `0:01:15` or `0:00:12.5`): the other one follows. The presets give 25%, 50%, 75%, 100%, 150%, 200% and 400%. **Move later clips to match** slides the clips after it earlier or later so there is no gap or overlap; switch it off to leave them where they are. With several clips selected they all get the same speed.
 
 **Moving a clip to another row.** Drag a clip up or down and it lands on the row under the pointer. To make a **new row** for it, drag a picture clip above the top row (or a sound clip below the last sound row) and let go. A **freeze frame** holds one picture for as long as you choose.
 
@@ -163,7 +163,7 @@ To add more to a short you already have, drag a clip from My library onto the ti
 - **Empty space on the timeline or the ruler:** Paste here, Add a marker here, add a video or an audio track, and Zoom to fit.
 - **A track label (V1, A1…):** Lock, Hide or Mute, add a track, and delete the track (with its clips; one Undo brings it back).
 - **A file in My library:** Open in Source, Add to the short at the playhead, Make a new short from it, Show in folder, Relink, and Remove from the project.
-- **A short in the Shorts tab:** Open in the timeline, Play, Rename, Duplicate, Export and Delete.
+- **A short in the Shorts tab:** Open in the timeline, Play, Rename, Duplicate, Export and Delete. **Play** opens the phone preview window on that short and plays it, so you see it as it will look on a phone; closing the window puts the editor back as it was.
 - **The preview:** Play, back to the start, safe zones on or off and for which app, and the playback resolution.
 - **A text style in the Text tab:** Add at the playhead, and Delete for your own styles.
 
@@ -236,8 +236,6 @@ With a text clip selected, Properties offers:
 - **Save as preset** to reuse your style later.
 
 **Words as cards.** The end of the **Text** tab has the cards that are mostly lettering: Text story, Lyric captions, POV hook, Meme caption and the headline hook bar. They work like the cards below.
-
-**GIFs.** At the top of the **Graphics** tab choose **GIFs**. Type a word in the search box (results appear when you stop typing; **Show more** loads more) and click a GIF: the app downloads it once, turns it into a video clip and puts it on the timeline at the playhead, where it moves, scales and takes effects like any clip. The GIFs come from Openverse and use Creative Commons licences that ask you to name the maker: **Copy credits** copies one line per GIF you used, to paste in your video description. Only GIFs that may be used in shared videos are listed, and an internet connection is needed to search and to add one.
 
 **Cards and stories.** The **Graphics** tab also has **Cards and stories** (Did-you-know facts, Quote / fact card, Top-N countdown, Tier list, Would you rather, Quiz with timer and others) and **Posts and chats** (Tweet / X post, Reddit post and story, Comment reply, Text-message story, Two-character dialogue). They are tiles that move when you point at them. Click one (or right-click, Add at the playhead) to put it on the timeline at the playhead, cut to the length of the clip it goes over. They are ordinary text clips: drag them around the preview and change their words in Properties. Selecting a card shows a form with its fields instead of the normal text controls.
 
@@ -365,8 +363,8 @@ The **Music** tab in the library on the left has one search box. It looks throug
 Only tracks you can use are listed: ones whose artist allows use in a video that earns money, and cutting and mixing (CC0, public domain, CC BY, CC BY-SA). Songs the artist has not allowed anyone to reuse are left out.
 
 1. Choose **Music** or **Sound effects** and type what you want ("upbeat piano", "whoosh").
-2. Press the round **play** button to listen. The track downloads once (then it is kept on your computer) and, where the source has one, its outline appears; click the outline to jump around. Starting the timeline stops the preview.
-3. **Add to timeline** puts the track at the playhead on a free audio track (a new one if needed). Music is set quieter than speech (−14 dB), fades out at the end and is cut where your short ends; a sound effect plays at full level. One **Undo** takes it away again. The small button beside it adds the track to **My library** only.
+2. Each card is just the song and who made it. Press the round **play** button to listen. The track downloads once (then it is kept on your computer) and, where the source has one, its outline appears; click the outline to jump around. Starting the timeline stops the preview.
+3. **Drag the card onto the timeline** to put the track where you let go, on a free audio track (a new one if needed). Music is set quieter than speech (−14 dB), fades out at the end and is cut where your short ends; a sound effect plays at full level. One **Undo** takes it away again. The **+** on the card adds the track to **My library** only. Hold the pointer over a card to see its length and licence.
 4. At the bottom, **Copy credits** copies a line for each track the open short uses, for example `Music: "Title" by Artist (CC BY 4.0) https://…`. Paste it into your video description. Tracks under CC0 or public domain need no credit, but the line is still included so you can see where a track came from.
 
 If a source asks you to slow down you will see "Try again in a minute"; wait a little and search again. Results you have seen are remembered for a day.
@@ -393,9 +391,11 @@ In the **Layouts** half, click a tile to put it on your video (on the clips you 
 
 A layout needs a video to go on. A **preset** does not: choose it on a short with no video yet and the canvas switches to it (nothing opens), the space for the video stays blank, and the video you add later is framed by it.
 
-**Drawing frames keeps going until you say you are done.** In **Draw frames** you can add and change as many frames as you like; clicking on the empty preview does not end it. Press the floating **Done drawing** button (bottom right of the preview) or **Done drawing** in Properties when you are finished.
+**Drawing frames keeps going until you say you are done.** In **Draw frames** you can add and change as many frames as you like; clicking on the empty preview does not end it. Press **Done drawing** (bottom right of the preview stage) or **Done drawing** in the Layout tab when you are finished. The windows are the round **capsules** below the preview and in the Layout tab: click one to choose which frame you are drawing, **+** adds a window and the bin removes it.
 
-**Choosing who is where.** After picking a layout the preview shows the whole **source frame** with a frame for each window. Drag each frame over its speaker, **pull a corner or a side (the arrows) to reshape it into any rectangle** and use the **round dot** inside the top left corner to round the corners. The main window can be resized too; when you press the floating **Done drawing** button at the bottom right of the preview, or **click outside the frames** (on the empty preview), it is fitted into the canvas, bottom aligned, and the space above it is filled with the background. The short instructions at the top go away as soon as you start moving a frame. Changes show in the preview at once and **there is nothing to confirm**. Clicking away shows the result on the canvas; from then on the corners can no longer be rounded, only resized. The picture inside a window is never stretched. The frame just reshapes to match. **Draw frames** in Properties opens this view again.
+**The Layout tab.** As soon as a clip has a layout, Properties gets a second tab, **Layout**, next to **Properties**. It holds everything about the layout: the big **Draw frames** button, the window capsules, the window's position and size, the arrangement (corner, size, margin, corners, border and shadow) and the background. Everything else about the clip stays in **Properties**.
+
+**Choosing who is where.** After picking a layout the preview shows the whole **source frame** with a frame for each window. Drag each frame over its speaker, **pull a corner or a side (the arrows) to reshape it into any rectangle** and use the **round dot** inside the top left corner to round the corners. The main window can be resized too; when you press the floating **Done drawing** button at the bottom right of the preview, it is fitted into the canvas, bottom aligned, and the space above it is filled with the background. The short instructions at the top go away as soon as you start moving a frame. Changes show in the preview at once and **there is nothing to confirm**. Once you press **Done drawing** the result shows on the canvas; from then on the corners can no longer be rounded, only resized. The picture inside a window is never stretched. The frame just reshapes to match. **Draw frames** in Properties opens this view again.
 
 **Moving the window, or the video inside it.** On the canvas a drag on a window **moves the whole window** (with the picture in it) and the four corner handles of the selected one resize it without changing its shape (the shape is set in **Draw frames**). To move or zoom the **video inside** a window, like in Premiere Pro, **double-click** the window: the whole video shows as a dashed outline and the part the window hides is greyed out around it, so you can see what is cut off. Drag to pan, and pull one of the four **dots beside the window's corners** to zoom. **Click anywhere outside the window** to set it (`Enter` or `Esc` do the same); after that a drag moves the whole window again.
 
@@ -539,7 +539,7 @@ A **canvas** (what used to be called a template) is a finished look for your vid
 
 A profile stores your brand so every short starts the same: **logo**, **intro**, **outro**, **music**, **fonts**, **colours**, and default texts, plus a preferred shape and template.
 
-- Use the **profile switcher** in the top bar. **No profile** turns it off. The profile manager is in the same menu.
+- Use the **Profile** menu in the top bar, beside **File** and **Edit**. **No profile** turns it off. The profile manager is in the same menu.
 - Create a profile once, add your files, and choose the options. With a profile active, new shorts and templates start with your logo and music and use your colours.
 - **Export** a profile to a single **.clipprofile** file and send it to someone. Importing it on their PC gives the same result, files included.
 
@@ -547,7 +547,7 @@ A profile stores your brand so every short starts the same: **logo**, **intro**,
 
 ## 15. Exporting
 
-Press **Export** (`Ctrl+E`) in the top bar.
+Choose **File → Export** (`Ctrl+E`).
 
 - **Which shorts:** tick one, several or **All**. Several shorts go through a **batch queue** that you can watch and cancel.
 - **Format:** MP4 (H.264 or H.265), MOV, WebM (VP9 or AV1), GIF, or **audio only**.
@@ -569,7 +569,7 @@ Open Settings with `Ctrl+,` or **Edit → Settings**. Sections:
 - **General:** theme, **Language** (English, Español, हिन्दी, Français or Português: menus, buttons and labels change at once; some long help text stays in English), folders and file names.
 - **Performance:** playback and export options, **the most memory the app may use** (a slider from 2 GB up to the memory of your PC, or **Automatic**; it applies the next time the app starts), and the **cache** (see its size, set a limit, clear what the app stores such as thumbnails, converted copies and cleaned audio).
 - **Accessibility:** colour-vision modes (**Protanopia**, **Deuteranopia**, **Tritanopia** or **Greys only**). They change how colours look on the whole window, so the colours that are hard to tell apart become easier; your videos and exports are not changed. Also **Interface size** (90% to 150%), **High contrast**, **Roomy controls**, **Reduce motion** and a **Strong focus outline**. They apply at once.
-- **Updates:** checks for a new version of the app and of the link tools (the helpers used to import from a link, with **Check now** and a weekly check), and lists the content packs installed.
+- **Updates:** one **Check for updates** button looks at the app, the link tools (the helpers used to import from a link) and the presets, looks and safe zones together. If something is new it tells you which, and you can update each one on its own or press **Update everything**. A background check can be switched off, and there is a Stable / Beta channel.
 - **About:** version, and the **logs folder** and diagnostics for when something goes wrong.
 
 **Help → System info** shows your Windows version, processor, memory, graphics card, screens and free disk space, with a **Copy** button to paste into a message when you ask for help. It never includes your name, files or folders.

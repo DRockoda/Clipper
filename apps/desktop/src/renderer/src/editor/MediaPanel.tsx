@@ -1,7 +1,6 @@
 import { Badge, Button, cn, IconButton, Panel, ProgressBar, Tooltip } from '@clipper/ui';
-import { AlertTriangle, Globe, HardDrive, ImageIcon, Link2, Music, Plus, Trash2, X } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
-import type { CacheInfo } from '../../../shared/ipc';
+import { AlertTriangle, Globe, ImageIcon, Link2, Music, Plus, Trash2, X } from 'lucide-react';
+import type { ReactNode } from 'react';
 import {
   activeShort,
   addSourceToShort,
@@ -150,7 +149,6 @@ export function MediaPanel({ title = 'My library' }: { title?: ReactNode }) {
           </ul>
         </>
       )}
-      <CacheBar />
     </Panel>
   );
 }
@@ -315,53 +313,4 @@ export function tilePosition(film: { cols: number; rows: number }, index: number
   const x = film.cols > 1 ? (col / (film.cols - 1)) * 100 : 0;
   const y = film.rows > 1 ? (row / (film.rows - 1)) * 100 : 0;
   return `${x}% ${y}%`;
-}
-
-function CacheBar() {
-  const runtime = useEditor((s) => s.media);
-  const [info, setInfo] = useState<CacheInfo | null>(null);
-  const [busy, setBusy] = useState(false);
-  const count = Object.keys(runtime).length;
-
-  useEffect(() => {
-    void window.clipper.media.cacheInfo().then(setInfo);
-  }, [count]);
-
-  const clear = async (): Promise<void> => {
-    setBusy(true);
-    // Keep what the open project uses.
-    const keep = Object.values(runtime)
-      .map((r) => r.summary?.fingerprint)
-      .filter((f): f is string => !!f);
-    try {
-      setInfo(await window.clipper.media.clearCache(keep));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!info) return null;
-  return (
-    <div className="flex items-center gap-2 border-t border-border px-3 py-1.5 text-[11px] text-subtle">
-      <HardDrive size={12} />
-      <span className="flex-1">Cache {formatBytes(info.sizeBytes)}</span>
-      <Tooltip content="Deletes converted copies, thumbnails and waveforms not used by this project">
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-6 px-2 text-[11px]"
-          disabled={busy || info.sizeBytes === 0}
-          onClick={() => void clear()}
-        >
-          Clear unused
-        </Button>
-      </Tooltip>
-    </div>
-  );
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(0)} MB`;
-  return `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }

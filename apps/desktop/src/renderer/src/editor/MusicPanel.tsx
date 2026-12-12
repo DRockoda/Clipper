@@ -1,6 +1,6 @@
 import { formatClock, licenceInfo, shortCredits } from '@clipper/core';
 import { Button, cn, EmptyState } from '@clipper/ui';
-import { AlertTriangle, Copy, ListPlus, Loader2, Music2, Pause, Play, Plus, Search, Volume2 } from 'lucide-react';
+import { AlertTriangle, Copy, Loader2, Music2, Pause, Play, Plus, Search, Volume2 } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import type { MusicTrack } from '../../../shared/ipc';
 import { useEditor } from '../state/editor';
@@ -17,6 +17,7 @@ import {
   useMusic,
 } from '../state/music';
 import { Segmented } from './common';
+import { endAddDrag, startAddDrag } from './drag-types';
 
 /**
  * Music and sound effects to search. Only tracks that can be used in a video, including one that earns money, are listed,
@@ -127,25 +128,37 @@ export function MusicPanel() {
 }
 
 function TrackRow({ track }: { track: MusicTrack }) {
-  const resultsKind = useMusic((s) => s.resultsKind);
   const playing = useMusic((s) => s.previewId === track.id);
   const state = useMusic((s) => (s.previewId === track.id ? s.previewState : 'idle'));
   const progress = useMusic((s) => (s.previewId === track.id ? s.progress : 0));
   const wave = useMusic((s) => s.waves[track.id]);
   const adding = useMusic((s) => s.adding.includes(track.id));
   const hasProject = useEditor((s) => !!s.doc);
-  const hasShort = useEditor((s) => !!s.activeShortId);
   const l = licenceInfo(track.licence, track.licenceVersion);
   const seconds = Math.round(track.durationMs / 1000);
+  const artist = track.creator ?? 'Unknown artist';
 
+  // A card is just the song and who made it: drag it onto the timeline, or press + to keep it in My library.
   return (
-    <li className="rounded-lg border border-border bg-surface-2 p-1.5 hover:border-border-strong" data-track={track.id}>
-      <div className="flex items-start gap-1.5">
+    <li
+      draggable={track.canUse}
+      onDragStart={(e) => startAddDrag(e, (at) => void addTrack(track, 'timeline', at.time))}
+      onDragEnd={endAddDrag}
+      className={cn(
+        'group rounded-lg border border-border bg-surface-2 px-2 py-1.5 hover:border-border-strong',
+        track.canUse && 'cursor-grab active:cursor-grabbing',
+      )}
+      title={`${track.title} · ${artist} · ${formatClock(seconds)} · ${l.label}. Drag it onto the timeline.`}
+      data-track={track.id}
+      data-title={track.title}
+      data-licence={l.label}
+    >
+      <div className="flex items-center gap-2">
         <button
           type="button"
           aria-label={playing ? `Stop ${track.title}` : `Play ${track.title}`}
           onClick={() => void togglePreview(track)}
-          className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-accent text-accent-fg hover:bg-accent-hover"
+          className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-3 text-text hover:bg-accent hover:text-accent-fg"
         >
           {state === 'loading' ? (
             <Loader2 size={13} className="animate-spin" />
@@ -156,52 +169,21 @@ function TrackRow({ track }: { track: MusicTrack }) {
           )}
         </button>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-xs font-medium text-text" title={track.title}>
-            {track.title}
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-subtle">
-            <span className="min-w-0 truncate">{track.creator ?? 'Unknown artist'}</span>
-            <span aria-hidden>·</span>
-            <span className="shrink-0 tabular-nums">{formatClock(seconds)}</span>
-            {track.source === 'audius' && track.genres[0] && (
-              <>
-                <span aria-hidden>·</span>
-                <span className="min-w-0 truncate">{track.genres[0]}</span>
-              </>
-            )}
-          </div>
+          <div className="truncate text-xs font-medium text-text">{track.title}</div>
+          <div className="truncate text-[11px] text-subtle">{artist}</div>
         </div>
-        <span
-          className={cn('mt-0.5 shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold', 'bg-success/15 text-success')}
-          title="Free to use in videos that earn money. The credit is added for you."
-        >
-          {l.label}
-        </span>
-      </div>
-      {(wave || state !== 'idle') && <Waveform bars={wave} progress={progress} active={state === 'playing'} />}
-      <div className="mt-1 flex gap-1.5">
-        <Button
-          variant="secondary"
-          size="sm"
-          className="flex-1"
-          disabled={!hasProject || !hasShort || adding}
-          title={hasShort ? 'Adds it to the short at the playhead' : 'Make a short first'}
-          onClick={() => void addTrack(track, 'timeline')}
-        >
-          {adding ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
-          {resultsKind === 'sfx' ? 'Add effect' : 'Add to timeline'}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
+        <button
+          type="button"
           disabled={!hasProject || adding}
           aria-label={`Add ${track.title} to My library only`}
-          title="Add to My library only"
+          title="Add to My library"
           onClick={() => void addTrack(track, 'media')}
+          className="grid size-7 shrink-0 place-items-center rounded-md text-muted hover:bg-surface-3 hover:text-text disabled:opacity-40"
         >
-          <ListPlus size={13} />
-        </Button>
+          {adding ? <Loader2 size={14} className="animate-spin" /> : <Plus size={15} />}
+        </button>
       </div>
+      {(playing || (wave && state !== 'idle')) && <Waveform bars={wave} progress={progress} active={state === 'playing'} />}
     </li>
   );
 }

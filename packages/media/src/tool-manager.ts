@@ -35,6 +35,14 @@ export interface ToolsSnapshot {
 
 type Activity = Pick<ToolsSnapshot, 'state' | 'current' | 'fraction' | 'message'>;
 
+/** An installed tool that has a newer release. */
+export interface ToolUpdate {
+  id: ToolId;
+  name: string;
+  from: string;
+  to: string;
+}
+
 export interface ToolManagerOptions {
   /** Folder holding one subfolder per tool and tools.json. */
   dir: string;
@@ -123,6 +131,30 @@ export class ToolManager {
   /** Installs whatever is missing (first link import). */
   ensure(): Promise<void> {
     return this.run(false);
+  }
+
+  /** Which installed tools have a newer release, without installing anything. */
+  async findUpdates(): Promise<ToolUpdate[]> {
+    await this.loaded;
+    const netOptions: NetOptions = { fetch: this.options.fetch, userAgent: this.options.userAgent };
+    const found: ToolUpdate[] = [];
+    this.publish({ state: 'checking', current: null, fraction: null, message: 'Checking the link tools…' });
+    try {
+      for (const id of ORDER) {
+        const have = this.state.tools[id]?.version;
+        if (!have) continue;
+        const def = this.defs[id];
+        const release = await latestRelease(def, netOptions);
+        if (isNewerTag(release.tag, have)) found.push({ id, name: def.name, from: have, to: release.tag });
+      }
+      this.state.checkedAt = new Date().toISOString();
+      await this.save();
+      this.publish({ state: 'idle', current: null, fraction: null, message: null });
+      return found;
+    } catch (err) {
+      this.publish({ state: 'error', current: null, fraction: null, message: err instanceof Error ? err.message : String(err) });
+      throw err;
+    }
   }
 
   /** Checks GitHub for newer releases and installs them (and anything missing). */

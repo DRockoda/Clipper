@@ -84,3 +84,27 @@ input[type='range'].clipper-range::-webkit-slider-thumb {
   display: none;
   height: 0;
 }
+
+/* The product guide's "drag this onto that" picture: a pointer travels along the dashed line, rests, and starts again. */
+@keyframes guide-drag {
+  0% {
+    left: 0;
+    opacity: 0;
+  }
+  12% {
+    left: 0;
+    opacity: 1;
+  }
+  70%,
+  88% {
+    left: calc(100% - 1.5rem);
+    opacity: 1;
+  }
+  100% {
+    left: calc(100% - 1.5rem);
+    opacity: 0;
+  }
+}
+.guide-drag-dot {
+  animation: guide-drag 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}

@@ -23,6 +23,9 @@ function read(): PhonePreviewState {
   }
 }
 
+/** Where the editor was when the window was opened from a short in the list, so closing it puts things back as they were. */
+export const phoneReturn: { to: { mode: 'source' | 'timeline'; shortId: string | null } | null } = { to: null };
+
 export const usePhonePreview = create<PhonePreviewState>(() => read());
 
 export function setPhonePreview(patch: Partial<PhonePreviewState>): void {

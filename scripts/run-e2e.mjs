@@ -724,6 +724,36 @@ function checkUi() {
     !!home && home.tiles >= 1 && home.rows === home.tiles,
     `ui: a saved project shows on the home screen with its picture, as a tile or in a list (${JSON.stringify(home)})`,
   );
+  const tb = u.tools?.v2?.topbar;
+  check(
+    !!tb && tb.profilePlain === true && tb.pencil === 0 && tb.tick === true && tb.name === 'Ticked name' && tb.closed === true,
+    `ui: Profile is a plain menu button like File; the project name has no pencil and is saved with a tick (${JSON.stringify(tb)})`,
+  );
+  const pt = u.presetTabs;
+  check(
+    !!pt &&
+      pt.layout?.tabs === 'properties,layout*' &&
+      pt.layout.options &&
+      !pt.layout.frame &&
+      pt.properties?.tabs === 'properties*,layout' &&
+      !pt.properties.options &&
+      pt.properties.frame &&
+      pt.off?.tabs === '' &&
+      pt.off.options,
+    `ui: a preset on a short moves its options to a Layout tab beside Properties (shown first); the Frame settings stay in Properties; without a preset there is no tab (${JSON.stringify(pt)})`,
+  );
+  const homeBin = home?.bin;
+  check(
+    !!homeBin &&
+      homeBin.tilesAfterRemove === 0 &&
+      homeBin.items === 1 &&
+      homeBin.actionsOff === true &&
+      homeBin.actionsOn === true &&
+      homeBin.asks === true &&
+      homeBin.keptAfterAsk === 1 &&
+      homeBin.tilesAfterRestore === 1,
+    `ui: the home screen has a recycle bin: removing a project puts it there, select all enables Restore and Delete, Delete asks first, and Restore brings the project back (${JSON.stringify(homeBin)})`,
+  );
   const mo = u.tools?.motion;
   check(
     !!mo && [mo.closing, mo.opening].every((m) => m.width > 200 && m.at < m.rail && m.at + m.width > m.rail),
@@ -750,8 +780,14 @@ function checkUi() {
     `ui: a short dragged onto the timeline brings its clips and their effects, and leaves what was there (${JSON.stringify([shl?.b, shl?.c, shl?.made])})`,
   );
   check(
-    !!shl && shl.playing && shl.paused && shl.d.n === shl.a.n && shl.d.items === shl.a.items,
-    `ui: a short's play button plays it and pauses it, and undo takes the new short and the dropped clips away (${JSON.stringify([shl?.playing, shl?.paused, shl?.a, shl?.d])})`,
+    !!shl &&
+      shl.playing &&
+      shl.paused &&
+      shl.popup === true &&
+      shl.popupClosed === true &&
+      shl.d.n === shl.a.n &&
+      shl.d.items === shl.a.items,
+    `ui: a short's play button plays it in the phone preview window and pauses it, and undo takes the new short and the dropped clips away (${JSON.stringify([shl?.playing, shl?.paused, shl?.a, shl?.d])})`,
   );
   const v2 = u.tools?.v2;
   check(
@@ -804,8 +840,17 @@ function checkUi() {
     `ui: Help → System info shows the system, processor and memory (${JSON.stringify(v2?.system)})`,
   );
   check(
-    !!v2 && v2.guide?.open && v2.guide.topics >= 8 && v2.guide.cards >= 4 && v2.guideTopic === true,
-    `ui: Help has a product guide with topics and cards (${JSON.stringify([v2?.guide, v2?.guideTopic])})`,
+    !!v2 && v2.guide?.open && v2.guide.topics >= 12 && v2.guide.cards >= 4 && v2.guide.search === true && v2.guideTopic === true,
+    `ui: Help has a product guide with topics, cards and a search box (${JSON.stringify([v2?.guide, v2?.guideTopic])})`,
+  );
+  check(
+    !!v2 &&
+      v2.guideSearch?.count >= 2 &&
+      v2.guideSearch.speedCard === true &&
+      /result/.test(v2.guideSearch.label) &&
+      v2.guideNone === 0 &&
+      v2.guideDrag >= 2,
+    `ui: searching the guide finds cards across topics, a nonsense word finds none, and drag-and-drop cards show a moving picture (${JSON.stringify([v2?.guideSearch, v2?.guideNone, v2?.guideDrag])})`,
   );
   check(
     !!v2 &&
@@ -1190,6 +1235,10 @@ function checkMusic() {
     `music: sound effects ask the Freesound source only (${m.sfxSources?.join(', ')})`,
   );
   check(m.songPlayed === true, 'music: a song plays in the list');
+  check(
+    m.cardButtons === 2 && m.cardDraggable === true && m.dropped === 1,
+    `music: a card is just the song and who made it, with a small play button and a + (${m.cardButtons} buttons); dragging it onto the timeline adds it there (dropped ${m.dropped})`,
+  );
   check(m.outlineBars >= 50 && m.previewProgress >= 0, `music: preview plays and its outline arrives (${m.outlineBars} bars)`);
   check(m.previewStoppedByPlay === true, 'music: starting the timeline stops the preview');
   const it = m.music?.items?.[0];
@@ -1600,14 +1649,16 @@ if (!goldenOnly) {
       `settings: opened with Ctrl+, (${s.sections?.join(', ')}); cache "${s.cacheText}"; memory slider ${s.memorySlider}`,
     );
     check(
-      linkOnly || /Link tools/.test(s.updatesText ?? ''),
-      `settings: the link tools are updated from the Updates tab${linkOnly ? ' (not checked in a link-only run)' : ''}`,
+      s.updatesButtons === 1 &&
+        !/Link tools|Presets, looks and safe zones/.test(s.updatesText ?? '') &&
+        /Check for updates/.test(s.updatesText ?? ''),
+      `settings: Updates has one Check for updates button and no separate lists for the link tools and presets (${s.updatesButtons} button)`,
+    );
+    check(
+      /up to date|Update/.test(s.updatesChecked ?? ''),
+      `settings: pressing it checks everything and says what it found ("${(s.updatesChecked ?? '').slice(0, 120)}")`,
     );
     check(!/licen[cs]e/i.test(s.aboutText ?? ''), 'settings: About lists no licence names');
-    check(
-      linkOnly || /Essentials v\d/.test(s.updatesText ?? ''),
-      `settings: content packs listed under Updates${linkOnly ? ' (not checked in a link-only run)' : ''}`,
-    );
     check(
       s.diagnostics?.lines >= 8 && /^The Clipper \d/.test(s.diagnostics.first) && !s.diagnostics.leaksHome,
       `settings: diagnostics ${s.diagnostics?.lines} lines, no home folder or user name ("${s.diagnostics?.first}")`,

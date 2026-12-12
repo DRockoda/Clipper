@@ -13,8 +13,8 @@ import {
   type PipCorner,
   type VideoItem,
 } from '@clipper/core';
-import { Button, cn, IconButton, Toggle } from '@clipper/ui';
-import { Crop, LayoutPanelTop, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Button, cn, IconButton } from '@clipper/ui';
+import { Check, Crop, LayoutPanelTop, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { activeShort, mediaAsset, useEditor } from '../../state/editor';
 import {
@@ -28,8 +28,7 @@ import {
   useLayoutEdit,
 } from '../../state/layout-edit';
 import { openSideTab } from '../SidePanel';
-import { NumberField } from '../common';
-import { ColorField, Section, SliderRow, SelectRow } from '../controls';
+import { ColorField, SlotNumber, Section, SliderRow, SelectRow, SwitchRow } from '../controls';
 import { EaseControl, KeyedNumber, useItemEdit, BlurFillControls } from './fields';
 
 /** Colours that tell the speakers' rectangles apart (the same on the source frame, the canvas and here). */
@@ -42,254 +41,296 @@ const CORNERS: Array<{ value: PipCorner; label: string }> = [
   { value: 'bottom-right', label: 'Bottom right' },
 ];
 
-/**
- * Speaker layout of a video clip (SPEC §6.5, §6.6): the layout itself is picked in the library (Layouts tab); here the frames are
- * drawn again, reset and adjusted, and the background chosen. Splitting a clip and
- * giving each part its own mode switches the layout at that moment.
- */
+/** The "Layout" row in Properties of a clip with no layout yet: a way to the library's layouts. */
 export function LayoutSection({ item }: { item: VideoItem }) {
+  // Once a clip has a layout, all its settings live in the Layout tab beside Properties.
+  if (item.layout) return null;
+  return (
+    <Section
+      id="layout"
+      data-layout-section
+      defaultOpen={false}
+      title="Layout"
+      infoLabel="layouts"
+      info={['Shows one video as several windows, like two speakers stacked.', 'Pick a layout in the library.']}
+    >
+      <Button
+        size="sm"
+        variant="secondary"
+        icon={<LayoutPanelTop size={13} />}
+        onClick={() => {
+          showLibraryHalf('layouts');
+          openSideTab('templates');
+        }}
+      >
+        Choose a layout
+      </Button>
+    </Section>
+  );
+}
+
+/** The window currently chosen on a clip's layout (the first when none is, or the chosen one has gone). */
+function useActiveRegion(item: VideoItem): { region: NonNullable<VideoItem['layout']>['regions'][number]; index: number } | null {
+  const activeRegion = useLayoutEdit((s) => s.regionId);
+  const layout = item.layout;
+  if (!layout) return null;
+  const region = layout.regions.find((r) => r.id === activeRegion) ?? layout.regions[0]!;
+  return { region, index: layout.regions.indexOf(region) };
+}
+
+/**
+ * The windows of a layout as round capsules, one per window, in the window's own colour: press one to work on that window.
+ * Like layers, a window can be dragged along the row to change which one is on top (the main one stays first). The same row is
+ * on the preview while frames are being drawn, so switching between speakers never needs the side panel.
+ */
+export function WindowCapsules({ item, stage = false }: { item: VideoItem; stage?: boolean }) {
+  const edit = useItemEdit<VideoItem>(item.id);
+  const short = useEditor((s) => activeShort(s));
+  const media = useEditor((s) => mediaAsset(item.mediaId, s));
+  const active = useActiveRegion(item);
+  // The window being dragged along the row, and the one it is over.
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+  const layout = item.layout;
+  if (!layout || !short || !active) return null;
+  const canvas = short.canvas;
+  const source = { width: media?.width || 1920, height: media?.height || 1080 };
+  const { region } = active;
+  const reorder = layout.regions.length > 2;
+  const round = stage ? 'bg-black/55 text-white/80 hover:text-white' : 'bg-surface-3 text-muted hover:text-text';
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" data-window-capsules>
+      {layout.regions.map((r, i) => {
+        const on = r.id === region.id;
+        return (
+          <button
+            key={r.id}
+            type="button"
+            data-region={r.id}
+            aria-pressed={on}
+            onClick={() => selectRegion(r.id)}
+            draggable={i > 0 && reorder}
+            title={
+              i === 0
+                ? 'The main window always stays at the bottom'
+                : reorder
+                  ? 'Drag to change which window is on top (the later in the list, the higher)'
+                  : undefined
+            }
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', r.id);
+              setDragId(r.id);
+            }}
+            onDragOver={(e) => {
+              if (!dragId || i === 0 || dragId === r.id) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              setOverId(r.id);
+            }}
+            onDragLeave={() => setOverId((id) => (id === r.id ? null : id))}
+            onDrop={(e) => {
+              e.preventDefault();
+              const moving = dragId;
+              setDragId(null);
+              setOverId(null);
+              if (!moving || i === 0 || moving === r.id) return;
+              edit.change('Reorder windows', (it) => (it.layout ? { ...it, layout: moveRegion(it.layout, moving, i) } : it), true);
+            }}
+            onDragEnd={() => {
+              setDragId(null);
+              setOverId(null);
+            }}
+            style={on ? { boxShadow: `inset 0 0 0 2px ${REGION_COLORS[i % REGION_COLORS.length]}` } : undefined}
+            className={cn(
+              'flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors',
+              on ? (stage ? 'bg-black/75 text-white' : 'bg-surface text-text') : round,
+              i > 0 && reorder && 'cursor-grab',
+              dragId === r.id && 'opacity-50',
+              overId === r.id && 'ring-2 ring-accent',
+            )}
+          >
+            <span className="size-2.5 rounded-full" style={{ background: REGION_COLORS[i % REGION_COLORS.length] }} />
+            {windowLabel(r.name, i)}
+          </button>
+        );
+      })}
+      <button
+        type="button"
+        aria-label="Add a window"
+        title="Add a window"
+        disabled={layout.regions.length >= 8}
+        onClick={() => {
+          const next = addRegion(layout, canvas, source);
+          edit.change(
+            'Add window',
+            (it) => {
+              const custom = makeCustom(it);
+              return custom.layout ? { ...custom, layout: addRegion(custom.layout, canvas, source) } : it;
+            },
+            true,
+          );
+          selectRegion(next.regions[next.regions.length - 1]!.id);
+        }}
+        className={cn('grid size-7 place-items-center rounded-full disabled:opacity-40', round)}
+      >
+        <Plus size={13} />
+      </button>
+      {!stage && (
+        <button
+          type="button"
+          aria-label="Remove this window"
+          title="Remove this window"
+          disabled={layout.regions.length <= 1}
+          onClick={() =>
+            edit.change('Remove window', (it) => (it.layout ? { ...it, layout: removeRegion(it.layout, region.id) } : it), true)
+          }
+          className={cn('grid size-7 place-items-center rounded-full disabled:opacity-40', round)}
+        >
+          <Trash2 size={13} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The Layout tab of Properties: everything about the clip's layout, once it has one. Pick a window with its capsule,
+ * "Draw frames" to choose what each window shows, then arrange and style the windows and the background.
+ */
+export function LayoutTab({ item }: { item: VideoItem }) {
   const short = useEditor((s) => activeShort(s));
   const media = useEditor((s) => mediaAsset(item.mediaId, s));
   const edit = useItemEdit<VideoItem>(item.id);
   const editing = useLayoutEdit((s) => s.sourceItemId === item.id);
   const framing = useLayoutEdit((s) => s.contentEditItemId === item.id);
-  const activeRegion = useLayoutEdit((s) => s.regionId);
-  // The window being dragged in the list of windows, and the one it is over.
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [overId, setOverId] = useState<string | null>(null);
-  if (!short) return null;
-
+  const active = useActiveRegion(item);
+  const layout = item.layout;
+  if (!short || !layout || !active) return null;
+  const { region, index: regionIndex } = active;
   const canvas = short.canvas;
   const source = { width: media?.width || 1920, height: media?.height || 1080 };
-  const layout = item.layout;
-  const region = layout ? (layout.regions.find((r) => r.id === activeRegion) ?? layout.regions[0]!) : null;
-  const regionIndex = layout && region ? layout.regions.indexOf(region) : 0;
-
   const params = (patch: Partial<LayoutParams>, label: string, final: boolean): void =>
     edit.change(label, (it) => setLayoutParams(it, patch, canvas, source), final);
+  const arrange = layout.mode !== 'single' && layout.mode !== 'custom';
 
-  const info: string[] = !layout
-    ? ['Shows one video as several windows, like two speakers stacked.', 'Pick a layout in the library.']
-    : [
-        'Drag a window on the preview to move it.',
-        'Pull a corner to resize it (Alt: from the centre).',
-        'Double-click a window to move and zoom the video inside.',
-        'Draw frames: choose what each window shows.',
-        ...(layout.regions.length > 2 ? ['Drag a window in the list to change which one is on top.'] : []),
-        ...(layout.mode === 'pip' ? ['Pull an edge of the small window to change its shape.'] : []),
-        'For a new layout part way: split the clip at the playhead, then pick one.',
-        'Press ◇ to animate a frame between keyframes.',
-      ];
+  const info: string[] = [
+    'Drag a window on the preview to move it.',
+    'Pull a corner to resize it (Alt: from the centre).',
+    'Double-click a window to move and zoom the video inside.',
+    'Draw frames: choose what each window shows.',
+    ...(layout.regions.length > 2 ? ['Drag a capsule along the row to change which window is on top.'] : []),
+    ...(layout.mode === 'pip' ? ['Pull an edge of the small window to change its shape.'] : []),
+    'For a new layout part way: split the clip at the playhead, then pick one.',
+    'Press ◇ to animate a frame between keyframes.',
+  ];
 
   return (
-    <Section
-      id="layout"
-      data-layout-section
-      defaultOpen={!!layout}
-      title={layout ? `Layout: ${layoutLabel(layout)}` : 'Layout'}
-      infoLabel="layouts"
-      info={info}
-      action={
-        layout && (
+    <>
+      <Section
+        id="layout"
+        data-layout-section
+        title={layoutLabel(layout)}
+        infoLabel="layouts"
+        info={info}
+        action={
           <IconButton label="Reset layout" size="sm" onClick={() => resetAllFrames(item.id)}>
             <RotateCcw size={13} />
           </IconButton>
-        )
-      }
-    >
-      {!layout && (
+        }
+      >
+        <button
+          type="button"
+          data-keep-edit
+          data-draw-frames
+          aria-pressed={editing}
+          onClick={() => (editing ? doneEditingSource() : editSourceRects(item.id, region.id))}
+          title="Show the whole source frame and draw a box round each speaker"
+          className={cn(
+            'flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors',
+            editing
+              ? 'border-transparent bg-primary text-on-primary'
+              : 'border-border-strong bg-surface-2 text-text hover:border-accent hover:bg-accent-soft',
+          )}
+        >
+          <span
+            className={cn(
+              'grid size-9 shrink-0 place-items-center rounded-lg',
+              editing ? 'bg-white/20' : 'bg-accent-soft text-accent-text',
+            )}
+          >
+            {editing ? <Check size={16} /> : <Crop size={16} />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-semibold">{editing ? 'Done drawing' : 'Draw frames'}</span>
+            <span className={cn('block text-[11px] leading-snug', editing ? 'text-on-primary/80' : 'text-subtle')}>
+              {editing ? 'Drag a box over each speaker' : 'Choose what each window shows'}
+            </span>
+          </span>
+        </button>
+        {framing && (
+          <Button size="sm" variant="primary" className="w-full" data-keep-edit data-position-done onClick={() => endContentEdit()}>
+            Done moving the video
+          </Button>
+        )}
+
+        <WindowCapsules item={item} />
+
         <Button
           size="sm"
           variant="secondary"
-          icon={<LayoutPanelTop size={13} />}
-          onClick={() => {
-            showLibraryHalf('layouts');
-            openSideTab('templates');
-          }}
+          icon={<RotateCcw size={13} />}
+          data-reset-frame
+          onClick={() => resetFrame(item.id, region.id)}
+          title="Put this frame back where its layout has it, with the picture it shows"
         >
-          Choose a layout
+          Reset {windowLabel(region.name, regionIndex).toLowerCase()}
         </Button>
-      )}
+      </Section>
 
-      {layout && region && (
-        <>
-          <Button
-            size="sm"
-            variant={editing ? 'primary' : 'secondary'}
-            className="w-full"
-            data-keep-edit
-            data-draw-frames
-            icon={<Crop size={13} />}
-            onClick={() => (editing ? doneEditingSource() : editSourceRects(item.id, region.id))}
-            title="Show the whole source frame and draw a box round each speaker"
-          >
-            {editing ? 'Done drawing' : 'Draw frames'}
-          </Button>
-          {editing && <p className="text-center text-[11px] text-subtle">Drag each box over its speaker.</p>}
-          {framing && (
-            <Button size="sm" variant="primary" className="w-full" data-keep-edit data-position-done onClick={() => endContentEdit()}>
-              Done moving the video
-            </Button>
-          )}
-
-          <div className="flex flex-wrap gap-1">
-            {layout.regions.map((r, i) => (
-              <button
-                key={r.id}
-                type="button"
-                data-region={r.id}
-                aria-pressed={r.id === region.id}
-                onClick={() => selectRegion(r.id)}
-                // Like layers: drag a window along the list to change which one is on top. The main window stays first.
-                draggable={i > 0 && layout.regions.length > 2}
-                title={
-                  i === 0
-                    ? 'The main window always stays at the bottom'
-                    : layout.regions.length > 2
-                      ? 'Drag to change which window is on top (the later in the list, the higher)'
-                      : undefined
-                }
-                onDragStart={(e) => {
-                  e.dataTransfer.effectAllowed = 'move';
-                  e.dataTransfer.setData('text/plain', r.id);
-                  setDragId(r.id);
-                }}
-                onDragOver={(e) => {
-                  if (!dragId || i === 0 || dragId === r.id) return;
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = 'move';
-                  setOverId(r.id);
-                }}
-                onDragLeave={() => setOverId((id) => (id === r.id ? null : id))}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const moving = dragId;
-                  setDragId(null);
-                  setOverId(null);
-                  if (!moving || i === 0 || moving === r.id) return;
-                  edit.change('Reorder windows', (it) => (it.layout ? { ...it, layout: moveRegion(it.layout, moving, i) } : it), true);
-                }}
-                onDragEnd={() => {
-                  setDragId(null);
-                  setOverId(null);
-                }}
-                className={cn(
-                  'flex h-6 items-center gap-1.5 rounded-md border px-2 text-[11px]',
-                  r.id === region.id ? 'border-accent bg-accent-soft text-text' : 'border-border bg-surface-2 text-muted hover:text-text',
-                  i > 0 && layout.regions.length > 2 && 'cursor-grab',
-                  dragId === r.id && 'opacity-50',
-                  overId === r.id && 'ring-2 ring-accent',
-                )}
-              >
-                <span className="size-2 rounded-sm" style={{ background: REGION_COLORS[i % REGION_COLORS.length] }} />
-                {windowLabel(r.name, i)}
-              </button>
-            ))}
-            <IconButton
-              label="Add a window"
-              size="sm"
-              disabled={layout.regions.length >= 8}
-              onClick={() => {
-                const next = addRegion(layout, canvas, source);
-                edit.change(
-                  'Add window',
-                  (it) => {
-                    const custom = makeCustom(it);
-                    return custom.layout ? { ...custom, layout: addRegion(custom.layout, canvas, source) } : it;
-                  },
-                  true,
-                );
-                selectRegion(next.regions[next.regions.length - 1]!.id);
-              }}
-            >
-              <Plus size={13} />
-            </IconButton>
-            <IconButton
-              label="Remove this window"
-              size="sm"
-              disabled={layout.regions.length <= 1}
-              onClick={() =>
-                edit.change('Remove window', (it) => (it.layout ? { ...it, layout: removeRegion(it.layout, region.id) } : it), true)
-              }
-            >
-              <Trash2 size={13} />
-            </IconButton>
-          </div>
-
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<RotateCcw size={13} />}
-            data-reset-frame
-            onClick={() => resetFrame(item.id, region.id)}
-            title="Put this frame back where its layout has it, with the picture it shows"
-          >
-            Reset {windowLabel(region.name, regionIndex).toLowerCase()}
-          </Button>
-
-          <ArrangeControls item={item} edit={edit} params={params} />
-
-          <div className="space-y-1.5">
-            <div className="text-[11px] text-subtle">{windowLabel(region.name, regionIndex)}: part of the video shown</div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <KeyedNumber
-                item={item}
-                path={regionPath(region.id, 'src', 'x')}
-                label="X"
-                suffix="%"
-                scale={100}
-                step={0.5}
-                min={0}
-                max={100}
-                edit={edit}
-              />
-              <KeyedNumber
-                item={item}
-                path={regionPath(region.id, 'src', 'y')}
-                label="Y"
-                suffix="%"
-                scale={100}
-                step={0.5}
-                min={0}
-                max={100}
-                edit={edit}
-              />
-              <KeyedNumber
-                item={item}
-                path={regionPath(region.id, 'src', 'width')}
-                label="W"
-                suffix="%"
-                scale={100}
-                step={0.5}
-                min={4}
-                max={100}
-                edit={edit}
-              />
-              <KeyedNumber
-                item={item}
-                path={regionPath(region.id, 'src', 'height')}
-                label="H"
-                suffix="%"
-                scale={100}
-                step={0.5}
-                min={4}
-                max={100}
-                edit={edit}
-              />
-            </div>
-            <EaseControl
+      <Section id="layout-picture" title={`${windowLabel(region.name, regionIndex)}: part of the video`}>
+        <div className="pair-grid gap-y-1.5">
+          {(
+            [
+              ['x', 'X', 0, 100],
+              ['y', 'Y', 0, 100],
+              ['width', 'W', 4, 100],
+              ['height', 'H', 4, 100],
+            ] as const
+          ).map(([key, label, min, max]) => (
+            <KeyedNumber
+              key={key}
               item={item}
-              paths={(['x', 'y', 'width', 'height'] as const).map((k) => regionPath(region.id, 'src', k))}
+              path={regionPath(region.id, 'src', key)}
+              label={label}
+              suffix="%"
+              scale={100}
+              step={0.5}
+              min={min}
+              max={max}
               edit={edit}
             />
-          </div>
+          ))}
+        </div>
+        <EaseControl item={item} paths={(['x', 'y', 'width', 'height'] as const).map((k) => regionPath(region.id, 'src', k))} edit={edit} />
+      </Section>
 
-          {layout.mode === 'custom' && <CustomWindow item={item} regionId={region.id} edit={edit} />}
-
-          <BackgroundControls item={item} edit={edit} />
-        </>
+      {layout.mode === 'custom' && (
+        <Section id="layout-window" title="Window on the canvas">
+          <CustomWindow item={item} regionId={region.id} edit={edit} />
+        </Section>
       )}
-    </Section>
+
+      {arrange && (
+        <Section id="layout-arrange" title="Arrange">
+          <ArrangeControls item={item} edit={edit} params={params} />
+        </Section>
+      )}
+
+      <Section id="layout-background" title="Background">
+        <BackgroundControls item={item} edit={edit} />
+      </Section>
+    </>
   );
 }
 
@@ -402,8 +443,8 @@ function ArrangeControls({
               Snap to corner
             </Button>
           )}
-          <div className="grid grid-cols-2 gap-1.5">
-            <NumberField
+          <div className="pair-grid gap-y-1.5">
+            <SlotNumber
               label="Margin"
               suffix="px"
               value={p.pipMargin}
@@ -413,7 +454,7 @@ function ArrangeControls({
               onScrubStart={edit.start}
               onChange={(v, f) => params({ pipMargin: v }, 'Margin', f)}
             />
-            <NumberField
+            <SlotNumber
               label="Corners"
               suffix="px"
               value={p.pipRadius}
@@ -423,7 +464,7 @@ function ArrangeControls({
               onScrubStart={edit.start}
               onChange={(v, f) => params({ pipRadius: v }, 'Corners', f)}
             />
-            <NumberField
+            <SlotNumber
               label="Border"
               suffix="px"
               value={p.pipBorder}
@@ -433,10 +474,8 @@ function ArrangeControls({
               onScrubStart={edit.start}
               onChange={(v, f) => params({ pipBorder: v }, 'Border', f)}
             />
-            <Toggle checked={p.pipShadow} onChange={(v) => params({ pipShadow: v }, 'Shadow', true)} label="Shadow" className="h-7">
-              Shadow
-            </Toggle>
           </div>
+          <SwitchRow label="Shadow" checked={p.pipShadow} onChange={(v) => params({ pipShadow: v }, 'Shadow', true)} />
         </>
       )}
     </div>
@@ -451,8 +490,7 @@ function CustomWindow({ item, regionId, edit }: { item: VideoItem; regionId: str
     edit.change(label, (it) => updateRegion(it, regionId, p), true);
   return (
     <div className="space-y-1.5">
-      <div className="text-[11px] text-subtle">Window on the canvas</div>
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="pair-grid gap-y-1.5">
         <KeyedNumber
           item={item}
           path={regionPath(regionId, 'dst', 'x')}
@@ -497,7 +535,7 @@ function CustomWindow({ item, regionId, edit }: { item: VideoItem; regionId: str
           max={200}
           edit={edit}
         />
-        <NumberField
+        <SlotNumber
           label="Corners"
           suffix="px"
           value={region.radius}
@@ -507,7 +545,7 @@ function CustomWindow({ item, regionId, edit }: { item: VideoItem; regionId: str
           onScrubStart={edit.start}
           onChange={(v, final) => edit.change('Corners', (it) => updateRegion(it, regionId, { radius: v }), final)}
         />
-        <NumberField
+        <SlotNumber
           label="Border"
           suffix="px"
           value={region.border?.width ?? 0}
@@ -531,9 +569,7 @@ function CustomWindow({ item, regionId, edit }: { item: VideoItem; regionId: str
           onChange={(c) => patch({ border: { width: region.border!.width, color: c } }, 'Border colour')}
         />
       )}
-      <Toggle checked={region.shadow} onChange={(v) => patch({ shadow: v }, 'Shadow')} label="Shadow" className="h-7">
-        Shadow
-      </Toggle>
+      <SwitchRow label="Shadow" checked={region.shadow} onChange={(v) => patch({ shadow: v }, 'Shadow')} />
     </div>
   );
 }

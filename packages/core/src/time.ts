@@ -110,3 +110,18 @@ export function parseClock(text: string): number | null {
   if (parts.length > 3 || parts.some((p) => !/^\d+(?:\.\d+)?$/.test(p))) return null;
   return parts.reduce((acc, p) => acc * 60 + Number(p), 0);
 }
+
+/**
+ * A length of time as h:mm:ss, with hundredths only when there are some: 75 → "0:01:15", 0.37 → "0:00:00.37".
+ * (`parseClock` reads it back, and plain seconds too.)
+ */
+export function formatDuration(sec: number): string {
+  const total = Math.max(0, Math.round(sec * 100) / 100);
+  const whole = Math.floor(total);
+  const hundredths = Math.round((total - whole) * 100);
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  const s = whole % 60;
+  const frac = hundredths > 0 ? `.${String(hundredths).padStart(2, '0')}`.replace(/0$/, '') : '';
+  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}${frac}`;
+}

@@ -2,7 +2,7 @@ import { PATTERN_TOKENS } from '@clipper/core';
 import { Badge, Button, cn, Kbd, ProgressBar, Select, Slider, Toggle } from '@clipper/ui';
 import { Check, Copy, FolderOpen, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { AppFolder, AppInfo, CacheInfo, SystemInfo, ThemeSource } from '../../../shared/ipc';
+import type { AppFolder, AppInfo, CacheInfo, SystemInfo, ThemeSource, UpdateOffer } from '../../../shared/ipc';
 import type { Settings } from '../../../shared/settings';
 import { checkContentNow, useContent } from '../state/content';
 import { useEditor } from '../state/editor';
@@ -87,21 +87,6 @@ function formatBytes(n: number): string {
   if (n < 1024 ** 2) return `${Math.round(n / 1024)} KB`;
   if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(0)} MB`;
   return `${(n / 1024 ** 3).toFixed(1)} GB`;
-}
-
-/** "3 text styles · 1 look": what a content pack holds, leaving out what it has none of. */
-function packContents(c: { textPresets: number; effectPresets: number; looks: number; safeZones: number }): string {
-  const part = (n: number, one: string, many: string): string | null => (n ? `${n} ${n === 1 ? one : many}` : null);
-  return (
-    [
-      part(c.textPresets, 'text style', 'text styles'),
-      part(c.effectPresets, 'effect preset', 'effect presets'),
-      part(c.looks, 'look', 'looks'),
-      part(c.safeZones, 'safe zone', 'safe zones'),
-    ]
-      .filter(Boolean)
-      .join(' · ') || 'Empty'
-  );
 }
 
 function useSetting<K extends keyof Settings>(key: K): [Settings[K], (v: Settings[K]) => void] {
@@ -454,65 +439,88 @@ function Performance() {
   );
 }
 
-/** The two small programs that make "import from a link" work, kept up to date from the same place as the app. */
-function LinkTools() {
-  const status = useServices((s) => s.tools);
-  const [auto, setAuto] = useSetting('toolsAutoUpdate');
-  const [error, setError] = useState<string | null>(null);
-  const busy = status?.state === 'checking' || status?.state === 'installing';
-  const run = (fn: () => Promise<unknown>): void => {
-    setError(null);
-    fn().catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
-  };
-  return (
-    <Group
-      title="Link tools"
-      action={
-        <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} onClick={() => openFolder('tools')}>
-          Open folder
-        </Button>
-      }
-    >
-      {(status?.tools ?? []).map((t) => (
-        <Row key={t.id} label={t.name} hint={t.purpose}>
-          {t.version ? <Badge tone="success">{t.version}</Badge> : <Badge>Not installed</Badge>}
-        </Row>
-      ))}
-      {busy && (
-        <div className="px-3 py-2.5">
-          <div className="mb-1.5 text-[11px] text-muted">{status?.message}</div>
-          <ProgressBar value={status?.fraction ?? -1} label="Tools progress" />
-        </div>
-      )}
-      {(error || status?.state === 'error') && <p className="px-3 py-2 text-[11px] text-danger">{error ?? status?.message}</p>}
-      <Row label="Check for new versions every week">
-        <Toggle label="Check for new tool versions every week" checked={auto} onChange={setAuto} />
-      </Row>
-      <Row label={status?.ready ? `Last checked ${when(status.lastCheck)}` : 'Not installed yet'}>
-        <Button
-          size="sm"
-          icon={<RefreshCw size={13} className={busy ? 'animate-spin' : undefined} />}
-          disabled={busy}
-          onClick={() => run(() => (status?.ready ? window.clipper.tools.update() : window.clipper.tools.ensure()))}
-        >
-          {status?.ready ? 'Check now' : 'Install'}
-        </Button>
-      </Row>
-    </Group>
-  );
+/** What a check for updates found besides the app itself: link tools and content packs with a newer version. */
+interface Found {
+  tools: UpdateOffer[];
+  content: UpdateOffer[];
+  at: string;
+  /** What could not be checked, in words. */
+  problems: string[];
 }
 
+const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/**
+ * One place to look for updates: a single button checks the app, the link tools (yt-dlp, Deno) and the presets, looks and safe
+ * zones together. Whatever has a newer version is listed; each can be updated on its own, or all at once.
+ */
 function Updates() {
   const updater = useApp((s) => s.updater);
-  const [channel, setChannel] = useSetting('updateChannel');
-  const [contentAuto, setContentAuto] = useSetting('contentAutoUpdate');
-  const packs = useContent((s) => s.info);
+  const toolsStatus = useServices((s) => s.tools);
   const contentState = useContent((s) => s.state);
-  const contentMessage = useContent((s) => s.message);
-  const lastCheck = useContent((s) => s.lastCheck);
-  const disabled = !updater || updater.state === 'disabled';
-  const checking = updater?.state === 'checking' || updater?.state === 'downloading';
-  const updaterText = ((): string => {
+  const [channel, setChannel] = useSetting('updateChannel');
+  const [toolsAuto, setToolsAuto] = useSetting('toolsAutoUpdate');
+  const [contentAuto, setContentAuto] = useSetting('contentAutoUpdate');
+  const [found, setFound] = useState<Found | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [working, setWorking] = useState<'tools' | 'content' | 'all' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const appOff = !updater || updater.state === 'disabled';
+  const appBusy = updater?.state === 'checking';
+  const appReady = updater?.state === 'downloaded';
+  const appComing = updater?.state === 'available' || updater?.state === 'downloading';
+  const toolsBusy = toolsStatus?.state === 'checking' || toolsStatus?.state === 'installing';
+  const pending = (appReady || appComing ? 1 : 0) + (found?.tools.length ? 1 : 0) + (found?.content.length ? 1 : 0);
+
+  const check = async (): Promise<void> => {
+    setChecking(true);
+    setError(null);
+    const problems: string[] = [];
+    const guard = async (what: string, run: () => Promise<UpdateOffer[]>): Promise<UpdateOffer[]> => {
+      try {
+        return await run();
+      } catch (err) {
+        problems.push(`${what}: ${errorMessage(err)}`);
+        return [];
+      }
+    };
+    try {
+      const [tools, content] = await Promise.all([
+        guard('Link tools', () => window.clipper.tools.findUpdates()),
+        guard('Presets and looks', () => window.clipper.content.findUpdates()),
+        appOff ? Promise.resolve() : window.clipper.updater.check().catch(() => undefined),
+      ]).then(([t, c]) => [t, c] as const);
+      setFound({ tools, content, at: new Date().toISOString(), problems });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const updateTools = async (): Promise<void> => {
+    await window.clipper.tools.update();
+    setFound((f) => (f ? { ...f, tools: [] } : f));
+  };
+  const updateContent = async (): Promise<void> => {
+    await checkContentNow();
+    setFound((f) => (f ? { ...f, content: [] } : f));
+  };
+  const run = async (which: 'tools' | 'content' | 'all'): Promise<void> => {
+    setWorking(which);
+    setError(null);
+    try {
+      if (which === 'tools' || (which === 'all' && found?.tools.length)) await updateTools();
+      if (which === 'content' || (which === 'all' && found?.content.length)) await updateContent();
+      // The app goes last: installing it restarts the app.
+      if (which === 'all' && useApp.getState().updater?.state === 'downloaded') await window.clipper.updater.install();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setWorking(null);
+    }
+  };
+
+  const appLine = ((): string => {
     switch (updater?.state) {
       case undefined:
       case 'disabled':
@@ -529,29 +537,85 @@ function Updates() {
       case 'error':
         return `Couldn't check: ${updater.message ?? 'unknown error'}`;
       default:
-        return 'Checks when the app starts and every few hours.';
+        return 'Checked when the app starts and every few hours.';
     }
   })();
 
+  const nothing = found && pending === 0 && !found.problems.length;
   return (
     <>
-      <Group title="App">
-        <Row label={`The Clipper ${updater?.currentVersion ?? ''}`} hint={updaterText}>
-          {updater?.state === 'downloaded' ? (
-            <Button size="sm" variant="primary" onClick={() => void window.clipper.updater.install()}>
-              Restart now
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              icon={<RefreshCw size={13} className={checking ? 'animate-spin' : undefined} />}
-              disabled={disabled || checking}
-              onClick={() => void window.clipper.updater.check()}
-            >
-              Check now
-            </Button>
-          )}
+      <Group title="Updates">
+        <Row
+          label={`The Clipper ${updater?.currentVersion ?? ''}`}
+          hint={
+            found ? `Last checked ${when(found.at)}` : 'Checks the app, the link tools and the presets, looks and safe zones in one go.'
+          }
+        >
+          <Button
+            size="sm"
+            variant="primary"
+            data-check-updates
+            icon={<RefreshCw size={13} className={checking || appBusy ? 'animate-spin' : undefined} />}
+            disabled={checking || appBusy || !!working}
+            onClick={() => void check()}
+          >
+            Check for updates
+          </Button>
         </Row>
+        {!appOff && (appReady || appComing || appBusy || updater?.state === 'error' || found) && (
+          <Row label="The Clipper" hint={appLine}>
+            {appReady ? (
+              <Button size="sm" variant="primary" onClick={() => void window.clipper.updater.install()}>
+                Restart to update
+              </Button>
+            ) : appComing ? (
+              <Badge tone="accent">Downloading</Badge>
+            ) : updater?.state === 'not-available' ? (
+              <Badge tone="success">Up to date</Badge>
+            ) : null}
+          </Row>
+        )}
+        {found?.tools.length ? (
+          <Row label="Link tools" hint={found.tools.map((t) => `${t.name} ${t.from} → ${t.to}`).join(' · ')}>
+            <Button size="sm" disabled={!!working || toolsBusy} data-update-tools onClick={() => void run('tools')}>
+              {working === 'tools' ? 'Updating…' : 'Update'}
+            </Button>
+          </Row>
+        ) : null}
+        {found?.content.length ? (
+          <Row label="Presets, looks and safe zones" hint={found.content.map((c) => `${c.name} ${c.from} → ${c.to}`).join(' · ')}>
+            <Button size="sm" disabled={!!working || contentState === 'checking'} data-update-content onClick={() => void run('content')}>
+              {working === 'content' ? 'Updating…' : 'Update'}
+            </Button>
+          </Row>
+        ) : null}
+        {nothing && (
+          <div className="flex items-center gap-2 px-3 py-2.5 text-xs text-muted" data-up-to-date>
+            <Check size={14} className="text-success" aria-hidden /> Everything is up to date.
+          </div>
+        )}
+        {found?.problems.map((p) => (
+          <p key={p} className="px-3 py-2 text-[11px] text-danger">
+            {p}
+          </p>
+        ))}
+        {error && <p className="px-3 py-2 text-[11px] text-danger">{error}</p>}
+        {(working || toolsBusy) && toolsStatus?.state === 'installing' && (
+          <div className="px-3 py-2.5">
+            <div className="mb-1.5 text-[11px] text-muted">{toolsStatus.message}</div>
+            <ProgressBar value={toolsStatus.fraction ?? -1} label="Update progress" />
+          </div>
+        )}
+        {pending > 1 && (
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+            <span className="text-xs text-muted">{pending} updates are waiting.</span>
+            <Button size="sm" variant="primary" data-update-all disabled={!!working} onClick={() => void run('all')}>
+              {working === 'all' ? 'Updating…' : 'Update everything'}
+            </Button>
+          </div>
+        )}
+      </Group>
+      <Group title="Options">
         <Row label="Update channel" hint="Beta gets new features first, for trying them out with friends. They may have rough edges.">
           <Segmented<Settings['updateChannel']>
             className="w-40"
@@ -563,32 +627,22 @@ function Updates() {
             ]}
           />
         </Row>
-      </Group>
-      <LinkTools />
-      <Group title="Presets, looks and safe zones">
-        {packs.map((p) => (
-          <Row key={p.id} label={`${p.name} v${p.version}`} hint={packContents(p.counts)}>
-            <Badge tone={p.source === 'downloaded' ? 'accent' : 'neutral'}>{p.source === 'downloaded' ? 'Updated' : 'Built in'}</Badge>
-          </Row>
-        ))}
-        <Row label="Check daily for new ones">
-          <Toggle label="Check daily for new presets and looks" checked={contentAuto} onChange={setContentAuto} />
-        </Row>
         <Row
-          label={`Last checked ${when(lastCheck)}`}
-          hint={
-            <span className={contentState === 'error' ? 'text-danger' : undefined}>
-              {contentMessage ?? 'Presets, looks and safe zones update without an app update.'}
-            </span>
-          }
+          label="Check for updates in the background"
+          hint="The app when it starts, the link tools every week and the presets every day."
         >
-          <Button
-            size="sm"
-            icon={<RefreshCw size={13} className={contentState === 'checking' ? 'animate-spin' : undefined} />}
-            disabled={contentState === 'checking'}
-            onClick={() => void checkContentNow().catch(() => undefined)}
-          >
-            Check now
+          <Toggle
+            label="Check for updates in the background"
+            checked={toolsAuto && contentAuto}
+            onChange={(on) => {
+              setToolsAuto(on);
+              setContentAuto(on);
+            }}
+          />
+        </Row>
+        <Row label="Open the tools folder" hint="Where yt-dlp and Deno are kept.">
+          <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} onClick={() => openFolder('tools')}>
+            Open folder
           </Button>
         </Row>
       </Group>

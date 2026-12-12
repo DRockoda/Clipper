@@ -23,7 +23,7 @@ import { useRef, type ReactNode } from 'react';
 import { activeShort, beginGesture, commitShort, endGesture, previewShortGesture } from '../../state/editor';
 import { setPosition, usePlayback } from '../../state/playback';
 import { NumberField } from '../common';
-import { ColorField, SelectRow, SliderRow, SwitchRow } from '../controls';
+import { ColorField, KeySlot, useSliderDrag, SelectRow, SliderRow, SwitchRow } from '../controls';
 
 /**
  * Edits one item with grouped undo: typing commits immediately; scrubbing a field or dragging a
@@ -252,9 +252,9 @@ export function KeyedNumber<T extends Item>({
   const { local } = useLocalTime(item);
   const shown = valueAt(item, path, local, fallback) * scale + offset;
   return (
-    <div className="flex items-center gap-0.5">
+    <div className="flex min-w-0 items-center gap-0.5">
       <NumberField
-        className="flex-1"
+        className="min-w-0 flex-1"
         label={label}
         suffix={suffix}
         value={shown}
@@ -265,7 +265,7 @@ export function KeyedNumber<T extends Item>({
         onScrubStart={edit.start}
         onChange={(v, final) => edit.change(label, (it) => setPropertyValue(it, path, local, (v - offset) / scale), final)}
       />
-      {keyframes && <KeyframeButton item={item} path={path} edit={edit} label={label} />}
+      <KeySlot>{keyframes && <KeyframeButton item={item} path={path} edit={edit} label={label} />}</KeySlot>
     </div>
   );
 }
@@ -288,32 +288,10 @@ export function SliderGesture({
   onStart: () => void;
   onChange: (value: number, final: boolean) => void;
 }) {
-  const active = useRef(false);
-  const last = useRef(value);
+  const drag = useSliderDrag(value, onChange, onStart);
   return (
-    <div
-      className="flex-1"
-      onPointerDownCapture={() => {
-        active.current = true;
-        onStart();
-      }}
-      onPointerUpCapture={() => {
-        if (!active.current) return;
-        active.current = false;
-        onChange(last.current, true);
-      }}
-    >
-      <Slider
-        label={label}
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        onChange={(v) => {
-          last.current = v;
-          onChange(v, false);
-        }}
-      />
+    <div className="flex-1" {...drag.handlers}>
+      <Slider label={label} value={drag.shown} min={min} max={max} step={step} onChange={drag.change} />
     </div>
   );
 }

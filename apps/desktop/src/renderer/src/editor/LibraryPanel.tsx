@@ -33,7 +33,6 @@ import { removePreset, saveTextPreset, useTextLibraryTab, usePresets } from '../
 import { addTemplateText, useAllTemplates } from '../state/templates';
 import { addSelectedTextToProfile, removeProfileTextPreset, useActiveProfile } from '../state/profiles';
 import { Segmented } from './common';
-import { GifPanel } from './GifPanel';
 import { openContextMenu } from './ContextMenu';
 import { CardThumb } from './templates/CardThumb';
 import { AnimatedTextCard, animationNames, type PreviewText } from './TextPreview';
@@ -560,40 +559,9 @@ function PresetStyles({ presets }: { presets: readonly TextPreset[] }) {
 /** The Graphics tab: social prompts, reviews and data, then the post cards and stories. */
 export function GraphicsLibrary() {
   const hasShort = useEditor((s) => !!activeShort(s));
-  const [tab, setTab] = useState<'graphics' | 'gifs'>(() => (localStorage.getItem('clipper.graphicsTab') === 'gifs' ? 'gifs' : 'graphics'));
-  const choose = (t: 'graphics' | 'gifs'): void => {
-    setTab(t);
-    localStorage.setItem('clipper.graphicsTab', t);
-  };
-  const switcher = (
-    <Segmented<'graphics' | 'gifs'>
-      className="mb-3"
-      label="Graphics or GIFs"
-      value={tab}
-      onChange={choose}
-      options={[
-        { value: 'graphics', label: 'Graphics' },
-        { value: 'gifs', label: 'GIFs' },
-      ]}
-    />
-  );
-  if (tab === 'gifs')
-    return (
-      <>
-        {switcher}
-        <GifPanel />
-      </>
-    );
-  if (!hasShort)
-    return (
-      <>
-        {switcher}
-        <p className="p-2 text-xs text-muted">Open or create a short to add graphics.</p>
-      </>
-    );
+  if (!hasShort) return <p className="p-2 text-xs text-muted">Open or create a short to add graphics.</p>;
   return (
     <>
-      {switcher}
       {GRAPHIC_GROUPS.map((g) => (
         <Group key={g.id} title={g.label}>
           <div className="grid grid-cols-2 gap-1.5">

@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { formatTimecode, frameDurationMicros, frameIndexAt, frameStartMicros, parseRational, secondsToMicros, snapToFrame } from './time';
+import {
+  formatDuration,
+  formatTimecode,
+  parseClock,
+  frameDurationMicros,
+  frameIndexAt,
+  frameStartMicros,
+  parseRational,
+  secondsToMicros,
+  snapToFrame,
+} from './time';
 
 const fps30 = { num: 30, den: 1 };
 const ntsc = { num: 30000, den: 1001 };
@@ -47,5 +57,18 @@ describe('formatTimecode', () => {
   });
   it('handles negative times', () => {
     expect(formatTimecode(secondsToMicros(-1.5))).toBe('-0:01.50');
+  });
+});
+
+describe('formatDuration', () => {
+  it('writes hours, minutes and seconds, with hundredths only when there are some', () => {
+    expect(formatDuration(75)).toBe('0:01:15');
+    expect(formatDuration(3723)).toBe('1:02:03');
+    expect(formatDuration(0.37)).toBe('0:00:00.37');
+    expect(formatDuration(5.5)).toBe('0:00:05.5');
+    expect(formatDuration(59.999)).toBe('0:01:00');
+  });
+  it('reads back through parseClock', () => {
+    for (const s of [0.37, 5.5, 75, 3723]) expect(parseClock(formatDuration(s))).toBeCloseTo(s, 5);
   });
 });

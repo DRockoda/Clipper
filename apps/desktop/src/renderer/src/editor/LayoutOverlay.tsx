@@ -24,10 +24,9 @@ import {
   type UvRect,
   type VideoItem,
 } from '@clipper/core';
-import { Check } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { beginGesture, endGesture, previewShortGesture, useEditor } from '../state/editor';
-import { doneEditingSource, endContentEdit, selectRegion, startContentEdit, useLayoutEdit } from '../state/layout-edit';
+import { endContentEdit, selectRegion, startContentEdit, useLayoutEdit } from '../state/layout-edit';
 import { usePlayback } from '../state/playback';
 import { REGION_COLORS } from './inspector/LayoutSection';
 
@@ -396,15 +395,6 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
           </div>
         </div>
       )}
-      <button
-        type="button"
-        data-keep-edit
-        data-done-drawing
-        onClick={doneEditingSource}
-        className="absolute right-3 bottom-3 z-20 flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary shadow-panel hover:brightness-95"
-      >
-        <Check size={14} aria-hidden /> Done drawing
-      </button>
     </div>
   );
 }

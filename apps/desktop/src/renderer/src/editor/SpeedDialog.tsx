@@ -1,4 +1,14 @@
-import { expandLinked, findItem, frameDurationMicros, MAX_SPEED, MIN_SPEED, setSpeed, type Item } from '@clipper/core';
+import {
+  expandLinked,
+  findItem,
+  formatDuration,
+  frameDurationMicros,
+  MAX_SPEED,
+  MIN_SPEED,
+  parseClock,
+  setSpeed,
+  type Item,
+} from '@clipper/core';
 import { Button, cn, Toggle } from '@clipper/ui';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
@@ -40,7 +50,7 @@ function SpeedBody({ ids, onClose }: { ids: string[]; onClose: () => void }) {
   const many = clips > 1;
   const speed0 = first && 'speed' in first ? first.speed : 1;
   const [percent, setPercent] = useState(String(Math.round(speed0 * 10000) / 100));
-  const [seconds, setSeconds] = useState(first ? String(Math.round((first.duration / 1e6) * 100) / 100) : '0');
+  const [seconds, setSeconds] = useState(first ? formatDuration(first.duration / 1e6) : '0:00:00');
   const [ripple, setRipple] = useState(true);
 
   useEffect(() => {
@@ -54,17 +64,17 @@ function SpeedBody({ ids, onClose }: { ids: string[]; onClose: () => void }) {
 
   const setBoth = (p: number): void => {
     setPercent(String(Math.round(p * 100) / 100));
-    if (!many) setSeconds(String(Math.round((sourceSeconds / (p / 100)) * 100) / 100));
+    if (!many) setSeconds(formatDuration(sourceSeconds / (p / 100)));
   };
   const onPercent = (v: string): void => {
     setPercent(v);
     const p = Number.parseFloat(v);
-    if (!many && Number.isFinite(p) && p > 0) setSeconds(String(Math.round((sourceSeconds / (p / 100)) * 100) / 100));
+    if (!many && Number.isFinite(p) && p > 0) setSeconds(formatDuration(sourceSeconds / (p / 100)));
   };
   const onSeconds = (v: string): void => {
     setSeconds(v);
-    const s = Number.parseFloat(v);
-    if (Number.isFinite(s) && s > 0) setPercent(String(Math.round((sourceSeconds / s) * 10000) / 100));
+    const s = parseClock(v);
+    if (s !== null && Number.isFinite(s) && s > 0) setPercent(String(Math.round((sourceSeconds / s) * 10000) / 100));
   };
   const apply = (): void => {
     if (!valid) return;
@@ -121,13 +131,16 @@ function SpeedBody({ ids, onClose }: { ids: string[]; onClose: () => void }) {
             </span>
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-muted">{t('Duration')}</span>
+            <span className="mb-1 block text-xs text-muted">
+              {t('Duration')} <span className="text-subtle">(h:mm:ss)</span>
+            </span>
             <span className="relative block">
               <input
-                aria-label={t('Duration in seconds')}
+                aria-label={t('Duration (hours:minutes:seconds)')}
                 data-speed-seconds
-                className={cn(field, 'pr-7')}
-                inputMode="decimal"
+                className={cn(field, 'tabular')}
+                inputMode="text"
+                placeholder="0:00:00"
                 disabled={many}
                 value={many ? '—' : seconds}
                 onFocus={(e) => e.target.select()}
@@ -137,7 +150,6 @@ function SpeedBody({ ids, onClose }: { ids: string[]; onClose: () => void }) {
                   if (e.key === 'Enter') apply();
                 }}
               />
-              <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-subtle">s</span>
             </span>
           </label>
         </div>

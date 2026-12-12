@@ -223,7 +223,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
   /** Exports the active short through the dialog and the queue. */
   const exportActive = async (label: string): Promise<{ file: string; elapsedText: string }> => {
     const before = await jobIds();
-    await clickButton('Export', 'header');
+    await exec(`${T}.app.getState().openDialog('export')`);
     await waitFor('export dialog', `document.querySelector('[role=dialog][aria-label="Export"]')`, 5000);
     await sleep(300);
     if (label) await shot(label);
@@ -269,6 +269,16 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(300);
     await shot('14c-settings-updates-light');
     out['updatesText'] = await exec<string>(`document.querySelector('[data-settings-section=updates]')?.textContent ?? ''`);
+    out['updatesButtons'] = await exec<number>(`document.querySelectorAll('[data-settings-section=updates] [data-check-updates]').length`);
+    // One button looks at the app, the link tools and the presets together (nothing is installed in a test run, so all is current).
+    await exec(`document.querySelector('[data-check-updates]')?.click()`);
+    await waitFor(
+      'the update check',
+      `document.querySelector('[data-up-to-date]') || document.querySelector('[data-update-all]') || document.querySelector('[data-update-tools]')`,
+      20000,
+    ).catch(() => undefined);
+    out['updatesChecked'] = await exec<string>(`document.querySelector('[data-settings-section=updates]')?.textContent ?? ''`);
+    await shot('14c-settings-updates-checked-light');
     await clickButton('About', '[aria-label="Settings sections"]');
     await sleep(500);
     await shot('14d-settings-about-light');
@@ -300,7 +310,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
   /** Batch export through the dialog: every short at once, with the Shorts preset. */
   const batchExport = async (): Promise<Record<string, unknown>> => {
     const before = await jobIds();
-    await clickButton('Export', 'header');
+    await exec(`${T}.app.getState().openDialog('export')`);
     await waitFor('export dialog', `document.querySelector('[role=dialog][aria-label="Export"]')`, 5000);
     await clickButton('All', '[role=dialog]');
     await clickButton('Shorts', '[role=dialog] [aria-label="Platform preset"]');
@@ -670,7 +680,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       `${T}.state().doc.project.shorts.filter((s) => s.tracks.some((t) => t.items.some((i) => i.mediaId === ${id}))).length`,
     );
     const before = await jobIds();
-    await clickButton('Export', 'header');
+    await exec(`${T}.app.getState().openDialog('export')`);
     await waitFor('export dialog', `document.querySelector('[role=dialog][aria-label="Export"]')`, 5000);
     await clickButton('All', '[role=dialog]');
     await sleep(300);
@@ -1223,9 +1233,23 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const changed = await exec<Record<string, unknown>>(shortOf());
     await shot('24b-template-changed-dark');
     (framedState as Record<string, unknown>)['swapped'] = swapped;
+    // A preset on the short moves its options to a Layout tab beside Properties; without one there is no such tab.
+    const presetTabs: Record<string, unknown> = {};
+    const tabState = (): Promise<unknown> =>
+      exec(
+        `(() => ({ tabs: [...document.querySelectorAll('[data-inspector-tab]')].map((b) => b.dataset.inspectorTab + (b.getAttribute('aria-selected') === 'true' ? '*' : '')).join(','), options: !!document.querySelector('[data-canvas-section]'), frame: !!document.querySelector('[data-size-boxes]') }))()`,
+      );
+    presetTabs['layout'] = await tabState();
+    await exec(`document.querySelector('[data-inspector-tab=properties]')?.click()`);
+    await sleep(300);
+    presetTabs['properties'] = await tabState();
+    await shot('24b1-preset-properties-tab-dark');
+    await exec(`document.querySelector('[data-inspector-tab=layout]')?.click()`);
+    await sleep(300);
     await exec(`document.querySelector('[data-canvas-none]').click()`);
     await sleep(700);
     const off = await exec<Record<string, unknown>>(shortOf());
+    presetTabs['off'] = await tabState();
     await shot('24c-template-off-dark');
     // Formats: the canvas is fitted to each frame shape; "None" has a fill.
     const formats: Record<string, unknown> = {};
@@ -1371,6 +1395,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     // The overlay setting is remembered between runs: put it back off.
     await exec(`${T}.playback.setSafeZones(false)`);
     out['frame'] = { before, framed: framedState, edited, changed, off };
+    out['presetTabs'] = presetTabs;
 
     // 7. Search in the Effects and Transitions tabs.
     const typeIn = (label: string, text: string): Promise<unknown> =>
@@ -1767,6 +1792,38 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await shot('29-home-list-dark');
     await exec(`document.querySelector('[aria-label="Grid view"]').click()`);
     await sleep(300);
+    // The recycle bin: removing a project from the list puts it there, and it can be selected and brought back (or deleted after a question).
+    const bin: Record<string, unknown> = {};
+    const binCount = (): Promise<number> => exec<number>(`document.querySelectorAll('[data-bin-item]').length`);
+    await exec(`document.querySelector('[data-recent] [aria-label="Move to the recycle bin"]').click()`);
+    await waitFor('the project in the bin', `document.querySelector('[data-open-bin]')?.textContent.includes('1')`, 5000);
+    bin['tilesAfterRemove'] = await exec<number>(`document.querySelectorAll('[data-recent-grid] [data-recent]').length`);
+    await exec(`document.querySelector('[data-open-bin]').click()`);
+    await waitFor('the bin', `document.querySelector('[data-recycle-bin]')`, 3000);
+    await sleep(300);
+    bin['items'] = await binCount();
+    bin['actionsOff'] = await exec<boolean>(
+      `document.querySelector('[data-bin-restore]').disabled && document.querySelector('[data-bin-delete]').disabled`,
+    );
+    await exec(`document.querySelector('[data-bin-select-all]').click()`);
+    await sleep(200);
+    bin['actionsOn'] = await exec<boolean>(
+      `!document.querySelector('[data-bin-restore]').disabled && !document.querySelector('[data-bin-delete]').disabled`,
+    );
+    await shot('29-recycle-bin-dark');
+    await exec(`document.querySelector('[data-bin-delete]').click()`);
+    await sleep(200);
+    bin['asks'] = await exec<boolean>(
+      `!!document.querySelector('[data-bin-confirm]') && !!document.querySelector('[data-bin-delete-yes]')`,
+    );
+    await exec(`[...document.querySelectorAll('[data-recycle-bin] button')].find((b) => b.textContent.trim() === 'Keep').click()`);
+    await sleep(200);
+    bin['keptAfterAsk'] = await binCount();
+    await exec(`document.querySelector('[data-bin-restore]').click()`);
+    await waitFor('an empty bin', `document.querySelectorAll('[data-bin-item]').length === 0`, 5000);
+    await exec(`document.querySelector('[data-bin-back]').click()`);
+    await waitFor('the recent list', `document.querySelector('[data-recent-grid] [data-recent]')`, 5000);
+    bin['tilesAfterRestore'] = await exec<number>(`document.querySelectorAll('[data-recent-grid] [data-recent]').length`);
     // The light theme, on the home screen and in the editor.
     await exec(`document.documentElement.dataset.theme = 'light'`);
     await sleep(300);
@@ -1780,7 +1837,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(700);
     await shot('29-editor-light');
     await exec(`document.documentElement.dataset.theme = 'dark'`);
-    return { tiles, rows, picture: true };
+    return { tiles, rows, picture: true, bin };
   };
 
   /** My library: the All, Videos and Audio tabs, and the popup behind the plus. */
@@ -1833,7 +1890,10 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       await sleep(500);
     };
     const library = `document.querySelector('[data-library-slide]')?.parentElement`;
-    await exec(`localStorage.setItem('clipper.graphicsTab', 'graphics')`);
+    // The notices ("Undid …") that pile up in the corner would be in every picture.
+    await exec(
+      `(() => { const s = document.createElement('style'); s.textContent = '[aria-live=polite].fixed { display: none !important; }'; document.head.append(s); })()`,
+    );
     for (const [name, label] of [
       ['library', 'My library'],
       ['shorts', 'Shorts'],
@@ -1845,20 +1905,91 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       await tab(label);
       await crop(name, library);
     }
-    // GIFs: search a word (the network may not be there; the tab shows its suggestions then).
-    await exec(`localStorage.setItem('clipper.graphicsTab', 'gifs')`);
-    await tab('Effects');
-    await tab('Graphics');
-    await exec(
-      `(() => { const i = document.querySelector('[data-gif-panel] input'); if (!i) return; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'cat'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
-    );
-    const until = Date.now() + 12_000;
-    while (Date.now() < until && !(await exec<boolean>(`document.querySelectorAll('[data-gif-tile] img').length >= 8`))) await sleep(400);
-    await sleep(1200);
-    out['gifTiles'] = await exec(`document.querySelectorAll('[data-gif-tile]').length`);
-    await crop('gifs', library);
-    await exec(`localStorage.setItem('clipper.graphicsTab', 'graphics')`);
+    for (const [name, label] of [
+      ['transitions', 'Transitions'],
+      ['music', 'Music'],
+    ] as const) {
+      await tab(label);
+      await crop(name, library);
+    }
     await tab('My library');
+    await crop('topbar', `document.querySelector('header')`);
+
+    // A menu of the bar at the top, cropped with the bar so it is clear where it comes from.
+    const openMenu = async (selector: string): Promise<boolean> => {
+      const at = await exec<{ x: number; y: number } | null>(
+        `(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b) return null; const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`,
+      );
+      if (!at) return false;
+      wc.sendInputEvent({ type: 'mouseMove', x: at.x, y: at.y });
+      wc.sendInputEvent({ type: 'mouseDown', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      wc.sendInputEvent({ type: 'mouseUp', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      await sleep(500);
+      return exec<boolean>(`!!document.querySelector('[role=menu]')`);
+    };
+    const menuCrop = `(() => { const m = document.querySelector('[role=menu]'); if (!m) return null; const b = m.getBoundingClientRect(); return { getBoundingClientRect: () => ({ left: 0, top: 0, width: Math.min(innerWidth, b.right + 24), height: b.bottom + 14 }) }; })()`;
+    for (const [name, button] of [
+      ['filemenu', 'header button:nth-of-type(1)'],
+      ['profile', '[aria-label^="Profile:"]'],
+    ] as const) {
+      if (name === 'filemenu') {
+        // The bar's buttons have no labels of their own: File is the one that says so.
+        await exec(
+          `(() => { const b = [...document.querySelectorAll('header button')].find((x) => x.textContent === 'File'); if (b) b.setAttribute('data-guide-file', ''); })()`,
+        );
+      }
+      let opened = false;
+      for (let attempt = 0; attempt < 4 && !opened; attempt++) opened = await openMenu(name === 'filemenu' ? '[data-guide-file]' : button);
+      if (opened) await crop(name, menuCrop);
+      else out[name] = 'no menu';
+      await press({ key: 'Escape', code: 'Escape' });
+      await sleep(300);
+    }
+
+    // Properties of a sound clip, and of nothing (the canvas).
+    await exec(
+      `(() => { const a = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => i.type === 'audio'); if (a) ${T}.editor.select([a.id]); })()`,
+    );
+    await sleep(500);
+    await crop('audio', `document.querySelector('[data-inspector]')`);
+    await exec(`${T}.editor.select([])`);
+    await sleep(500);
+    await crop('canvas', `document.querySelector('[data-inspector]')`);
+
+    // A layout: its tab in Properties, and the drawing of frames with its two buttons on the stage.
+    {
+      const clip = await exec<string | null>(
+        `(() => { const v = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => i.type === 'video' && !i.freeze); return v ? v.id : null; })()`,
+      );
+      if (clip) {
+        await exec(`${T}.editor.select([${JSON.stringify(clip)}])`);
+        await exec(
+          `${T}.editor.commitShort('Guide layout', (s) => ${T}.core.updateItem(s, ${JSON.stringify(clip)}, (it) => ${T}.core.setLayoutMode(it, 'pip', s.canvas, { width: 1920, height: 1080 })))`,
+        );
+        await sleep(1500);
+        await crop('layouttab', `document.querySelector('[data-inspector]')`);
+        const region = await exec<string | null>(
+          `(() => { const v = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => i.id === ${JSON.stringify(clip)}); return v?.layout?.regions?.[0]?.id ?? null; })()`,
+        );
+        if (region) {
+          await exec(`${T}.layoutEdit.editSourceRects(${JSON.stringify(clip)}, ${JSON.stringify(region)})`);
+          await sleep(900);
+          await crop('drawframes', `document.querySelector('[data-preview-stage]')`);
+          await exec(`${T}.layoutEdit.doneEditingSource()`);
+          await sleep(300);
+        }
+        await exec(`${T}.editor.undo()`);
+        await sleep(300);
+        await exec(`${T}.editor.select([])`);
+      }
+    }
+
+    // The phone preview.
+    await exec(`document.querySelector('[aria-label="Preview on a phone"]')?.click()`);
+    await sleep(900);
+    await crop('phone', `document.querySelector('[data-phone-preview]')`);
+    await press({ key: 'Escape', code: 'Escape' });
+    await sleep(400);
 
     await crop('timeline', `document.querySelector('[data-timeline-scroller]')?.closest('section')`);
     await exec(
@@ -1876,15 +2007,26 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       ['export', 'export', '[role=dialog]'],
       ['system', 'system', '[data-system-info]'],
       ['settings', 'settings', '[role=dialog][aria-label="Settings"]'],
+      ['shortcuts', 'shortcuts', '[role=dialog]'],
     ] as const) {
       await exec(`${T}.app.getState().openDialog(${JSON.stringify(dialog)})`);
       await waitFor(name, `document.querySelector('${ready}')`, 6000);
       await sleep(900);
       await crop(name, `document.querySelector('[role=dialog] > div')`);
       if (name === 'settings') {
-        await clickButton('Accessibility', '[aria-label="Settings sections"]');
-        await sleep(400);
-        await crop('access', `document.querySelector('[role=dialog] > div')`);
+        // Each section of Settings, cropped as it opens (General is the one it opens on).
+        await clickButton('General', '[aria-label="Settings sections"]');
+        await sleep(450);
+        await crop('general', `document.querySelector('[role=dialog] > div')`);
+        for (const [shot, label] of [
+          ['access', 'Accessibility'],
+          ['performance', 'Performance'],
+          ['updates', 'Updates'],
+        ] as const) {
+          await clickButton(label, '[aria-label="Settings sections"]');
+          await sleep(450);
+          await crop(shot, `document.querySelector('[role=dialog] > div')`);
+        }
       }
       await exec(`${T}.app.getState().openDialog(null)`);
       await sleep(300);
@@ -1997,17 +2139,23 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       );
       await sleep(1200);
       const playing = await exec<boolean>(`${T}.playback.usePlayback.getState().playing`);
+      // It plays in the phone preview window (the same one as the Preview button), so the short is seen as it will look on a phone.
+      const popup = await exec<boolean>(`!!document.querySelector('[data-phone-preview]')`);
+      await shot('30b-shorts-play-popup-dark');
       await exec(
         `[...document.querySelectorAll('li[draggable=true]')][${T}.state().doc.project.shorts.findIndex((x) => x.id === ${JSON.stringify(a.id)})].querySelector('button[aria-label="Pause"]').click()`,
       );
       await sleep(300);
       const paused = await exec<boolean>(`!${T}.playback.usePlayback.getState().playing`);
+      await exec(`document.querySelector('button[aria-label="Close the preview (Esc)"]')?.click()`);
+      await sleep(400);
+      const popupClosed = await exec<boolean>(`!document.querySelector('[data-phone-preview]')`);
       for (let i = 0; i < 3; i++) await exec(`${T}.editor.undo()`);
       await sleep(300);
       const d = await info();
       await exec(`[...document.querySelectorAll('[role=tab]')].find((x) => x.textContent === ${JSON.stringify(name)})?.click()`);
       await sleep(350);
-      out['shorts'] = { a, b, c, d, made, rows, enabled, playing, paused, from, to };
+      out['shorts'] = { a, b, c, d, made, rows, enabled, playing, paused, from, to, popup, popupClosed };
     }
 
     // This round: Frame properties, In/Out anchors, row heights, accessibility, the product guide, dragging text onto the canvas.
@@ -2061,12 +2209,33 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       await exec(`${T}.app.getState().openDialog('guide')`);
       await sleep(400);
       v2['guide'] = await exec(
-        `(() => ({ open: !!document.querySelector('[data-product-guide]'), topics: document.querySelectorAll('[data-guide-topic]').length, cards: document.querySelectorAll('[data-guide-cards] > div').length }))()`,
+        `(() => ({ open: !!document.querySelector('[data-product-guide]'), topics: document.querySelectorAll('[data-guide-topic]').length, cards: document.querySelectorAll('[data-guide-cards] > div').length, search: !!document.querySelector('[data-guide-search]') }))()`,
       );
       await shot('32-product-guide');
       await exec(`document.querySelector('[data-guide-topic=timeline]')?.click()`);
       await sleep(200);
-      v2['guideTopic'] = await exec(`document.querySelector('[data-guide-cards]')?.textContent.includes('Adding rows') ?? false`);
+      v2['guideTopic'] = await exec(
+        `document.querySelector('[data-guide-cards]')?.textContent.includes('Move a clip to another row') ?? false`,
+      );
+      // Searching finds cards in any topic; the picture of something dragged is shown for what is dragged.
+      await exec(
+        `(() => { const i = document.querySelector('[data-guide-search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'speed'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+      );
+      await sleep(300);
+      v2['guideSearch'] = await exec(
+        `(() => ({ count: document.querySelectorAll('[data-guide-card]').length, label: document.querySelector('[data-guide-count]')?.textContent ?? '', speedCard: document.querySelector('[data-guide-cards]')?.textContent.includes('Speed or duration') ?? false }))()`,
+      );
+      await shot('32-product-guide-search');
+      await exec(
+        `(() => { const i = document.querySelector('[data-guide-search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'zzzzqq'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+      );
+      await sleep(200);
+      v2['guideNone'] = await exec(`document.querySelectorAll('[data-guide-card]').length`);
+      await exec(
+        `(() => { const i = document.querySelector('[data-guide-search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ''); i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-guide-topic=effects]')?.click(); })()`,
+      );
+      await sleep(250);
+      v2['guideDrag'] = await exec(`document.querySelectorAll('[data-guide-drag]').length`);
       await exec(`${T}.app.getState().openDialog(null)`);
       await sleep(200);
       // Speed/Duration: Ctrl+R opens it for the selected clip and 200% halves the clip.
@@ -2118,6 +2287,30 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       await exec(`${T}.app.getState().openDialog(null)`);
       await sleep(200);
       v2['guideShots'] = await guideShots();
+
+      // The top bar: Profile is a plain menu like File; the project name is renamed in place, saved with the tick.
+      {
+        const bar: Record<string, unknown> = {};
+        bar['profilePlain'] = await exec<boolean>(
+          `(() => { const p = document.querySelector('[aria-label^="Profile:"]'); const f = [...document.querySelectorAll('header button')].find((b) => b.textContent === 'File'); return !!p && !!f && p.textContent.trim() === 'Profile' && p.querySelectorAll('svg, span').length === 0 && p.className === f.className; })()`,
+        );
+        bar['pencil'] = await exec<number>(`document.querySelectorAll('[data-project-name] svg').length`);
+        await exec(`document.querySelector('[data-project-name]').click()`);
+        await waitFor('the name box', `document.querySelector('[data-project-name-input]')`, 3000);
+        bar['tick'] = await exec<boolean>(`!!document.querySelector('[data-project-name-confirm]')`);
+        await shot('31b-rename-dark');
+        await exec(
+          `(() => { const i = document.querySelector('[data-project-name-input]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'Ticked name'); i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-project-name-confirm]').click(); })()`,
+        );
+        await sleep(400);
+        bar['name'] = await exec<string>(`${T}.state().doc.project.name`);
+        bar['closed'] = await exec<boolean>(
+          `!document.querySelector('[data-project-name-input]') && !!document.querySelector('[data-project-name]')`,
+        );
+        await exec(`${T}.editor.undo()`);
+        await sleep(300);
+        v2['topbar'] = bar;
+      }
 
       // A text tile dragged onto the preview lands where it is let go.
       await exec(`${T}.editor.select([])`);
@@ -3409,7 +3602,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const M = `${T}.music.useMusic.getState()`;
     const rows = (): Promise<number> => exec<number>('document.querySelectorAll("[data-track]").length');
     const badges = (): Promise<string[]> =>
-      exec<string[]>('[...document.querySelectorAll("[data-track]")].map((r) => r.querySelector("span[title]")?.textContent ?? "")');
+      exec<string[]>('[...document.querySelectorAll("[data-track]")].map((r) => r.getAttribute("data-licence") ?? "")');
     const box = (value: string): Promise<unknown> =>
       exec(
         `(() => { const el = document.querySelector('input[aria-label="Search music"], input[aria-label="Search sound effects"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`,
@@ -3489,9 +3682,10 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     // 7. Add to timeline at the playhead (2 s): cut to the short's end, quiet, faded out, credited; one undo.
     await exec(`${T}.playback.seek(2e6)`);
     await sleep(300);
-    const firstTitle = await exec<string>('document.querySelector("[data-track] [title]")?.getAttribute("title") ?? ""');
+    const firstTitle = await exec<string>('document.querySelector("[data-track]")?.getAttribute("data-title") ?? ""');
     const before = await credited();
-    await clickButton('Add to timeline', '[data-track]');
+    // A card is dragged onto the timeline (a drop adds it where it is let go) or added with the API's own call at the playhead.
+    await exec(`${T}.music.addTrack(${M}.results[0], 'timeline')`);
     await waitFor(
       'added',
       `${T}.editor.activeShort().tracks.some((t) => t.items.some((i) => i.type === 'audio' && ${T}.state().doc.project.media.some((m) => m.id === i.mediaId && m.credit)))`,
@@ -3512,6 +3706,22 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(`${T}.editor.redo()`);
     await sleep(400);
     out['afterRedo'] = (await credited()).length;
+    // Dragging a card by its body onto the timeline adds it there; the card has only the song, who made it, and two small buttons.
+    out['cardButtons'] = await exec<number>(`document.querySelector('[data-track]').querySelectorAll('button').length`);
+    out['cardDraggable'] = await exec<boolean>(`document.querySelector('[data-track]').draggable`);
+    const dragged = (await credited()).length;
+    await exec(
+      `(() => { const li = document.querySelector('[data-track]'); const sc = document.querySelector('[data-timeline-scroller]'); const dt = new DataTransfer(); li.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt })); const r = sc.getBoundingClientRect(); const pt = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 380, clientY: r.top + 90 }; for (const t of ['dragenter', 'dragover', 'drop']) sc.dispatchEvent(new DragEvent(t, pt)); li.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt })); })()`,
+    );
+    await waitFor(
+      'the dropped track',
+      `${T}.editor.activeShort().tracks.some((t) => t.items.some((i) => i.type === 'audio' && ${T}.state().doc.project.media.some((m) => m.id === i.mediaId && m.credit)))`,
+      30_000,
+    );
+    await sleep(600);
+    out['dropped'] = (await credited()).length - dragged;
+    await exec(`${T}.editor.undo()`);
+    await sleep(400);
 
     // 8. A sound effect: its own search, played whole at full level from the playhead (0.5 s), its credit says so.
     await clickButton('Sound effects', '[role=radiogroup][aria-label="What to search for"]');
@@ -3521,7 +3731,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     out['sfxSources'] = await exec<string[]>(`[...new Set(${M}.results.map((t) => t.source))]`);
     await exec(`${T}.playback.seek(0.5e6)`);
     await sleep(300);
-    await clickButton('Add effect', '[data-track]');
+    await exec(`${T}.music.addTrack(${M}.results[0], 'timeline')`);
     await waitFor(
       'effect added',
       `${T}.editor.activeShort().tracks.flatMap((t) => t.items).filter((i) => i.type === 'audio' && ${T}.state().doc.project.media.some((m) => m.id === i.mediaId && m.credit)).length === 2`,
@@ -3558,7 +3768,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const origShortId = await exec<string>(`${T}.state().doc.project.shorts[0].id`);
     const idsBefore = await audioIds();
     await exec(`${T}.playback.seek(0.5e6)`);
-    await clickButton('Add effect', '[data-track]');
+    await exec(`${T}.music.addTrack(${M}.results[0], 'timeline')`);
     await waitFor(
       'effect added to the template short',
       `${T}.editor.activeShort().tracks.flatMap((t) => t.items).filter((i) => i.type === 'audio').length > ${idsBefore.length}`,

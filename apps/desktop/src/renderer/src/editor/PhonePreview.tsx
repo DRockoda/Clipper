@@ -4,7 +4,8 @@ import { BatteryFull, Pause, Play, Signal, Wifi, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { useContent } from '../state/content';
 import { getPlayer, pause, seek, setSafeZoneId, setSafeZones, togglePlay, usePlayback } from '../state/playback';
-import { phoneBridge, setPhonePreview, usePhonePreview } from '../state/phone-preview';
+import { phoneBridge, phoneReturn, setPhonePreview, usePhonePreview } from '../state/phone-preview';
+import { useEditor } from '../state/editor';
 import { Segmented, useElementSize } from './common';
 import { PHONES, phoneModel, type PhoneModel } from './phone-models';
 import { hasSafeZoneLook, SafeZones } from './SafeZones';
@@ -39,6 +40,16 @@ export function PhonePreview({ short }: { short: Short | null }) {
   const zones = short && portrait ? allZones.filter((z) => z.aspect === frameShape(short.canvas) && hasSafeZoneLook(z)) : [];
   const zone = zones.find((z) => z.id === safeZoneId) ?? zones[0] ?? null;
   const fps = short?.canvas.fps ?? { num: 30, den: 1 };
+
+  // Opened from a short in the list: when the window goes, the editor goes back to what it was showing.
+  useEffect(
+    () => () => {
+      const back = phoneReturn.to;
+      phoneReturn.to = null;
+      if (back) useEditor.setState({ mode: back.mode, activeShortId: back.shortId ?? useEditor.getState().activeShortId });
+    },
+    [],
+  );
 
   const close = useCallback((): void => {
     pause();

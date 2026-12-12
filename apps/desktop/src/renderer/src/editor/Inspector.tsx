@@ -40,7 +40,9 @@ import {
   type VisualItem,
 } from '@clipper/core';
 import { Button, EmptyState, IconButton, Panel, Select } from '@clipper/ui';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { create } from 'zustand';
+import { useT } from '../state/i18n';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -64,8 +66,7 @@ import { seek, shortTime } from '../state/playback';
 import { applyProfile, useActiveProfile } from '../state/profiles';
 import { setGuide, useGuides } from '../state/guides';
 import { openTemplateDialog, setShortFormat, useAllTemplates } from '../state/templates';
-import { NumberField } from './common';
-import { Row, Section, SelectRow, SliderRow, SwitchRow } from './controls';
+import { Row, SlotNumber, Section, SelectRow, SliderRow, SwitchRow } from './controls';
 import { alignDelta, itemGeometry, type Align } from './geometry';
 import { SITE_NAME } from './AddMediaDialog';
 import { EffectsSection } from './inspector/EffectsSection';
@@ -81,10 +82,45 @@ import {
   useShortEdit,
 } from './inspector/fields';
 import { CanvasSection } from './inspector/CanvasSection';
+import { framedTemplateOf } from '../state/templates';
 import { CardSection } from './inspector/CardSection';
-import { LayoutSection } from './inspector/LayoutSection';
+import { LayoutSection, LayoutTab } from './inspector/LayoutSection';
 import { MaskSection } from './inspector/MaskSection';
 import { TextSection } from './inspector/TextSection';
+
+type InspectorTab = 'properties' | 'layout';
+
+/** Which tab of Properties is showing for a clip that has a layout (a layout the clip has just been given opens its tab). */
+export const useInspectorTab = create<{ tab: InspectorTab; setTab: (tab: InspectorTab) => void }>((set) => ({
+  tab: 'layout',
+  setTab: (tab) => set({ tab }),
+}));
+
+/** The heading of Properties when the clip has a layout: two tabs, Properties and Layout. */
+function InspectorTabs({ tab }: { tab: InspectorTab }) {
+  const t = useT();
+  const setTab = useInspectorTab((s) => s.setTab);
+  return (
+    <span className="flex items-center gap-1" role="tablist" aria-label="Properties">
+      {(['properties', 'layout'] as const).map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={tab === id}
+          data-inspector-tab={id}
+          onClick={() => setTab(id)}
+          className={
+            'h-8 rounded-md px-2.5 text-sm font-semibold tracking-[-0.01em] transition-colors ' +
+            (tab === id ? 'bg-tab-active text-tab-active-fg' : 'text-muted hover:text-text')
+          }
+        >
+          {id === 'properties' ? t('Properties') : t('Layout')}
+        </button>
+      ))}
+    </span>
+  );
+}
 
 export function Inspector({ title = 'Properties' }: { title?: ReactNode }) {
   const short = useEditor((s) => activeShort(s));
@@ -99,10 +135,25 @@ export function Inspector({ title = 'Properties' }: { title?: ReactNode }) {
   const presetClip = !!video && (!!video.slotId || (isFramed(short) && !!video.layout));
   const transitionId = short && refs.length === 0 ? selection.find((id) => findTransition(short, id)) : undefined;
 
+  // A clip that has a layout gets a Layout tab beside Properties; giving a clip a layout opens it.
+  // The same for a short with a preset on it (with nothing selected): the preset's options go to the Layout tab.
+  const wholeShort = !!short && refs.length === 0 && !transitionId;
+  const presetTab = wholeShort && !!framedTemplateOf(short);
+  const layoutTab = (!!video && !text && !presetClip && !!video.layout) || presetTab;
+  const chosenTab = useInspectorTab((s) => s.tab);
+  const tab: InspectorTab = layoutTab ? chosenTab : 'properties';
+  const lastLayout = useRef<{ id: string | undefined; has: boolean }>({ id: undefined, has: false });
+  useEffect(() => {
+    const was = lastLayout.current;
+    const who = video?.id ?? (wholeShort ? short?.id : undefined);
+    if (who && layoutTab && was.id === who && !was.has) useInspectorTab.getState().setTab('layout');
+    lastLayout.current = { id: who, has: layoutTab };
+  }, [video, layoutTab, wholeShort, short?.id]);
+
   if (mode === 'source') return <SourceInfo title={title} />;
 
   return (
-    <Panel title={title} data-inspector>
+    <Panel title={layoutTab ? <InspectorTabs tab={tab} /> : title} data-inspector>
       <div key={selection.join()} className="min-h-0 flex-1 animate-fade divide-y divide-border overflow-y-auto">
         {refs.length > 0 && (
           <ClipHeader
@@ -110,20 +161,24 @@ export function Inspector({ title = 'Properties' }: { title?: ReactNode }) {
             count={new Set(refs.map((r) => r.item.linkGroupId ?? r.item.id)).size}
           />
         )}
-        {visual && !(video?.layout && !text) && <AlignRow />}
-        {text && (text.card ? <CardSection key={`x-${text.id}`} item={text} /> : <TextSection key={`x-${text.id}`} item={text} />)}
-        {video && !text && !presetClip && <LayoutSection key={`l-${video.id}`} item={video} />}
-        {visual && <TransformSection key={`t-${visual.id}`} item={visual} />}
-        {video && !text && !video.layout && <CropSection key={`c-${video.id}`} item={video} />}
-        {video && !text && !presetClip && !video.layout && <MaskSection key={`m-${video.id}`} item={video} />}
-        {visual && <EffectsSection key={`e-${visual.id}`} item={visual} />}
-        {(video ?? audio) && !text && <TimeSection key={`s-${(video ?? audio)!.id}`} item={(video ?? audio)!} />}
-        {audio && !text && <AudioSection key={`a-${audio.id}`} item={audio} />}
-        {audio && !text && <EffectsSection key={`ae-${audio.id}`} item={audio} title="Sound effects" />}
+        {tab === 'layout' && video && <LayoutTab key={`lt-${video.id}`} item={video} />}
+        {tab === 'layout' && presetTab && short && <CanvasSection key={`c-${short.id}`} short={short} />}
+        {tab === 'properties' && visual && !(video?.layout && !text) && <AlignRow />}
+        {tab === 'properties' &&
+          text &&
+          (text.card ? <CardSection key={`x-${text.id}`} item={text} /> : <TextSection key={`x-${text.id}`} item={text} />)}
+        {tab === 'properties' && video && !text && !presetClip && <LayoutSection key={`l-${video.id}`} item={video} />}
+        {tab === 'properties' && visual && <TransformSection key={`t-${visual.id}`} item={visual} />}
+        {tab === 'properties' && video && !text && !video.layout && <CropSection key={`c-${video.id}`} item={video} />}
+        {tab === 'properties' && video && !text && !presetClip && !video.layout && <MaskSection key={`m-${video.id}`} item={video} />}
+        {tab === 'properties' && visual && <EffectsSection key={`e-${visual.id}`} item={visual} />}
+        {tab === 'properties' && (video ?? audio) && !text && <TimeSection key={`s-${(video ?? audio)!.id}`} item={(video ?? audio)!} />}
+        {tab === 'properties' && audio && !text && <AudioSection key={`a-${audio.id}`} item={audio} />}
+        {tab === 'properties' && audio && !text && <EffectsSection key={`ae-${audio.id}`} item={audio} title="Sound effects" />}
         {transitionId && short && <TransitionSection key={transitionId} short={short} id={transitionId} />}
-        {refs.length === 0 && !transitionId && short && <ShortName key={`n-${short.id}`} short={short} />}
-        {refs.length === 0 && !transitionId && short && <CanvasSection key={`c-${short.id}`} short={short} />}
-        {refs.length === 0 && !transitionId && short && <ShortSection short={short} />}
+        {wholeShort && tab === 'properties' && <ShortName key={`n-${short.id}`} short={short} />}
+        {wholeShort && !presetTab && <CanvasSection key={`c-${short.id}`} short={short} />}
+        {wholeShort && tab === 'properties' && <ShortSection short={short} />}
         {!short && (
           <EmptyState icon={<SlidersHorizontal size={26} />} title="Nothing selected">
             Select a clip to change its position, size, effects and sound.
@@ -291,7 +346,7 @@ function TransformSection({ item }: { item: VisualItem }) {
           }
         />
       )}
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="pair-grid gap-y-1.5">
         <KeyedNumber item={item} path="transform.x" label="X" suffix="%" scale={100} step={0.5} edit={edit} fallback={0.5} />
         <KeyedNumber item={item} path="transform.y" label="Y" suffix="%" scale={100} step={0.5} edit={edit} fallback={0.5} />
         <KeyedNumber
@@ -380,7 +435,7 @@ function CropSection({ item }: { item: VideoItem }) {
         </IconButton>
       }
     >
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="pair-grid gap-y-1.5">
         {(['left', 'right', 'top', 'bottom'] as const).map((edge) => {
           const other = OPPOSITE[edge];
           const max = Math.max(0, 0.95 - valueAt(item, `crop.${other}`, local, item.crop[other])) * 100;
@@ -533,7 +588,7 @@ function TimeSection({ item }: { item: VideoItem | AudioItem }) {
             {!SPEED_PRESETS.includes(item.speed) && <option value="custom">{`${Math.round(item.speed * 100) / 100}×`}</option>}
           </SelectRow>
           <div>
-            <NumberField
+            <SlotNumber
               label="Speed"
               suffix="×"
               value={item.speed}
@@ -672,7 +727,7 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
 /** The short's name, first thing in the canvas settings. */
 function ShortName({ short }: { short: Short }) {
   return (
-    <div className="px-4 py-4">
+    <div className="py-4 pr-11 pl-4">
       <label className="block text-[11px] font-semibold text-subtle">
         Name of this short
         <input
@@ -713,8 +768,8 @@ function ShortSection({ short }: { short: Short }) {
           ))}
           {preset === 'custom' && <option value="custom">{`Custom ${short.canvas.width}×${short.canvas.height}`}</option>}
         </SelectRow>
-        <div className="grid grid-cols-2 gap-1.5" data-size-boxes>
-          <NumberField
+        <div className="pair-grid gap-y-1.5" data-size-boxes>
+          <SlotNumber
             label="W"
             value={short.canvas.width}
             min={16}
@@ -723,7 +778,7 @@ function ShortSection({ short }: { short: Short }) {
             step={2}
             onChange={(v, commit) => commit && setShortFormat(even(v), short.canvas.height)}
           />
-          <NumberField
+          <SlotNumber
             label="H"
             value={short.canvas.height}
             min={16}

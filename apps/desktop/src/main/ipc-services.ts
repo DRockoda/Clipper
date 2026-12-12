@@ -2,7 +2,7 @@ import { EXPORT_FORMAT_IDS, PLATFORM_PRESETS, ShortSchema, TRENDING_GENRES } fro
 import { trimCache, type ContentStore, type ToolManager } from '@clipper/media';
 import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron';
 import { cpus, freemem, homedir, release, totalmem, uptime, version as osVersion } from 'node:os';
-import { mkdir, readFile, statfs } from 'node:fs/promises';
+import { mkdir, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import {
@@ -10,21 +10,20 @@ import {
   type ExportJob,
   type ExportRequest,
   type ExportWorkResult,
-  type GifFile,
   type LinkJob,
   type MusicFile,
   type SystemInfo,
   type ToolsStatus,
+  type UpdateOffer,
 } from '../shared/ipc';
 import type { Settings } from '../shared/settings';
 import { contentCacheDir, createContentStore } from './content';
 import { diagnosticsText } from './diagnostics';
 import { gpuSummary } from './ipc';
 import { log } from './logging';
-import { cacheDir, ffmpegAvailable, ffmpegPath, localDataDir, repoRoot } from './paths';
+import { cacheDir, ffmpegAvailable, localDataDir, repoRoot } from './paths';
 import { AUDIUS_URL, AudiusClient } from './audius';
 import { MusicError, OPENVERSE_URL, OpenverseClient } from './openverse';
-import { convertWithFfmpeg, GifClient } from './gifs';
 import { folderSize } from './projects';
 import { toolsDir } from './tools-manager';
 import { devDialogs } from './dev-dialogs';
@@ -229,6 +228,9 @@ export function registerServices({ getWindow, registry }: ServiceDeps): Services
 
   // ---------------------------------------------------------------- content packs
   handle(IPC.contentGet, () => content.getSnapshot());
+  handle(IPC.contentFindUpdates, async (): Promise<UpdateOffer[]> =>
+    (await content.findUpdates()).map((u) => ({ id: u.id, name: u.name, from: u.from ? `v${u.from}` : 'built in', to: `v${u.to}` })),
+  );
   handle(IPC.contentCheck, async () => {
     await content.check();
     return content.getSnapshot();
@@ -240,6 +242,7 @@ export function registerServices({ getWindow, registry }: ServiceDeps): Services
     await tools.ensure();
     return tools.getStatus();
   });
+  handle(IPC.toolsFindUpdates, async (): Promise<UpdateOffer[]> => (await tools.findUpdates()).map((u) => ({ ...u })));
   handle(IPC.toolsUpdate, async () => {
     await tools.update();
     return tools.getStatus();
@@ -301,35 +304,6 @@ export function registerServices({ getWindow, registry }: ServiceDeps): Services
     plain(() => {
       const track = trackId.parse(id);
       return sourceOf(track).waveform(track);
-    }),
-  );
-
-  // ---------------------------------------------------------------- GIFs
-  // The GIF source has its own test address, so a run of the checks sees the real library (or none) and not the music stand-in.
-  const gifTest = app.isPackaged ? undefined : process.env['CLIPPER_GIF_URL'];
-  const gifs = new GifClient({
-    dir: join(localDataDir(), 'gifs'),
-    baseUrl: gifTest ?? OPENVERSE_URL,
-    allowLocal: !!gifTest,
-    convert: (input, output) => convertWithFfmpeg(ffmpegPath(), input, output),
-  });
-  const gifId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
-  handle(IPC.gifSearch, (_e, query: unknown, page: unknown) =>
-    plain(() => gifs.search(z.string().trim().min(1).max(100).parse(query), z.number().int().min(1).max(12).parse(page))),
-  );
-  handle(IPC.gifThumb, async (_e, id: unknown): Promise<string> => {
-    const file = await gifs.thumbnail(gifId.parse(id));
-    if (!file) return '';
-    const bytes = await readFile(file);
-    const type = bytes[0] === 0x89 ? 'image/png' : bytes[0] === 0x47 ? 'image/gif' : bytes[0] === 0x52 ? 'image/webp' : 'image/jpeg';
-    return `data:${type};base64,${bytes.toString('base64')}`;
-  });
-  handle(IPC.gifFetch, (_e, id: unknown) =>
-    plain(async (): Promise<GifFile> => {
-      const gif = gifId.parse(id);
-      const r = await gifs.fetch(gif);
-      registry.allow(r.path);
-      return { id: gif, path: r.path, name: r.name, credit: r.credit };
     }),
   );
 
