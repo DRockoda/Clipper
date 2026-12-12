@@ -24,7 +24,8 @@ import {
   type UvRect,
   type VideoItem,
 } from '@clipper/core';
-import { useEffect, useRef } from 'react';
+import { Check } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { beginGesture, endGesture, previewShortGesture, useEditor } from '../state/editor';
 import { doneEditingSource, endContentEdit, selectRegion, startContentEdit, useLayoutEdit } from '../state/layout-edit';
 import { usePlayback } from '../state/playback';
@@ -127,6 +128,8 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
   const activeId = useLayoutEdit((s) => s.regionId);
   const drag = useRef<SourceDrag | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  // The instructions go away as soon as a frame is touched.
+  const [touched, setTouched] = useState(false);
   useClickAway(true, doneEditingSource);
   const resolved = resolveLayout(item, local, short.canvas, source);
   if (!resolved) return null;
@@ -297,7 +300,15 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
   };
 
   return (
-    <div ref={rootRef} className="absolute inset-0" data-source-rects onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+    <div
+      ref={rootRef}
+      className="absolute inset-0"
+      data-source-rects
+      onPointerDownCapture={() => setTouched(true)}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+    >
       <div className="pointer-events-none absolute inset-0 bg-black/45" />
       <div
         className="pointer-events-none absolute"
@@ -377,12 +388,23 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
           </div>
         );
       })}
-      <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center" data-source-bar data-keep-edit>
-        <div className="pointer-events-auto rounded-md bg-black/70 px-2.5 py-1 text-center text-[11px] text-white">
-          Drag a frame over each speaker; pull a corner or an edge to reshape it (Shift keeps the shape, Alt resizes from the centre), the
-          dot rounds it. Click outside when you are done.
+      {!touched && (
+        <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center" data-source-bar data-keep-edit>
+          <div className="pointer-events-auto rounded-md bg-black/70 px-2.5 py-1 text-center text-[11px] text-white">
+            Drag a frame over each speaker; pull a corner or an edge to reshape it (Shift keeps the shape, Alt resizes from the centre), the
+            dot rounds it.
+          </div>
         </div>
-      </div>
+      )}
+      <button
+        type="button"
+        data-keep-edit
+        data-done-drawing
+        onClick={doneEditingSource}
+        className="absolute right-3 bottom-3 z-20 flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary shadow-panel hover:brightness-95"
+      >
+        <Check size={14} aria-hidden /> Done drawing
+      </button>
     </div>
   );
 }

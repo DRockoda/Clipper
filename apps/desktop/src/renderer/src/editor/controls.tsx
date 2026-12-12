@@ -1,5 +1,6 @@
-import { cn, InfoTip, Slider, Toggle } from '@clipper/ui';
+import { cn, InfoTip, Slider, Toggle, Select } from '@clipper/ui';
 import { ChevronDown, RotateCcw } from 'lucide-react';
+import { formatGradient, parseGradient } from '@clipper/core';
 import { useRef, useState, type ReactNode } from 'react';
 
 /**
@@ -185,7 +186,7 @@ export function SliderRow({
   };
   return (
     <div className="flex h-8 items-center gap-2.5" data-slider-row={name}>
-      <div className="flex w-[76px] shrink-0 items-center gap-1">
+      <div className="flex w-[88px] shrink-0 items-center gap-1">
         <span className={cn('line-clamp-2 min-w-0 text-xs leading-tight', changed ? 'font-medium text-text' : 'text-muted')} title={name}>
           {label}
         </span>
@@ -246,7 +247,7 @@ export function SliderRow({
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-h-8 items-center gap-2.5">
-      <span className="w-[76px] shrink-0 truncate text-xs text-muted" title={label}>
+      <span className="w-[88px] shrink-0 text-xs leading-tight text-muted" title={label}>
         {label}
       </span>
       <div className="flex min-w-0 flex-1 items-center justify-end gap-1">{children}</div>
@@ -270,15 +271,9 @@ export function SelectRow({
 }) {
   return (
     <Row label={label}>
-      <select
-        aria-label={label}
-        value={value}
-        style={style}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-8 w-full min-w-0 rounded-md border border-transparent bg-surface-3 px-2.5 text-xs text-text outline-none focus:border-accent"
-      >
+      <Select aria-label={label} value={value} style={style} onChange={(e) => onChange(e.target.value)} className="w-44 max-w-full">
         {children}
-      </select>
+      </Select>
     </Row>
   );
 }
@@ -295,21 +290,102 @@ export function SwitchRow({ label, checked, onChange }: { label: string; checked
 
 const SWATCHES = ['#ffffff', '#151515', '#ff4d4f', '#ff9f1a', '#ffd400', '#2fbf71', '#2f8cff', '#8b5cf6', '#ff4fa3'];
 
-/** A colour: one row showing it, which opens the common ones and the picker for any other. */
+const GRADIENT_PRESETS: Array<[string, string]> = [
+  ['#ff9a3c', '#ff4fa3'],
+  ['#4ecde6', '#2f8cff'],
+  ['#8b5cf6', '#ff4fa3'],
+  ['#2fbf71', '#ffd400'],
+  ['#151515', '#5f6368'],
+];
+
+/** A hex colour for the picker, whatever the stored text. */
+const hexOf = (value: string): string => (/^#[0-9a-f]{6}/i.test(value) ? value.slice(0, 7).toLowerCase() : '#ffffff');
+
+/** One swatch of the palette. */
+function Swatch({ colour, on, label, onPick }: { colour: string; on: boolean; label: string; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={on}
+      onClick={onPick}
+      className={cn('size-6 rounded-md border border-border-strong', on && 'ring-2 ring-accent ring-offset-1 ring-offset-surface')}
+      style={{ background: colour }}
+    />
+  );
+}
+
+/** The palette and the picker for any other colour: it sets whatever `onPick` is told to. */
+function Palette({
+  label,
+  colour,
+  onPick,
+  onStart,
+}: {
+  label: string;
+  colour: string;
+  onPick: (value: string, final: boolean) => void;
+  onStart?: () => void;
+}) {
+  const picking = useRef(false);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {SWATCHES.map((c) => (
+        <Swatch key={c} colour={c} on={colour === c} label={`${label} ${c}`} onPick={() => onPick(c, true)} />
+      ))}
+      <label
+        title="Any other colour"
+        className={cn(
+          'relative size-6 cursor-pointer overflow-hidden rounded-md border border-border-strong',
+          !SWATCHES.includes(colour) && 'ring-2 ring-accent ring-offset-1 ring-offset-surface',
+        )}
+        style={{ background: 'conic-gradient(#ff4d4f, #ffd400, #2fbf71, #2f8cff, #8b5cf6, #ff4d4f)' }}
+      >
+        <input
+          type="color"
+          aria-label={label}
+          value={colour}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+          onChange={(e) => {
+            if (!picking.current) {
+              picking.current = true;
+              onStart?.();
+            }
+            onPick(e.target.value, false);
+          }}
+          onBlur={(e) => {
+            if (picking.current) onPick(e.target.value, true);
+            picking.current = false;
+          }}
+        />
+      </label>
+    </div>
+  );
+}
+
+/**
+ * A colour: one row showing it, which opens the common ones and the picker for any other. Where a gradient makes sense
+ * (`gradient`), the opened part has two choices, Solid and Gradient; a gradient is two colours and an angle.
+ */
 export function ColorField({
   label,
   value,
   onStart,
   onChange,
+  gradient = false,
 }: {
   label: string;
   value: string;
   onStart?: () => void;
   onChange: (value: string, final: boolean) => void;
+  gradient?: boolean;
 }) {
-  const color = /^#[0-9a-f]{6}/i.test(value) ? value.slice(0, 7).toLowerCase() : '#ffffff';
+  const grad = parseGradient(value);
+  const color = hexOf(grad ? grad.from : value);
   const [open, setOpen] = useState(false);
-  const picking = useRef(false);
+  const [stop, setStop] = useState<'from' | 'to'>('from');
+  const g = grad ?? { from: color, to: '#ff4fa3', angle: 135 };
+  const setGradient = (patch: Partial<typeof g>, final: boolean): void => onChange(formatGradient({ ...g, ...patch }), final);
   return (
     <div data-colour-field={label}>
       <Row label={label}>
@@ -320,55 +396,95 @@ export function ColorField({
           onClick={() => setOpen(!open)}
           className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md bg-surface-3 pr-2 pl-1.5 text-left"
         >
-          <span className="size-5 shrink-0 rounded-[5px] border border-border-strong" style={{ background: color }} />
-          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-text uppercase">{color}</span>
+          <span className="size-5 shrink-0 rounded-[5px] border border-border-strong" style={{ background: grad ? value : color }} />
+          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-text uppercase">{grad ? 'Gradient' : color}</span>
           <ChevronDown size={14} className={cn('shrink-0 text-subtle transition-transform duration-200', open && 'rotate-180')} />
         </button>
       </Row>
       {open && (
         <div className="fold">
           <div>
-            <div className="flex flex-wrap items-center gap-2 pt-2 pl-[86px]">
-              {SWATCHES.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  aria-label={`${label} ${s}`}
-                  aria-pressed={color === s}
-                  onClick={() => onChange(s, true)}
-                  className={cn(
-                    'size-6 rounded-md border border-border-strong',
-                    color === s && 'ring-2 ring-accent ring-offset-1 ring-offset-surface',
-                  )}
-                  style={{ background: s }}
-                />
-              ))}
-              <label
-                title="Any other colour"
-                className={cn(
-                  'relative size-6 cursor-pointer overflow-hidden rounded-md border border-border-strong',
-                  !SWATCHES.includes(color) && 'ring-2 ring-accent ring-offset-1 ring-offset-surface',
-                )}
-                style={{ background: 'conic-gradient(#ff4d4f, #ffd400, #2fbf71, #2f8cff, #8b5cf6, #ff4d4f)' }}
-              >
-                <input
-                  type="color"
-                  aria-label={label}
-                  value={color}
-                  className="absolute inset-0 size-full cursor-pointer opacity-0"
-                  onChange={(e) => {
-                    if (!picking.current) {
-                      picking.current = true;
-                      onStart?.();
-                    }
-                    onChange(e.target.value, false);
-                  }}
-                  onBlur={(e) => {
-                    if (picking.current) onChange(e.target.value, true);
-                    picking.current = false;
-                  }}
-                />
-              </label>
+            <div className="space-y-2.5 pt-2 pl-[98px]">
+              {gradient && (
+                <div className="flex gap-0.5 rounded-lg bg-surface-3 p-0.5" role="tablist" aria-label={`${label} type`}>
+                  {(['Solid', 'Gradient'] as const).map((kind) => {
+                    const on = (kind === 'Gradient') === !!grad;
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        role="tab"
+                        aria-selected={on}
+                        onClick={() => {
+                          if (on) return;
+                          if (kind === 'Gradient') onChange(formatGradient({ from: color, to: GRADIENT_PRESETS[0]![1], angle: 135 }), true);
+                          else onChange(color, true);
+                        }}
+                        className={cn(
+                          'h-6 flex-1 rounded-md text-[11px] font-medium',
+                          on ? 'bg-tab-active text-tab-active-fg' : 'text-muted hover:text-text',
+                        )}
+                      >
+                        {kind}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {grad ? (
+                <>
+                  <div className="h-7 rounded-md border border-border-strong" style={{ background: value }} data-gradient-preview />
+                  <div className="flex gap-2">
+                    {(['from', 'to'] as const).map((which) => (
+                      <button
+                        key={which}
+                        type="button"
+                        aria-pressed={stop === which}
+                        aria-label={`${label} ${which === 'from' ? 'first' : 'second'} colour`}
+                        onClick={() => setStop(which)}
+                        className={cn(
+                          'flex h-7 flex-1 items-center gap-1.5 rounded-md bg-surface-3 px-1.5 text-[11px] text-muted',
+                          stop === which && 'ring-2 ring-accent',
+                        )}
+                      >
+                        <span className="size-4 rounded border border-border-strong" style={{ background: g[which] }} />
+                        {which === 'from' ? 'Start' : 'End'}
+                      </button>
+                    ))}
+                  </div>
+                  <Palette
+                    label={label}
+                    colour={hexOf(g[stop])}
+                    onStart={onStart}
+                    onPick={(c, final) => setGradient({ [stop]: c }, final)}
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    {GRADIENT_PRESETS.map(([from, to]) => (
+                      <button
+                        key={from + to}
+                        type="button"
+                        aria-label={`${label} preset ${from} to ${to}`}
+                        onClick={() => setGradient({ from, to }, true)}
+                        className="size-6 rounded-md border border-border-strong"
+                        style={{ background: formatGradient({ from, to, angle: 135 }) }}
+                      />
+                    ))}
+                  </div>
+                  <SliderRow
+                    label="Angle"
+                    value={g.angle}
+                    min={0}
+                    max={360}
+                    step={5}
+                    suffix="°"
+                    def={135}
+                    onStart={onStart}
+                    onChange={(v, final) => setGradient({ angle: v }, final)}
+                  />
+                </>
+              ) : (
+                <Palette label={label} colour={color} onStart={onStart} onPick={onChange} />
+              )}
             </div>
           </div>
         </div>

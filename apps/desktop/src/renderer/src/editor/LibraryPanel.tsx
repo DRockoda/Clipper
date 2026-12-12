@@ -36,7 +36,15 @@ import { Segmented } from './common';
 import { openContextMenu } from './ContextMenu';
 import { CardThumb } from './templates/CardThumb';
 import { AnimatedTextCard, animationNames, type PreviewText } from './TextPreview';
-import { EFFECT_DRAG_TYPE, EFFECT_PRESET_DRAG_TYPE, SOUND_EFFECT_DRAG_TYPE, TRANSITION_DRAG_TYPE } from './drag-types';
+import {
+  EFFECT_DRAG_TYPE,
+  EFFECT_PRESET_DRAG_TYPE,
+  endAddDrag,
+  SOUND_EFFECT_DRAG_TYPE,
+  startAddDrag,
+  TRANSITION_DRAG_TYPE,
+  type AddDrop,
+} from './drag-types';
 import { ColourFilterTiles, ToneFilterTiles, toneChoices, useColourLooks } from './FilterTiles';
 import { SideSwitch, useLibrarySide } from './LibrarySide';
 import { effectSound, transitionSound, type SoundPicture, sketchSound, SOUND_DEMO } from './previews/sound';
@@ -102,7 +110,7 @@ function TextCard({
 }: {
   name: string;
   text: PreviewText;
-  onAdd: () => void;
+  onAdd: (at?: AddDrop) => void;
   onRemove?: () => void;
   onMenu?: (e: MouseEvent<HTMLElement>) => void;
 }) {
@@ -111,8 +119,11 @@ function TextCard({
     <div className="group relative" onContextMenu={onMenu}>
       <button
         type="button"
-        onClick={onAdd}
-        title={`Add “${name}” at the playhead${motion ? ` (${motion})` : ''}`}
+        draggable
+        onDragStart={(e) => startAddDrag(e, onAdd)}
+        onDragEnd={endAddDrag}
+        onClick={() => onAdd()}
+        title={`Add “${name}” at the playhead, or drag it onto the preview${motion ? ` (${motion})` : ''}`}
         className="block w-full overflow-hidden rounded-md border border-border p-0 hover:border-accent"
       >
         <AnimatedTextCard text={text} compact className="rounded-none" />
@@ -180,7 +191,7 @@ function CardPresetTile({
   time?: number;
   tooltip: string;
   tall?: boolean;
-  onAdd: () => void;
+  onAdd: (at?: AddDrop) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const key = JSON.stringify(data);
@@ -212,7 +223,10 @@ function CardPresetTile({
     <div className="group relative" onContextMenu={(e) => textCardMenu(e, name, onAdd)}>
       <button
         type="button"
-        onClick={onAdd}
+        draggable
+        onDragStart={(e) => startAddDrag(e, onAdd)}
+        onDragEnd={endAddDrag}
+        onClick={() => onAdd()}
         title={tooltip}
         data-headline-tile={kind === 'headline' ? '' : undefined}
         data-graphic-tile={kind === 'headline' ? undefined : kind}
@@ -241,7 +255,7 @@ function HeadlineTile({ preset }: { preset: HeadlinePreset }) {
       kind="headline"
       data={preset.data}
       tooltip={`Add the “${preset.name}” headline at the playhead (${animationNames(preset.animation)})`}
-      onAdd={() => addHeadline(preset, playhead())}
+      onAdd={(at) => addHeadline(preset, at?.time ?? playhead(), at)}
     />
   );
 }
@@ -256,7 +270,7 @@ function GraphicTile({ preset }: { preset: GraphicPreset }) {
       time={preset.kind === 'subscribe' ? 0 : 3}
       tall={preset.kind === 'bars' || preset.kind === 'gauge' || preset.kind === 'review'}
       tooltip={`Add “${preset.name}” at the playhead (${animationNames(preset.animation)})`}
-      onAdd={() => addGraphic(preset, playhead())}
+      onAdd={(at) => addGraphic(preset, at?.time ?? playhead(), at)}
     />
   );
 }
@@ -357,10 +371,11 @@ function textCardMenu(e: MouseEvent<HTMLElement>, name: string, add: () => void,
 }
 
 /** A saved style goes on the timeline as "Your text" in that look. */
-function addSaved(p: { style: Partial<TextStyle>; animation?: TextPreset['animation'] }): void {
+function addSaved(p: { style: Partial<TextStyle>; animation?: TextPreset['animation'] }, at?: AddDrop): void {
   addTextFromPreset(
     { content: 'Your text', style: p.style, animation: p.animation ?? {}, placement: 'center', duration: 3_000_000 },
-    playhead(),
+    at?.time ?? playhead(),
+    at,
   );
 }
 
@@ -443,7 +458,7 @@ function SavedStyles({
                 key={p.id}
                 name={p.name}
                 text={{ content: p.name, style: p.style, animation: p.animation }}
-                onAdd={() => addSaved(p)}
+                onAdd={(at) => addSaved(p, at)}
                 onRemove={() => void removePreset('text', p.id)}
                 onMenu={(e) =>
                   textCardMenu(
@@ -466,7 +481,7 @@ function SavedStyles({
                 key={p.id}
                 name={p.name}
                 text={p}
-                onAdd={() => addTextFromPreset(p, playhead())}
+                onAdd={(at) => addTextFromPreset(p, at?.time ?? playhead(), at)}
                 onRemove={() => void removeProfileTextPreset(p.id)}
                 onMenu={(e) =>
                   textCardMenu(
@@ -519,7 +534,7 @@ function PresetStyles({ presets }: { presets: readonly TextPreset[] }) {
                   key={p.id}
                   name={p.name}
                   text={p}
-                  onAdd={() => addTextFromPreset(p, playhead())}
+                  onAdd={(at) => addTextFromPreset(p, at?.time ?? playhead(), at)}
                   onMenu={(e) => textCardMenu(e, p.name, () => addTextFromPreset(p, playhead()))}
                 />
               ))}

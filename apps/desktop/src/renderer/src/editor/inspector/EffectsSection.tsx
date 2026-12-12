@@ -17,7 +17,7 @@ import {
   type EffectsItem,
   type EffectScope,
 } from '@clipper/core';
-import { cn, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Toggle } from '@clipper/ui';
+import { cn, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Toggle, Select } from '@clipper/ui';
 import { ArrowDown, ArrowUp, BookmarkPlus, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useContent } from '../../state/content';
@@ -252,7 +252,7 @@ function EffectRow({
           {scopable && (
             <label className="flex h-7 items-center gap-2 rounded-lg bg-surface-3 pl-2 text-xs">
               <span className="shrink-0 text-subtle">Applies to</span>
-              <select
+              <Select
                 className="h-full min-w-0 flex-1 bg-transparent pr-1 text-right text-text outline-none"
                 value={effect.scope}
                 onChange={(e) =>
@@ -266,7 +266,7 @@ function EffectRow({
                 <option value="all">Whole clip</option>
                 <option value="inside">Inside the masks</option>
                 <option value="outside">Outside the masks</option>
-              </select>
+              </Select>
             </label>
           )}
           {scopable && effect.scope !== 'all' && allCut && (

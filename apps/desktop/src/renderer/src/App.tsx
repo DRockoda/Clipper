@@ -3,6 +3,7 @@ import type { BenchConfig } from '../../shared/ipc';
 import { BenchRunner } from './bench/BenchRunner';
 import { TopBar } from './components/TopBar';
 import { isTyping } from './editor/common';
+import { ProductGuide } from './editor/ProductGuide';
 import { ProfileDialog } from './editor/ProfileDialog';
 import { SettingsDialog, ShortcutSheet } from './editor/SettingsDialog';
 import { useApp } from './store';
@@ -51,6 +52,7 @@ export function App() {
       <ProfileDialog />
       {dialog === 'settings' && <SettingsDialog onClose={() => openDialog(null)} />}
       {dialog === 'shortcuts' && <ShortcutSheet onClose={() => openDialog(null)} />}
+      {dialog === 'guide' && <ProductGuide onClose={() => openDialog(null)} />}
       {dialog === 'lab' && <LabDialog onClose={() => openDialog(null)} />}
     </div>
   );

@@ -552,6 +552,8 @@ export interface ClipperApi {
     /** Versions, graphics, tools, content and settings as text, without folders or file names. */
     diagnostics(): Promise<string>;
     setTheme(source: ThemeSource): Promise<void>;
+    /** Zooms the whole interface (1 = normal). */
+    setZoom(factor: number): void;
     revealPath(path: string): Promise<void>;
   };
   media: {

@@ -39,7 +39,7 @@ import {
   type VideoItem,
   type VisualItem,
 } from '@clipper/core';
-import { Button, EmptyState, IconButton, Panel } from '@clipper/ui';
+import { Button, EmptyState, IconButton, Panel, Select } from '@clipper/ui';
 import type { ReactNode } from 'react';
 import {
   AlignCenterHorizontal,
@@ -62,6 +62,7 @@ import {
 import { activeShort, applySpeedRampTo, commitShort, mediaAsset, select, updateShort, useEditor } from '../state/editor';
 import { seek, shortTime } from '../state/playback';
 import { applyProfile, useActiveProfile } from '../state/profiles';
+import { setGuide, useGuides } from '../state/guides';
 import { openTemplateDialog, setShortFormat, useAllTemplates } from '../state/templates';
 import { NumberField } from './common';
 import { Row, Section, SelectRow, SliderRow, SwitchRow } from './controls';
@@ -617,7 +618,7 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
         </IconButton>
       }
     >
-      <select
+      <Select
         aria-label="Transition type"
         className="h-8 w-full rounded-lg border border-transparent bg-surface-3 px-2 text-xs outline-none focus:border-accent"
         value={t.type}
@@ -631,7 +632,7 @@ function TransitionSection({ short, id }: { short: Short; id: string }) {
             {d.name}
           </option>
         ))}
-      </select>
+      </Select>
       <SliderRow
         label="Length"
         value={t.duration / 1e6}
@@ -693,6 +694,7 @@ function ShortName({ short }: { short: Short }) {
 function ShortSection({ short }: { short: Short }) {
   const preset = CANVAS_PRESETS.find((p) => p.width === short.canvas.width && p.height === short.canvas.height)?.id ?? 'custom';
   const fps = short.canvas.fps.num / short.canvas.fps.den;
+  const guides = useGuides();
   return (
     <>
       <Section id="frame" title="Frame">
@@ -711,6 +713,26 @@ function ShortSection({ short }: { short: Short }) {
           ))}
           {preset === 'custom' && <option value="custom">{`Custom ${short.canvas.width}×${short.canvas.height}`}</option>}
         </SelectRow>
+        <div className="grid grid-cols-2 gap-1.5" data-size-boxes>
+          <NumberField
+            label="W"
+            value={short.canvas.width}
+            min={16}
+            max={7680}
+            digits={0}
+            step={2}
+            onChange={(v, commit) => commit && setShortFormat(even(v), short.canvas.height)}
+          />
+          <NumberField
+            label="H"
+            value={short.canvas.height}
+            min={16}
+            max={7680}
+            digits={0}
+            step={2}
+            onChange={(v, commit) => commit && setShortFormat(short.canvas.width, even(v))}
+          />
+        </div>
         <SelectRow
           label="Frame rate"
           value={String(fps)}
@@ -724,6 +746,12 @@ function ShortSection({ short }: { short: Short }) {
             </option>
           ))}
         </SelectRow>
+        <div className="space-y-0.5 pt-1" data-guides-section>
+          <div className="text-[11px] text-subtle">Guides on the preview (never in the export)</div>
+          <SwitchRow label="Grid" checked={guides.grid} onChange={(v) => setGuide('grid', v)} />
+          <SwitchRow label="Squares" checked={guides.squares} onChange={(v) => setGuide('squares', v)} />
+          <SwitchRow label="Vertical lines" checked={guides.lines} onChange={(v) => setGuide('lines', v)} />
+        </div>
       </Section>
       <TemplateBlock short={short} />
     </>
@@ -864,3 +892,6 @@ function Fact({ k, v }: { k: string; v: string }) {
     </>
   );
 }
+
+/** Video wants even sizes. */
+const even = (v: number): number => Math.max(16, Math.min(7680, Math.round(v / 2) * 2));

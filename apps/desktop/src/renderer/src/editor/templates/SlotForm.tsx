@@ -1,4 +1,4 @@
-import { InfoTip } from '@clipper/ui';
+import { InfoTip, Select } from '@clipper/ui';
 import { isMediaValue, type MediaAsset, type Slot, type SlotValue, type SlotValues, type Template } from '@clipper/core';
 import { FilePlus2, Upload, X } from 'lucide-react';
 import { useState } from 'react';
@@ -215,7 +215,7 @@ function MediaControl({
         </span>
       </button>
       {options.length > 0 && (
-        <select
+        <Select
           aria-label={slot.label}
           className="h-8 w-full min-w-0 rounded-lg border border-border bg-surface-2 px-2 text-xs outline-none focus:border-accent"
           value={current?.mediaId ?? ''}
@@ -227,7 +227,7 @@ function MediaControl({
               {m.name}
             </option>
           ))}
-        </select>
+        </Select>
       )}
       {current && asset && asset.kind !== 'image' && asset.durationMicros > 0 && (
         <NumberField

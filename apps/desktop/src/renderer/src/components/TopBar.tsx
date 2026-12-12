@@ -22,7 +22,7 @@ import { useApp } from '../store';
 /** Width reserved on the right for the native minimise/maximise/close buttons. */
 const WINDOW_CONTROLS_WIDTH = 138;
 
-const openDialog = (d: 'settings' | 'shortcuts' | 'lab'): void => useApp.getState().openDialog(d);
+const openDialog = (d: 'settings' | 'shortcuts' | 'guide' | 'lab'): void => useApp.getState().openDialog(d);
 
 export function TopBar() {
   return (
@@ -133,16 +133,14 @@ function FileAndEditMenus() {
       <Menu>
         <MenuButton>Edit</MenuButton>
         <MenuContent>
-          <MenuItem shortcut="Ctrl+Z" disabled={!history.canUndo} onSelect={undo}>
+          <MenuItem disabled={!history.canUndo} onSelect={undo}>
             {history.undoLabel ? `Undo ${history.undoLabel}` : 'Undo'}
           </MenuItem>
-          <MenuItem shortcut="Ctrl+Y" disabled={!history.canRedo} onSelect={redo}>
+          <MenuItem disabled={!history.canRedo} onSelect={redo}>
             {history.redoLabel ? `Redo ${history.redoLabel}` : 'Redo'}
           </MenuItem>
           <MenuSeparator />
-          <MenuItem shortcut="Ctrl+," onSelect={() => openDialog('settings')}>
-            Settings…
-          </MenuItem>
+          <MenuItem onSelect={() => openDialog('settings')}>Settings…</MenuItem>
         </MenuContent>
       </Menu>
     </>
@@ -156,6 +154,7 @@ function HelpMenu() {
       <MenuButton>Help</MenuButton>
       <MenuContent>
         <MenuLabel>{version ? `The Clipper v${version}` : 'The Clipper'}</MenuLabel>
+        <MenuItem onSelect={() => openDialog('guide')}>Product guide</MenuItem>
         <MenuItem shortcut="?" onSelect={() => openDialog('shortcuts')}>
           Keyboard shortcuts
         </MenuItem>

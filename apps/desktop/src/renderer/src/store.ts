@@ -7,7 +7,7 @@ import { initProfiles } from './state/profiles';
 import { initServices } from './state/services';
 import { initTemplates } from './state/templates';
 
-export type AppDialog = 'export' | 'link' | 'settings' | 'shortcuts' | 'lab' | null;
+export type AppDialog = 'export' | 'link' | 'settings' | 'shortcuts' | 'guide' | 'lab' | null;
 
 interface AppState {
   theme: ThemeSource;

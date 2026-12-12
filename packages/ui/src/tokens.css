@@ -134,7 +134,7 @@
   --font-sans: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   /* Headings use the same family as the text, set apart by weight. */
   --font-serif: 'Inter', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  --font-mono: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --radius-md: 8px;
   --radius-lg: 10px;
   --radius-xl: 14px;
@@ -225,19 +225,6 @@
   ::selection {
     background: var(--accent-soft);
   }
-  ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: var(--border-strong);
-    border-radius: 999px;
-    border: 3px solid transparent;
-    background-clip: padding-box;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -246,4 +233,104 @@
       animation-duration: 0.01ms !important;
     }
   }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Accessibility (Settings → Accessibility). The app sets these attributes on <html>.
+   --------------------------------------------------------------------------------------------- */
+
+/* Colour vision: the accent and the clip colours move to hues that stay apart (the Okabe-Ito set). */
+:root[data-cvd='red-green'],
+:root[data-theme='dark'][data-cvd='red-green'] {
+  --clip-video: #cfe3f7;
+  --clip-video-ink: #0b4f8a;
+  --clip-image: #f9e3a8;
+  --clip-image-ink: #6b4a00;
+  --clip-audio: #cdeeea;
+  --clip-audio-ink: #00595a;
+  --clip-music: #e4d3f3;
+  --clip-music-ink: #4b1d7a;
+  --clip-text: #f6d3cc;
+  --clip-text-ink: #8a2c0d;
+  --clip-card: #fbe9b5;
+  --clip-card-ink: #6f5200;
+  --clip-shape: #d6e9f5;
+  --clip-shape-ink: #044a73;
+  --danger: #d55e00;
+  --success: #0072b2;
+}
+:root[data-cvd='blue-yellow'],
+:root[data-theme='dark'][data-cvd='blue-yellow'] {
+  --clip-video: #f5d3dd;
+  --clip-video-ink: #8f1a45;
+  --clip-image: #d9efe4;
+  --clip-image-ink: #0b5a3c;
+  --clip-audio: #cfeef1;
+  --clip-audio-ink: #00606a;
+  --clip-music: #f7d9ea;
+  --clip-music-ink: #7a1b5c;
+  --clip-text: #e8e8e8;
+  --clip-text-ink: #2f2f2f;
+  --clip-card: #f9d9d0;
+  --clip-card-ink: #8a2c0d;
+  --clip-shape: #d4efe6;
+  --clip-shape-ink: #0b5a49;
+  --danger: #c1121f;
+  --success: #00796b;
+}
+:root[data-cvd='mono'],
+:root[data-theme='dark'][data-cvd='mono'] {
+  --clip-video: #e3e3e3;
+  --clip-video-ink: #202020;
+  --clip-image: #d4d4d4;
+  --clip-image-ink: #202020;
+  --clip-audio: #efefef;
+  --clip-audio-ink: #303030;
+  --clip-music: #cfcfcf;
+  --clip-music-ink: #202020;
+  --clip-text: #dcdcdc;
+  --clip-text-ink: #202020;
+  --clip-card: #e8e8e8;
+  --clip-card-ink: #202020;
+  --clip-shape: #d9d9d9;
+  --clip-shape-ink: #202020;
+}
+
+/* More contrast: darker text, stronger lines. */
+:root[data-contrast='true'] {
+  --text: #000000;
+  --text-muted: #202124;
+  --text-subtle: #3c4043;
+  --border: #5f6368;
+  --border-strong: #3c4043;
+}
+:root[data-theme='dark'][data-contrast='true'] {
+  --text: #ffffff;
+  --text-muted: #e8eaed;
+  --text-subtle: #bdc1c6;
+  --border: #80868b;
+  --border-strong: #9aa0a6;
+}
+
+/* No motion. */
+:root[data-reduce-motion='true'] *,
+:root[data-reduce-motion='true'] *::before,
+:root[data-reduce-motion='true'] *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+/* A thick outline on whatever the keyboard is on. */
+:root[data-focus-ring='true'] :focus-visible {
+  outline: 3px solid var(--focus) !important;
+  outline-offset: 2px !important;
+}
+
+/* Bigger things to hit. */
+:root[data-roomy='true'] button,
+:root[data-roomy='true'] [role='tab'],
+:root[data-roomy='true'] [role='menuitem'],
+:root[data-roomy='true'] [role='menuitemradio'] {
+  min-height: 32px;
 }

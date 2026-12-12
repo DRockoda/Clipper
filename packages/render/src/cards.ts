@@ -1,4 +1,14 @@
-import { cardData, cardDef, isPostKind, parseChatLine, parseTierLine, postGeometry, type Card } from '@clipper/core';
+import {
+  cardData,
+  cardDef,
+  gradientLine,
+  isPostKind,
+  parseChatLine,
+  parseGradient,
+  parseTierLine,
+  postGeometry,
+  type Card,
+} from '@clipper/core';
 
 /**
  * Card drawing (SPEC §6.10): each card kind (core/cards.ts) is drawn with the 2D canvas into a
@@ -2264,6 +2274,17 @@ function shapePath(shape: string, w: number, h: number, radius: number): Path2D 
   }
 }
 
+/** A colour, or a gradient across a w × h box, as something a canvas can fill or stroke with. */
+function paintFor(ctx: Ctx, value: string, w: number, h: number): string | CanvasGradient {
+  const grad = parseGradient(value);
+  if (!grad) return value;
+  const line = gradientLine(grad.angle, w, h);
+  const out = ctx.createLinearGradient(line.x0, line.y0, line.x1, line.y1);
+  out.addColorStop(0, grad.from);
+  out.addColorStop(1, grad.to);
+  return out;
+}
+
 function drawShape(g: Pen, d: Data): Layout {
   const height = Math.max(2, g.u(num(d, 'height')));
   const filled = bool(d, 'filled');
@@ -2275,14 +2296,14 @@ function drawShape(g: Pen, d: Data): Layout {
     paint: (ctx) => {
       const path = shapePath(str(d, 'shape'), g.W, height, g.u(num(d, 'radius')));
       if (filled) {
-        ctx.fillStyle = str(d, 'fill');
+        ctx.fillStyle = paintFor(ctx, str(d, 'fill'), g.W, height);
         ctx.fill(path);
       }
       if (outline > 0) {
         // Inside the edge, so the shape stays the size it was drawn.
         ctx.save();
         ctx.clip(path);
-        ctx.strokeStyle = str(d, 'outlineColor');
+        ctx.strokeStyle = paintFor(ctx, str(d, 'outlineColor'), g.W, height);
         ctx.lineWidth = g.u(outline) * 2;
         ctx.stroke(path);
         ctx.restore();

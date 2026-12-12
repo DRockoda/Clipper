@@ -1,6 +1,6 @@
 import { listTransitions, newEffect, PLATFORM_PRESETS, slotDefaults, type Profile, type SlotValue, type Template } from '@clipper/core';
 import { hasSafeZoneLook } from './SafeZones';
-import { Button, cn, IconButton } from '@clipper/ui';
+import { Button, cn, IconButton, Select } from '@clipper/ui';
 import { Copy, FileDown, FileUp, ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProfileAssetKind } from '../../../shared/ipc';
@@ -282,29 +282,29 @@ function Editor({
       <section className="space-y-2.5">
         <SectionTitle>New shorts</SectionTitle>
         <Labelled label="Frame shape">
-          <select className={SELECT} value={profile.aspect} onChange={(e) => update({ aspect: e.target.value as Profile['aspect'] })}>
+          <Select className={SELECT} value={profile.aspect} onChange={(e) => update({ aspect: e.target.value as Profile['aspect'] })}>
             {ASPECTS.map((a) => (
               <option key={a.value} value={a.value}>
                 {a.label}
               </option>
             ))}
-          </select>
+          </Select>
         </Labelled>
         <Labelled label="Start from template">
-          <select className={SELECT} value={profile.templateId ?? ''} onChange={(e) => update({ templateId: e.target.value || null })}>
+          <Select className={SELECT} value={profile.templateId ?? ''} onChange={(e) => update({ templateId: e.target.value || null })}>
             <option value="">An empty short</option>
             {templates.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>
             ))}
-          </select>
+          </Select>
         </Labelled>
         {profile.templateId && !template && (
           <p className="text-[11px] text-warning">That template isn&apos;t installed on this computer.</p>
         )}
         <Labelled label="Export preset">
-          <select
+          <Select
             className={SELECT}
             value={profile.exportPresetId ?? ''}
             onChange={(e) => update({ exportPresetId: e.target.value || null })}
@@ -315,17 +315,17 @@ function Editor({
                 {p.label}
               </option>
             ))}
-          </select>
+          </Select>
         </Labelled>
         <Labelled label="Safe zone">
-          <select className={SELECT} value={profile.safeZoneId ?? ''} onChange={(e) => update({ safeZoneId: e.target.value || null })}>
+          <Select className={SELECT} value={profile.safeZoneId ?? ''} onChange={(e) => update({ safeZoneId: e.target.value || null })}>
             <option value="">None</option>
             {library.safeZones.filter(hasSafeZoneLook).map((z) => (
               <option key={z.id} value={z.id}>
                 {z.name}
               </option>
             ))}
-          </select>
+          </Select>
         </Labelled>
       </section>
 
@@ -428,7 +428,7 @@ function Editor({
         {profile.logo && (
           <div className="grid grid-cols-2 gap-2 pl-1">
             <Labelled label="Corner">
-              <select
+              <Select
                 className={SELECT}
                 value={profile.logo.position}
                 onChange={(e) =>
@@ -440,7 +440,7 @@ function Editor({
                     {c.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Labelled>
             <NumberField
               label="Size"
@@ -517,7 +517,7 @@ function Editor({
         <SectionTitle>Defaults</SectionTitle>
         <Labelled label="Transition between clips">
           <div className="flex items-center gap-2">
-            <select
+            <Select
               className={SELECT}
               value={profile.defaultTransition?.type ?? ''}
               onChange={(e) => {
@@ -533,7 +533,7 @@ function Editor({
                   {t.name}
                 </option>
               ))}
-            </select>
+            </Select>
             {profile.defaultTransition && (
               <NumberField
                 label="Length"
@@ -550,7 +550,7 @@ function Editor({
         </Labelled>
         <Labelled label="Effects on every clip">
           <div className="space-y-1.5">
-            <select
+            <Select
               className={SELECT}
               value=""
               onChange={(e) => {
@@ -567,7 +567,7 @@ function Editor({
                   {p.name}
                 </option>
               ))}
-            </select>
+            </Select>
             {profile.defaultEffects.map((e, i) => (
               <div key={`${e.id}-${i}`} className="flex items-center justify-between rounded-md bg-surface-2 px-2 py-1 text-xs">
                 <span>{e.type}</span>
@@ -608,13 +608,13 @@ function Editor({
         <p className="text-xs text-subtle">Texts and colours a template starts with. They are filled in for you each time you use it.</p>
         <GeneralDefaults profile={profile} update={update} />
         <Labelled label="For template">
-          <select className={SELECT} value={defaultsFor} onChange={(e) => setDefaultsFor(e.target.value)}>
+          <Select className={SELECT} value={defaultsFor} onChange={(e) => setDefaultsFor(e.target.value)}>
             {templates.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>
             ))}
-          </select>
+          </Select>
         </Labelled>
         {defaultsTemplate && <TemplateDefaults key={defaultsTemplate.id} template={defaultsTemplate} profile={profile} update={update} />}
       </section>

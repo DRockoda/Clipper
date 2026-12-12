@@ -13,6 +13,13 @@ import {
   closeGaps,
   copyItems,
   createId,
+  cropToRange,
+  freshTracks,
+  hasRange,
+  placeShort,
+  shortDuration,
+  shortRange,
+  withRange,
   createProject,
   createShort,
   DEFAULT_CANVAS,
@@ -55,6 +62,7 @@ import {
   type MediaOrigin,
   type Project,
   type Short,
+  type TextItem,
   type TextPreset,
   frameDurationMicros,
   type Effect,
@@ -413,23 +421,11 @@ export function duplicateShort(id: string): void {
   const doc = get().doc;
   const src = doc?.project.shorts.find((s) => s.id === id);
   if (!doc || !src) return;
-  const links = new Map<string, string>();
   const copy: Short = {
     ...src,
     id: createId('short'),
     name: `${src.name} copy`,
-    tracks: src.tracks.map((t) => ({
-      ...t,
-      id: createId('trk'),
-      items: t.items.map((i) => {
-        let link: string | undefined;
-        if (i.linkGroupId) {
-          link = links.get(i.linkGroupId) ?? createId('link');
-          links.set(i.linkGroupId, link);
-        }
-        return { ...i, id: createId('item'), linkGroupId: link };
-      }),
-    })),
+    tracks: freshTracks(src.tracks),
     markers: src.markers.map((m) => ({ ...m, id: createId('mk') })),
   };
   const at = doc.project.shorts.findIndex((s) => s.id === id);
@@ -438,6 +434,67 @@ export function duplicateShort(id: string): void {
     selection: [],
     selectedMarkerId: null,
     mode: 'timeline',
+  });
+}
+
+/**
+ * "Create short from the selected region": a new short holding what lies between the start and end anchors, effects and
+ * all. You stay on the short you were working on, with its anchors where they were.
+ */
+export function createShortFromRegion(id?: string): void {
+  const doc = get().doc;
+  const src = id ? doc?.project.shorts.find((s) => s.id === id) : activeShort();
+  if (!doc || !src) return;
+  if (!hasRange(src)) {
+    notify('Drag the amber anchors on the ruler to pick the part you want, then make a short from it.');
+    return;
+  }
+  const cropped = cropToRange(src);
+  const name = nextShortName(doc.project);
+  const copy: Short = {
+    ...cropped,
+    id: createId('short'),
+    name,
+    color: SHORT_COLORS[doc.project.shorts.length % SHORT_COLORS.length]!,
+    tracks: freshTracks(cropped.tracks),
+    markers: cropped.markers.map((m) => ({ ...m, id: createId('mk') })),
+  };
+  const at = doc.project.shorts.findIndex((s) => s.id === src.id);
+  commitProject('Create short from region', (p) => ({ ...p, shorts: [...p.shorts.slice(0, at + 1), copy, ...p.shorts.slice(at + 1)] }));
+  notify(`Made ${name} from the part between the anchors.`);
+}
+
+/** In and Out in the editor: the start (or end) anchor moves to the playhead. */
+export function setAnchorToPlayhead(which: 'in' | 'out', time: number): void {
+  const short = activeShort();
+  if (!short) return;
+  const total = shortDuration(short);
+  if (total < 2) return;
+  const r = shortRange(short);
+  const t = Math.round(time);
+  commitShort(which === 'in' ? 'Move the start anchor' : 'Move the end anchor', (s) =>
+    which === 'in' ? withRange(s, t, t >= r.end ? total : r.end) : withRange(s, t <= r.start ? 0 : r.start, t),
+  );
+}
+
+/** A short dragged onto the timeline: its clips come as they are (the part between its anchors, if it has them) from `at`. */
+export function addShortToTimeline(sourceId: string, at: number): void {
+  const doc = get().doc;
+  const src = doc?.project.shorts.find((s) => s.id === sourceId);
+  const target = activeShort();
+  if (!doc || !src || !target) return;
+  if (src.id === target.id) {
+    notify('That is the short you are working on. Open another short, then drag this one onto it.');
+    return;
+  }
+  const part = hasRange(src) ? cropToRange(src) : src;
+  if (!part.tracks.some((t) => t.items.length)) {
+    notify(`${src.name} is empty.`);
+    return;
+  }
+  commitShort(`Add ${src.name}`, (short) => {
+    const r = placeShort(short, part, Math.max(0, at));
+    return { short: r.short, select: r.ids };
   });
 }
 
@@ -542,32 +599,40 @@ export function deleteSelection(ripple: boolean): void {
 
 // ------------------------------------------------------------------ library: text, effects, transitions
 
+/** The item with its centre moved to where it was dropped on the frame (fractions of the frame), when it was dropped on one. */
+function placedAt<T extends TextItem>(item: T, at?: { x?: number; y?: number }): T {
+  if (at?.x === undefined || at.y === undefined) return item;
+  const clamp = (v: number): number => Math.min(1, Math.max(0, Math.round(v * 1000) / 1000));
+  return { ...item, transform: { ...item.transform, x: clamp(at.x), y: clamp(at.y) } };
+}
+
 /** Adds a text item from a library preset at `time`, on a free track above the picture, and selects it. */
 export function addTextFromPreset(
   preset: Pick<TextPreset, 'content' | 'style' | 'animation' | 'placement' | 'rotation' | 'duration'>,
   time: number,
+  at?: { x?: number; y?: number },
 ): void {
   setMode('timeline');
   commitShort('Add text', (s) => {
-    const r = insertText(s, textItemFromPreset(preset, { start: time, canvas: s.canvas }));
+    const r = insertText(s, placedAt(textItemFromPreset(preset, { start: time, canvas: s.canvas }), at));
     return { short: r.short, select: [r.id] };
   });
 }
 
 /** Puts a headline (up to three lines in their own sizes) on the timeline at `time`. */
-export function addHeadline(preset: HeadlinePreset, time: number): void {
+export function addHeadline(preset: HeadlinePreset, time: number, at?: { x?: number; y?: number }): void {
   setMode('timeline');
   commitShort('Add headline', (s) => {
-    const r = insertText(s, headlineItem(preset, { start: time, canvas: s.canvas }));
+    const r = insertText(s, placedAt(headlineItem(preset, { start: time, canvas: s.canvas }), at));
     return { short: r.short, select: [r.id] };
   });
 }
 
 /** Puts a graphic (a follow card, a review, a number that counts up) on the timeline at `time`. */
-export function addGraphic(preset: GraphicPreset, time: number): void {
+export function addGraphic(preset: GraphicPreset, time: number, at?: { x?: number; y?: number }): void {
   setMode('timeline');
   commitShort('Add graphic', (s) => {
-    const r = insertText(s, graphicItem(preset, { start: time, canvas: s.canvas }));
+    const r = insertText(s, placedAt(graphicItem(preset, { start: time, canvas: s.canvas }), at));
     return { short: r.short, select: [r.id] };
   });
 }

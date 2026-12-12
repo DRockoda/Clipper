@@ -24,3 +24,64 @@
     display: none;
   }
 }
+
+/* Scroll bars everywhere: a slim cyan thumb with rounded ends on a quiet track. */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--accent) 75%, transparent);
+  background-clip: content-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--accent);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Times and counts: Inter's even-width figures with a slashed zero, so digits do not jump as they change. */
+.font-mono,
+.tabular {
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings:
+    'tnum' 1,
+    'zero' 1;
+  letter-spacing: 0.01em;
+}
+
+/* A slim cyan slider: the part already played is filled (--fill, set by the element). */
+input[type='range'].clipper-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 20px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type='range'].clipper-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--surface-3) var(--fill, 0%));
+}
+input[type='range'].clipper-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 3px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+/* The timeline has its own cyan bar under it for sideways scrolling, so the built-in one is not drawn. */
+[data-timeline-scroller]::-webkit-scrollbar:horizontal {
+  display: none;
+  height: 0;
+}

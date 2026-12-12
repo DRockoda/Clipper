@@ -21,6 +21,7 @@ import {
   selectAll,
   selectMarker,
   setMode,
+  setAnchorToPlayhead,
   setSourceRange,
   splitAtTime,
   toggleLinkSelection,
@@ -131,9 +132,11 @@ export function handleShortcut(pressed: KeyboardEvent): void {
       return act(e, () => seek(Number.MAX_SAFE_INTEGER));
     case 'KeyI':
       if (s.mode === 'source' && s.selectedMediaId) return act(e, () => setSourceRange(s.selectedMediaId!, { in: currentTime() }));
+      if (s.mode === 'timeline' && short) return act(e, () => setAnchorToPlayhead('in', shortTime(short.id)));
       return;
     case 'KeyO':
       if (s.mode === 'source' && s.selectedMediaId) return act(e, () => setSourceRange(s.selectedMediaId!, { out: currentTime() }));
+      if (s.mode === 'timeline' && short) return act(e, () => setAnchorToPlayhead('out', shortTime(short.id)));
       return;
     case 'Comma':
     case 'Period':

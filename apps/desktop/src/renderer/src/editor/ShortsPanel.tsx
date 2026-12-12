@@ -1,6 +1,6 @@
-import { CANVAS_PRESETS, shortDuration, type Short } from '@clipper/core';
-import { Button, cn, IconButton, Tooltip } from '@clipper/ui';
-import { Copy, Plus, Trash2 } from 'lucide-react';
+import { CANVAS_PRESETS, shortDuration, shortRange, type Short } from '@clipper/core';
+import { cn, IconButton, Menu, MenuContent, MenuItem, MenuTrigger, Tooltip } from '@clipper/ui';
+import { Copy, Pause, Play, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { deleteShort, duplicateShort, setActiveShort, setMode, updateShort, useEditor } from '../state/editor';
 import { openContextMenu } from './ContextMenu';
@@ -8,9 +8,10 @@ import { useApp } from '../store';
 import { useActiveProfile } from '../state/profiles';
 import { addShortWithProfile, newShortFromProfile } from '../state/templates';
 import { formatDuration } from './common';
+import { SHORT_DRAG_TYPE } from './drag-types';
+import { currentTime, pause, seek, togglePlay, usePlayback } from '../state/playback';
 
 export function ShortsPanel() {
-  const profile = useActiveProfile();
   const shorts = useEditor((s) => s.doc?.project.shorts ?? EMPTY);
   const active = useEditor((s) => s.activeShortId ?? s.doc?.project.shorts[0]?.id);
   const mode = useEditor((s) => s.mode);
@@ -22,36 +23,6 @@ export function ShortsPanel() {
           <ShortRow key={s.id} short={s} active={s.id === active && mode === 'timeline'} current={s.id === active} />
         ))}
       </ul>
-      <div className="border-t border-border p-2">
-        {profile && (
-          <Button
-            size="sm"
-            variant="primary"
-            className="mb-2 w-full"
-            icon={<Plus size={12} />}
-            onClick={() => void newShortFromProfile(profile)}
-          >
-            New short from “{profile.name}”
-          </Button>
-        )}
-        <div className="mb-1.5 text-[11px] text-subtle">New short</div>
-        <div className="grid grid-cols-4 gap-1">
-          {CANVAS_PRESETS.map((p) => (
-            <Tooltip key={p.id} content={`${p.label} · ${p.width}×${p.height}`}>
-              <Button
-                size="sm"
-                className="px-1"
-                icon={<Plus size={12} />}
-                onClick={() =>
-                  void addShortWithProfile({ width: p.width, height: p.height, fps: { num: 30, den: 1 }, background: '#000000' })
-                }
-              >
-                {p.id}
-              </Button>
-            </Tooltip>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }
@@ -62,10 +33,15 @@ function ShortRow({ short, active, current }: { short: Short; active: boolean; c
   const [editing, setEditing] = useState(false);
   const preset = CANVAS_PRESETS.find((p) => p.width === short.canvas.width && p.height === short.canvas.height);
   const aspect = short.canvas.width / short.canvas.height;
-  const clips = short.tracks.reduce((n, t) => n + (t.kind === 'video' ? t.items.length : 0), 0);
+  const playing = usePlayback((s) => s.playing && s.contextKey === `short:${short.id}`);
 
   return (
     <li
+      draggable={!editing}
+      onDragStart={(e) => {
+        e.dataTransfer.setData(SHORT_DRAG_TYPE, short.id);
+        e.dataTransfer.effectAllowed = 'copy';
+      }}
       onClick={() => setActiveShort(short.id)}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -78,6 +54,7 @@ function ShortRow({ short, active, current }: { short: Short; active: boolean; c
               setMode('timeline');
             },
           },
+          { label: playing ? 'Pause' : 'Play', onSelect: () => playShort(short, playing) },
           { label: 'Rename', onSelect: () => setEditing(true) },
           { label: 'Duplicate', onSelect: () => duplicateShort(short.id) },
           { label: 'Export this short…', shortcut: 'Ctrl+E', separator: true, onSelect: () => useApp.getState().openDialog('export') },
@@ -118,11 +95,13 @@ function ShortRow({ short, active, current }: { short: Short; active: boolean; c
           </div>
         )}
         <div className="tabular mt-0.5 text-[11px] text-subtle">
-          {preset?.id ?? `${short.canvas.width}×${short.canvas.height}`} · {formatDuration(shortDuration(short))} · {clips} clip
-          {clips === 1 ? '' : 's'}
+          {preset?.id ?? `${short.canvas.width}×${short.canvas.height}`} · {formatDuration(shortDuration(short))}
         </div>
       </div>
-      <div className="flex opacity-0 transition-opacity group-hover:opacity-100">
+      <div className="flex opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+        <IconButton label={playing ? 'Pause' : 'Play'} size="sm" onClick={(e) => (e.stopPropagation(), playShort(short, playing))}>
+          {playing ? <Pause size={13} /> : <Play size={13} />}
+        </IconButton>
         <IconButton label="Duplicate" size="sm" onClick={(e) => (e.stopPropagation(), duplicateShort(short.id))}>
           <Copy size={13} />
         </IconButton>
@@ -131,5 +110,60 @@ function ShortRow({ short, active, current }: { short: Short; active: boolean; c
         </IconButton>
       </div>
     </li>
+  );
+}
+
+/** The play button on a short: opens it and plays it from the start of its range (or pauses it when it is playing). */
+function playShort(short: Short, playing: boolean): void {
+  if (playing) {
+    pause();
+    return;
+  }
+  const { start, end } = shortRange(short);
+  const wasCurrent = usePlayback.getState().contextKey === `short:${short.id}`;
+  setActiveShort(short.id);
+  // The preview switches to the short on the next frames; playing starts once it has.
+  const go = (tries: number): void => {
+    const ready = usePlayback.getState().contextKey === `short:${short.id}`;
+    if (!ready && tries > 0) {
+      setTimeout(() => go(tries - 1), 40);
+      return;
+    }
+    const now = currentTime();
+    if (!wasCurrent || now < start || now >= end - 1) seek(start);
+    togglePlay();
+  };
+  go(15);
+}
+
+const NEW_SHORT = { width: 1080, height: 1920, fps: { num: 30, den: 1 }, background: '#000000' };
+
+/** The + at the top of the Shorts tab: a new 9:16 short (the shape can be changed later under Frame in Properties). */
+export function NewShortButton() {
+  const profile = useActiveProfile();
+  const make = (): void => void addShortWithProfile(NEW_SHORT);
+  if (!profile) {
+    return (
+      <Tooltip content="New short (9:16). Change its shape later under Frame in Properties">
+        <IconButton label="New short" size="sm" onClick={make}>
+          <Plus size={15} />
+        </IconButton>
+      </Tooltip>
+    );
+  }
+  return (
+    <Menu>
+      <Tooltip content="New short">
+        <MenuTrigger asChild>
+          <IconButton label="New short" size="sm">
+            <Plus size={15} />
+          </IconButton>
+        </MenuTrigger>
+      </Tooltip>
+      <MenuContent align="end">
+        <MenuItem onSelect={make}>New short (9:16)</MenuItem>
+        <MenuItem onSelect={() => void newShortFromProfile(profile)}>{`New short from “${profile.name}”`}</MenuItem>
+      </MenuContent>
+    </Menu>
   );
 }

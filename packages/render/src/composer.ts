@@ -155,9 +155,24 @@ export class FrameComposer {
 
   constructor(readonly c: Compositor) {}
 
-  compose(tracks: ReadonlyArray<PreparedTrack>, background: RGBA): void {
+  compose(tracks: ReadonlyArray<PreparedTrack>, background: RGBA, gradient?: { from: RGBA; to: RGBA; angle: number }): void {
     const c = this.c;
     c.begin(background);
+    if (gradient) {
+      // A gradient canvas colour: painted first, under everything. `angle` is CSS-style (0° up, 90° right).
+      const a = (gradient.angle * Math.PI) / 180;
+      c.pass(
+        c.passProgram('layout-gradient', GRADIENT_FRAG),
+        [],
+        null,
+        (u, gl) => {
+          gl.uniform4f(u('u_from')!, gradient.from[0], gradient.from[1], gradient.from[2], 1);
+          gl.uniform4f(u('u_to')!, gradient.to[0], gradient.to[1], gradient.to[2], 1);
+          gl.uniform2f(u('u_dir')!, Math.sin(a) * c.canvas.width, -Math.cos(a) * c.canvas.height);
+        },
+        false,
+      );
+    }
     for (const t of tracks) {
       if (t.next && t.transition) this.drawTransition(t.layer, t.next, t.transition);
       else if (t.edge && t.transition)

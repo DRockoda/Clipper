@@ -1,6 +1,20 @@
 import { contentGhostShort, frameShape, shortDuration, sourceViewShort, type Short } from '@clipper/core';
-import { cn, IconButton, Panel, Tooltip } from '@clipper/ui';
-import { Grid2x2, Maximize, RectangleHorizontal, RectangleVertical, Square } from 'lucide-react';
+import {
+  cn,
+  IconButton,
+  Menu,
+  MenuCheckItem,
+  MenuContent,
+  MenuLabel,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+  Panel,
+  Tooltip,
+  Select,
+} from '@clipper/ui';
+import { Maximize, RectangleHorizontal, RectangleVertical, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { sourceShort, stableResolver } from '../engine/source-short';
 import { TimelinePlayer } from '../engine/timeline-player';
@@ -22,7 +36,9 @@ import {
   usePlayback,
   type PlaybackQuality,
 } from '../state/playback';
-import { NumberField, Segmented, useElementSize } from './common';
+import { Segmented, useElementSize } from './common';
+import { ADD_DRAG_TYPE, takeAddDrop } from './drag-types';
+import { GuidesOverlay } from './GuidesOverlay';
 import { LayoutWindows, SourceRects, useLayoutItem } from './LayoutOverlay';
 import { MaskOverlay } from './MaskOverlay';
 import { ShapeDrawLayer } from './shape-tool';
@@ -179,16 +195,15 @@ export function PreviewPanel() {
           onChange={setMode}
           options={[
             { value: 'source', label: 'Source', title: 'Watch a clip and mark In/Out (Shift+1)' },
-            { value: 'timeline', label: 'Timeline', title: 'The short you are editing (Shift+2)' },
+            { value: 'timeline', label: 'Editor', title: 'The short you are editing (Shift+2)' },
           ]}
         />
       }
       actions={
         <div className="flex items-center gap-1">
-          {short && <FormatButtons short={short} />}
-          {short && <SizeBoxes short={short} />}
+          {short && mode === 'timeline' && <FormatButtons short={short} />}
           <Tooltip content="Playback resolution (lower is smoother on slow PCs; export is always full quality)">
-            <select
+            <Select
               className="h-7 rounded-md border border-border bg-surface-2 px-1.5 text-[11px] text-muted outline-none"
               value={quality}
               onChange={(e) => setQuality(Number(e.target.value) as PlaybackQuality)}
@@ -197,27 +212,9 @@ export function PreviewPanel() {
               <option value={1}>Full</option>
               <option value={0.5}>1/2</option>
               <option value={0.25}>1/4</option>
-            </select>
+            </Select>
           </Tooltip>
-          {portrait && safeZones && shapeZones.length > 1 && zone && (
-            <select
-              className="h-7 max-w-36 rounded-md border border-border bg-surface-2 px-1.5 text-[11px] text-muted outline-none"
-              value={zone.id}
-              onChange={(e) => setSafeZoneId(e.target.value)}
-              aria-label="Safe zones for"
-            >
-              {shapeZones.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.name}
-                </option>
-              ))}
-            </select>
-          )}
-          {portrait && (
-            <IconButton label="Safe zones (app buttons and captions)" size="sm" active={safeZones} onClick={() => setSafeZones(!safeZones)}>
-              <Grid2x2 size={15} />
-            </IconButton>
-          )}
+          {portrait && mode === 'timeline' && <SafeZoneMenu zones={shapeZones} zoneId={zone?.id ?? null} on={safeZones} />}
         </div>
       }
     >
@@ -226,6 +223,21 @@ export function PreviewPanel() {
         className="relative min-h-0 flex-1 overflow-hidden bg-pasteboard"
         data-preview-stage
         data-zoom={view.zoom}
+        // A text or graphic dragged from its tab lands where it is let go.
+        onDragOver={(e) => {
+          if (mode === 'timeline' && short && e.dataTransfer.types.includes(ADD_DRAG_TYPE)) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+          }
+        }}
+        onDrop={(e) => {
+          if (!e.dataTransfer.types.includes(ADD_DRAG_TYPE)) return;
+          e.preventDefault();
+          const box = canvasRef.current?.getBoundingClientRect();
+          const add = takeAddDrop();
+          if (!add || !box || box.width === 0) return;
+          add({ x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height });
+        }}
         onPointerDownCapture={startPan}
         // The empty space round the picture (as in Photoshop's pasteboard): clicking it opens the canvas settings.
         onPointerDown={(e) => {
@@ -259,6 +271,7 @@ export function PreviewPanel() {
           {short && mode === 'timeline' && safeZones && zone && portrait && !editingItem && (
             <SafeZones zone={zone} width={display.width} height={display.height} />
           )}
+          {short && mode === 'timeline' && display.width > 0 && <GuidesOverlay width={display.width} height={display.height} />}
           {short && mode === 'timeline' && !editingItem && !maskOverlay && (
             <TransformOverlay short={short} width={display.width} height={display.height} />
           )}
@@ -295,35 +308,6 @@ const FORMATS = [
   { id: 'landscape', label: 'Landscape 16:9', width: 1920, height: 1080, icon: RectangleHorizontal },
   { id: 'square', label: 'Square 1:1', width: 1080, height: 1080, icon: Square },
 ] as const;
-
-/** Width and height in two boxes: type any size the three shapes don't cover. Sizes are kept even (video needs it). */
-function SizeBoxes({ short }: { short: Short }) {
-  const even = (v: number): number => Math.max(16, Math.min(7680, Math.round(v / 2) * 2));
-  return (
-    <div className="mr-1 flex items-center gap-1" data-size-boxes>
-      <NumberField
-        label="W"
-        className="w-[72px]"
-        value={short.canvas.width}
-        min={16}
-        max={7680}
-        digits={0}
-        step={2}
-        onChange={(v, commit) => commit && setShortFormat(even(v), short.canvas.height)}
-      />
-      <NumberField
-        label="H"
-        className="w-[72px]"
-        value={short.canvas.height}
-        min={16}
-        max={7680}
-        digits={0}
-        step={2}
-        onChange={(v, commit) => commit && setShortFormat(short.canvas.width, even(v))}
-      />
-    </div>
-  );
-}
 
 /** Above the preview: the shape of the frame. The short is exported in it, and a canvas on it is fitted to it. */
 function FormatButtons({ short }: { short: Short }) {
@@ -433,4 +417,64 @@ function previewMenu(
     });
   }
   return items;
+}
+
+/** A phone with its safe area drawn inside it: where the app's buttons and captions leave room. */
+function SafeZoneIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="6" y="2" width="12" height="20" rx="3" />
+      <rect x="8.5" y="6" width="7" height="12" rx="1" strokeDasharray="2 1.6" />
+    </svg>
+  );
+}
+
+/** The safe zones in one place: a switch to show them on the preview, and which app they follow. */
+function SafeZoneMenu({ zones, zoneId, on }: { zones: Array<{ id: string; name: string }>; zoneId: string | null; on: boolean }) {
+  return (
+    <Menu>
+      <Tooltip content="Safe zones: keep text clear of the app's buttons and captions">
+        <MenuTrigger asChild>
+          <IconButton label="Safe zones" size="sm" active={on} data-safe-zone-menu>
+            <SafeZoneIcon />
+          </IconButton>
+        </MenuTrigger>
+      </Tooltip>
+      <MenuContent align="end" className="w-64">
+        <MenuLabel>Safe zones</MenuLabel>
+        <MenuCheckItem checked={on} onCheckedChange={setSafeZones} data-safe-zone-switch>
+          Show on the preview
+        </MenuCheckItem>
+        {zones.length > 0 && (
+          <>
+            <MenuSeparator />
+            <MenuLabel>Leave room for</MenuLabel>
+            <MenuRadioGroup
+              value={zoneId ?? ''}
+              onValueChange={(id) => {
+                setSafeZoneId(id);
+                setSafeZones(true);
+              }}
+            >
+              {zones.map((z) => (
+                <MenuRadioItem key={z.id} value={z.id} data-safe-zone-app={z.id}>
+                  {z.name}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </>
+        )}
+      </MenuContent>
+    </Menu>
+  );
 }

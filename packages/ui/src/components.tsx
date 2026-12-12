@@ -2,7 +2,7 @@ import * as RadixMenu from '@radix-ui/react-dropdown-menu';
 import * as RadixSlider from '@radix-ui/react-slider';
 import * as RadixTabs from '@radix-ui/react-tabs';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { forwardRef, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
+import { Children, forwardRef, isValidElement, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
 import { cn } from './cn';
 
 // ---------------------------------------------------------------------------------------------
@@ -422,4 +422,216 @@ export function MenuSeparator({ className, ...props }: RadixMenu.DropdownMenuSep
 
 export function MenuLabel({ className, ...props }: RadixMenu.DropdownMenuLabelProps) {
   return <RadixMenu.Label className={cn('px-2 pt-1.5 pb-1 text-[11px] text-subtle', className)} {...props} />;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Select (a dropdown that takes <option> children like the browser's own, but looks the same everywhere)
+// ---------------------------------------------------------------------------------------------
+
+interface SelectOption {
+  value: string;
+  label: string;
+  disabled: boolean;
+}
+interface SelectGroup {
+  label: string | null;
+  options: SelectOption[];
+}
+
+const nodeText = (node: ReactNode): string =>
+  Children.toArray(node)
+    .map((n) =>
+      typeof n === 'string' || typeof n === 'number'
+        ? String(n)
+        : isValidElement(n)
+          ? nodeText((n.props as { children?: ReactNode }).children)
+          : '',
+    )
+    .join('');
+
+function readOptions(children: ReactNode): SelectGroup[] {
+  const groups: SelectGroup[] = [];
+  const add = (group: string | null, node: ReactNode): void => {
+    for (const child of Children.toArray(node)) {
+      if (!isValidElement(child)) continue;
+      const props = child.props as { value?: string | number; disabled?: boolean; label?: string; children?: ReactNode };
+      if (child.type === 'optgroup') add(props.label ?? '', props.children);
+      else if (child.type === 'option') {
+        const label = nodeText(props.children);
+        let g = groups[groups.length - 1];
+        if (!g || g.label !== group) groups.push((g = { label: group, options: [] }));
+        g.options.push({ value: props.value === undefined ? label : String(props.value), label, disabled: !!props.disabled });
+      } else add(group, props.children); // a fragment
+    }
+  };
+  add(null, children);
+  return groups;
+}
+
+export interface SelectProps {
+  value: string | number;
+  onChange: (e: { target: { value: string } }) => void;
+  children: ReactNode;
+  className?: string;
+  style?: React.CSSProperties;
+  disabled?: boolean;
+  title?: string;
+  id?: string;
+  'aria-label'?: string;
+}
+
+/** A dropdown: write it like a <select> with <option> (and <optgroup>) children. */
+export function Select({ value, onChange, children, className, style, disabled, title, id, 'aria-label': ariaLabel }: SelectProps) {
+  const groups = readOptions(children);
+  const current = String(value);
+  const label = groups.flatMap((g) => g.options).find((o) => o.value === current)?.label ?? '';
+  return (
+    <>
+      {/* A hidden native copy keeps forms, autofill and scripted tests working, as the menu below is only the look. */}
+      <select
+        aria-hidden
+        tabIndex={-1}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        value={current}
+        onChange={(e) => onChange({ target: { value: e.target.value } })}
+        className="pointer-events-none absolute size-0 opacity-0"
+      >
+        {children}
+      </select>
+      <RadixMenu.Root>
+        <RadixMenu.Trigger asChild disabled={disabled}>
+          <button
+            type="button"
+            id={id}
+            aria-label={ariaLabel}
+            title={title}
+            style={style}
+            data-select
+            className={cn(
+              'group/select inline-flex h-8 min-w-0 items-center justify-between gap-2 rounded-md border border-transparent bg-surface-3 pr-2 pl-2.5 text-left text-xs text-text outline-none',
+              'hover:bg-surface-2 focus-visible:border-accent data-[state=open]:border-accent disabled:opacity-50',
+              className,
+            )}
+          >
+            <span className="min-w-0 flex-1 truncate">{label}</span>
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0 text-subtle transition-transform group-data-[state=open]/select:rotate-180"
+              aria-hidden
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+        </RadixMenu.Trigger>
+        <RadixMenu.Portal>
+          <RadixMenu.Content
+            align="start"
+            sideOffset={4}
+            collisionPadding={8}
+            className="z-50 max-h-72 min-w-(--radix-dropdown-menu-trigger-width) animate-pop overflow-y-auto rounded-lg border border-border bg-surface p-1 text-xs text-text shadow-panel"
+          >
+            <RadixMenu.RadioGroup value={current} onValueChange={(v) => onChange({ target: { value: v } })}>
+              {groups.map((g, i) => (
+                <div key={i}>
+                  {g.label && <RadixMenu.Label className="px-2 pt-1.5 pb-1 text-[11px] text-subtle">{g.label}</RadixMenu.Label>}
+                  {g.options.map((o) => (
+                    <RadixMenu.RadioItem
+                      key={o.value}
+                      value={o.value}
+                      data-value={o.value}
+                      disabled={o.disabled}
+                      className="flex h-8 cursor-default items-center gap-2 rounded-md px-2 whitespace-nowrap outline-none select-none data-[disabled]:opacity-40 data-[highlighted]:bg-surface-3 data-[state=checked]:bg-tab-active data-[state=checked]:text-tab-active-fg"
+                    >
+                      <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                      <RadixMenu.ItemIndicator>
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden
+                        >
+                          <path d="M20 6 9 17l-5-5" />
+                        </svg>
+                      </RadixMenu.ItemIndicator>
+                    </RadixMenu.RadioItem>
+                  ))}
+                </div>
+              ))}
+            </RadixMenu.RadioGroup>
+          </RadixMenu.Content>
+        </RadixMenu.Portal>
+      </RadixMenu.Root>
+    </>
+  );
+}
+
+/** A menu line with a tick: it switches something on or off and leaves the menu open. */
+export function MenuCheckItem({ className, children, ...props }: RadixMenu.DropdownMenuCheckboxItemProps) {
+  return (
+    <RadixMenu.CheckboxItem
+      onSelect={(e) => e.preventDefault()}
+      className={cn(
+        'flex h-8 cursor-default items-center gap-2 rounded-md px-2 outline-none select-none data-[highlighted]:bg-surface-3',
+        className,
+      )}
+      {...props}
+    >
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <span
+        aria-hidden
+        className={cn('relative h-4 w-7 shrink-0 rounded-full transition-colors', props.checked ? 'bg-accent' : 'bg-border-strong')}
+      >
+        <span
+          className={cn('absolute top-0.5 size-3 rounded-full bg-white shadow transition-[left]', props.checked ? 'left-3.5' : 'left-0.5')}
+        />
+      </span>
+    </RadixMenu.CheckboxItem>
+  );
+}
+
+export const MenuRadioGroup = RadixMenu.RadioGroup;
+
+/** A menu line that is one choice among several; the chosen one is ticked and the menu stays open. */
+export function MenuRadioItem({ className, children, ...props }: RadixMenu.DropdownMenuRadioItemProps) {
+  return (
+    <RadixMenu.RadioItem
+      onSelect={(e) => e.preventDefault()}
+      className={cn(
+        'flex h-8 cursor-default items-center gap-2 rounded-md px-2 outline-none select-none data-[highlighted]:bg-surface-3',
+        'data-[state=checked]:bg-tab-active data-[state=checked]:text-tab-active-fg',
+        className,
+      )}
+      {...props}
+    >
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <RadixMenu.ItemIndicator>
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden
+        >
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+      </RadixMenu.ItemIndicator>
+    </RadixMenu.RadioItem>
+  );
 }

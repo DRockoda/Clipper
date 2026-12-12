@@ -1,5 +1,5 @@
 import { formatTimecode, frameShape, hasRange, shortDuration, shortRange, type Short } from '@clipper/core';
-import { Button, IconButton } from '@clipper/ui';
+import { IconButton, Select } from '@clipper/ui';
 import { BatteryFull, Pause, Play, Signal, Wifi, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { useContent } from '../state/content';
@@ -128,44 +128,49 @@ export function PhonePreview({ short }: { short: Short | null }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-6 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Preview"
       data-phone-preview
     >
-      <div className="flex h-[min(92vh,860px)] w-[min(820px,96vw)] flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-panel">
-        <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+      <div className="flex h-[min(92vh,880px)] w-[min(960px,96vw)] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-panel">
+        <div className="flex items-center justify-between border-b border-border px-5 py-3">
           <h2 className="text-sm font-semibold">Preview</h2>
           <IconButton label="Close the preview (Esc)" size="sm" onClick={close}>
             <X size={15} />
           </IconButton>
         </div>
         <div className="flex min-h-0 flex-1">
-          <div className="flex min-w-0 flex-1 flex-col bg-canvas/60">
-            <div ref={boxRef} className="relative flex min-h-0 flex-1 items-center justify-center p-3" data-phone-box>
+          <div className="flex min-w-0 flex-1 flex-col bg-pasteboard">
+            <div ref={boxRef} className="relative flex min-h-0 flex-1 items-center justify-center p-8" data-phone-box>
               {k > 0 && <Phone phone={phone} k={k} canvasRef={canvasRef} overlay={overlay} />}
             </div>
-            <div className="flex items-center gap-3 border-t border-border bg-surface px-4 py-2.5">
-              <Button
-                size="sm"
-                variant="primary"
-                icon={playing ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
+            <div className="flex items-center gap-4 border-t border-border bg-surface px-5 py-3">
+              <button
+                type="button"
                 disabled={!short || duration === 0}
                 onClick={play}
                 aria-label={playing ? 'Pause' : 'Play'}
+                title={playing ? 'Pause' : scope === 'region' ? 'Play the selected region' : 'Play'}
                 data-phone-play
+                className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-on-primary shadow-sm hover:brightness-95 disabled:opacity-40"
               >
-                {playing ? 'Pause' : scope === 'region' ? 'Play selected region' : 'Play'}
-              </Button>
+                {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+              </button>
               <input
                 type="range"
-                className="min-w-0 flex-1 accent-[var(--color-accent)]"
+                className="clipper-range min-w-0 flex-1"
                 aria-label="Position"
                 min={bounds.start}
                 max={Math.max(bounds.start + 1, bounds.end)}
                 step={1000}
                 value={Math.min(Math.max(time, bounds.start), bounds.end)}
+                style={
+                  {
+                    '--fill': `${Math.round(((Math.min(Math.max(time, bounds.start), bounds.end) - bounds.start) / Math.max(1, bounds.end - bounds.start)) * 100)}%`,
+                  } as CSSProperties
+                }
                 onChange={(e) => seek(Number(e.target.value))}
               />
               <span className="tabular font-mono text-xs whitespace-nowrap text-muted">
@@ -173,11 +178,11 @@ export function PhonePreview({ short }: { short: Short | null }) {
               </span>
             </div>
           </div>
-          <div className="flex w-[240px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-border p-4 text-xs">
-            <label className="block space-y-1">
+          <div className="flex w-[288px] shrink-0 flex-col gap-6 overflow-y-auto border-l border-border p-6 text-xs">
+            <label className="block space-y-2">
               <span className="text-[11px] font-semibold tracking-wider text-subtle uppercase">Phone</span>
-              <select
-                className="h-8 w-full rounded-md border border-border bg-surface-2 px-1.5 text-[13px] text-text outline-none"
+              <Select
+                className="w-full"
                 value={phone.id}
                 onChange={(e) => setPhonePreview({ deviceId: e.target.value })}
                 aria-label="Phone"
@@ -194,14 +199,14 @@ export function PhonePreview({ short }: { short: Short | null }) {
                     ))}
                   </optgroup>
                 ))}
-              </select>
+              </Select>
               <span className="block text-[11px] text-subtle">
                 {phone.inches}″ · {phone.width} × {phone.height}
                 {phone.maker === 'Apple' ? ' pt' : ' dp'}
                 {phone.id === 'iphone-18-pro-max' ? ' (17 Pro Max screen: not out yet)' : ''}
               </span>
             </label>
-            <div className="space-y-1">
+            <div className="space-y-2">
               <span className="text-[11px] font-semibold tracking-wider text-subtle uppercase">Play</span>
               <Segmented<'region' | 'all'>
                 value={scope}
@@ -217,7 +222,7 @@ export function PhonePreview({ short }: { short: Short | null }) {
                   : 'Move the anchors on the timeline ruler to play only a region.'}
               </span>
             </div>
-            <div className="space-y-1">
+            <div className="space-y-2">
               <span className="text-[11px] font-semibold tracking-wider text-subtle uppercase">Safe zones</span>
               {portrait && zones.length > 0 ? (
                 <>
@@ -230,18 +235,13 @@ export function PhonePreview({ short }: { short: Short | null }) {
                     ]}
                   />
                   {zones.length > 1 && zone && (
-                    <select
-                      className="h-8 w-full rounded-md border border-border bg-surface-2 px-1.5 text-[13px] text-text outline-none"
-                      value={zone.id}
-                      onChange={(e) => setSafeZoneId(e.target.value)}
-                      aria-label="Safe zones for"
-                    >
+                    <Select className="w-full" value={zone.id} onChange={(e) => setSafeZoneId(e.target.value)} aria-label="Safe zones for">
                       {zones.map((z) => (
                         <option key={z.id} value={z.id}>
                           {z.name}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   )}
                 </>
               ) : (

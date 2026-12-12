@@ -24,7 +24,7 @@ import {
   type ResolutionChoice,
   type Short,
 } from '@clipper/core';
-import { Button, cn, Toggle } from '@clipper/ui';
+import { Button, cn, Toggle, Select } from '@clipper/ui';
 import { AlertTriangle, FolderOpen } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { activeShort, mediaAsset, notify, pendingCleanup, useEditor } from '../state/editor';
@@ -291,7 +291,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           <section className="grid grid-cols-2 gap-3">
             <div>
               <SectionTitle>Format</SectionTitle>
-              <select
+              <Select
                 className="h-7 w-full rounded-md border border-border bg-surface-2 px-2 text-xs text-text outline-none focus:border-accent"
                 value={options.format}
                 aria-label="Format"
@@ -306,7 +306,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                     ))}
                   </optgroup>
                 ))}
-              </select>
+              </Select>
               <p className="mt-1 text-[11px] text-subtle">{info.hint}</p>
             </div>
             {info.kind !== 'audio' && (

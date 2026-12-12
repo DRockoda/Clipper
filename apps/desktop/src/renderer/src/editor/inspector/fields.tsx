@@ -17,7 +17,7 @@ import {
   type ParamValue,
   type Short,
 } from '@clipper/core';
-import { cn, Slider } from '@clipper/ui';
+import { cn, Slider, Select } from '@clipper/ui';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
 import { activeShort, beginGesture, commitShort, endGesture, previewShortGesture } from '../../state/editor';
@@ -192,7 +192,7 @@ export function EaseControl<T extends Item>({ item, paths, edit }: { item: T; pa
       {hits.length > 0 && (
         <label className="ml-1 flex flex-1 items-center gap-1.5">
           Easing
-          <select
+          <Select
             className="h-6 flex-1 rounded border border-border bg-surface-2 px-1 text-[11px] text-text outline-none"
             value={hits[0]!.key.ease}
             onChange={(e) => {
@@ -209,7 +209,7 @@ export function EaseControl<T extends Item>({ item, paths, edit }: { item: T; pa
                 {o.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       )}
     </div>

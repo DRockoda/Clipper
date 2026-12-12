@@ -9,7 +9,7 @@ import {
   type TextItem,
   type TextStyle,
 } from '@clipper/core';
-import { Button, cn, IconButton, Toggle } from '@clipper/ui';
+import { Button, cn, IconButton, Toggle, Select } from '@clipper/ui';
 import { AlignCenter, AlignLeft, AlignRight, BookmarkPlus, Italic, Plus, Underline, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { FONT_CHOICES, FONT_GROUPS } from '../../fonts';
@@ -132,7 +132,7 @@ function FontControls({
   return (
     <div className="space-y-1.5">
       <div className="flex gap-1.5">
-        <select
+        <Select
           aria-label="Font"
           className="h-7 min-w-0 flex-1 rounded-md border border-border bg-surface-2 px-1.5 text-xs outline-none"
           value={s.font}
@@ -155,8 +155,8 @@ function FontControls({
               ))}
             </optgroup>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Weight"
           className="h-7 w-20 rounded-md border border-border bg-surface-2 px-1.5 text-xs outline-none"
           value={s.weight}
@@ -167,7 +167,7 @@ function FontControls({
               {w}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         <NumberField
@@ -508,7 +508,7 @@ export function AnimationSection({ item, edit }: { item: TextItem; edit: ItemEdi
     return (
       <div className="flex items-center gap-1.5">
         <span className="w-9 text-xs text-subtle">{label}</span>
-        <select
+        <Select
           aria-label={`${label} animation`}
           className="h-7 min-w-0 flex-1 rounded-md border border-border bg-surface-2 px-1.5 text-xs outline-none"
           value={current?.type ?? NONE}
@@ -525,7 +525,7 @@ export function AnimationSection({ item, edit }: { item: TextItem; edit: ItemEdi
               {d.name}
             </option>
           ))}
-        </select>
+        </Select>
         {current && (
           <NumberField
             className="w-20"
@@ -549,7 +549,7 @@ export function AnimationSection({ item, edit }: { item: TextItem; edit: ItemEdi
       {slot('out', 'Out')}
       <div className="flex items-center gap-1.5">
         <span className="w-9 text-xs text-subtle">Loop</span>
-        <select
+        <Select
           aria-label="Loop animation"
           className="h-7 min-w-0 flex-1 rounded-md border border-border bg-surface-2 px-1.5 text-xs outline-none"
           value={a.loop?.type ?? NONE}
@@ -561,7 +561,7 @@ export function AnimationSection({ item, edit }: { item: TextItem; edit: ItemEdi
               {d.name}
             </option>
           ))}
-        </select>
+        </Select>
         {a.loop && (
           <NumberField
             className="w-20"

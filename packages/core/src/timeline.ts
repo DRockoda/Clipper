@@ -675,3 +675,62 @@ export function cropToRange(short: Short): Short {
   void _gone;
   return trimShortStart(trimShortEnd(rest, end), start);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Shorts inside shorts
+// ---------------------------------------------------------------------------------------------
+
+/** Copies of tracks with new ids all through (rows, clips, transitions, linked groups), so a copy can sit beside the original. */
+export function freshTracks(tracks: Track[]): Track[] {
+  const links = new Map<string, string>();
+  return tracks.map((track) => {
+    const ids = new Map<string, string>();
+    const items = track.items.map((item) => {
+      const id = createId('item');
+      ids.set(item.id, id);
+      let link: string | undefined;
+      if (item.linkGroupId) {
+        link = links.get(item.linkGroupId) ?? createId('link');
+        links.set(item.linkGroupId, link);
+      }
+      return { ...item, id, linkGroupId: link };
+    });
+    const transitions = track.transitions.flatMap((t) => {
+      const fromId = ids.get(t.fromId);
+      const toId = ids.get(t.toId);
+      return fromId && toId ? [{ ...t, id: createId('trn'), fromId, toId }] : [];
+    });
+    return { ...track, id: createId('trk'), items, transitions };
+  });
+}
+
+/**
+ * Puts a copy of `source` into `target` from time `at`, with its clips, effects, transitions and layers as they are.
+ * Each row of the source goes on a free row of the same kind, or on a new one; nothing already in `target` is touched.
+ */
+export function placeShort(target: Short, source: Short, at: Micros): { short: Short; ids: string[] } {
+  const tracks = [...target.tracks];
+  const used = new Set<string>();
+  const ids: string[] = [];
+  for (const row of freshTracks(source.tracks)) {
+    if (!row.items.length) continue;
+    const items = row.items.map((i) => ({ ...i, start: i.start + at }));
+    const from = Math.min(...items.map((i) => i.start));
+    const to = Math.max(...items.map(itemEnd));
+    let index = tracks.findIndex(
+      (t) => t.kind === row.kind && !t.locked && !used.has(t.id) && t.items.every((i) => itemEnd(i) <= from || i.start >= to),
+    );
+    if (index < 0) {
+      const n = tracks.filter((t) => t.kind === row.kind).length + 1;
+      const made = createTrack(row.kind, `${row.kind === 'video' ? 'V' : 'A'}${n}`);
+      // A new layer goes on top of the others; a new sound row goes at the bottom.
+      index = row.kind === 'video' ? tracks.map((t) => t.kind).lastIndexOf('video') + 1 : tracks.length;
+      tracks.splice(index, 0, made);
+    }
+    const host = tracks[index]!;
+    used.add(host.id);
+    tracks[index] = { ...host, items: sortItems([...host.items, ...items]), transitions: [...host.transitions, ...row.transitions] };
+    ids.push(...items.map((i) => i.id));
+  }
+  return { short: withTracks(target, tracks), ids };
+}

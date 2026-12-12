@@ -42,7 +42,7 @@ export function clipKind(item: Item, media: MediaAsset | undefined): ClipKind {
   return media?.kind === 'image' ? 'image' : 'video';
 }
 
-/** The strip along the top of a clip that holds its name. */
+/** Sound clips keep their bars below the name; pictures run under it. */
 const STRIP_H = 18;
 
 export interface ItemViewProps {
@@ -90,7 +90,8 @@ export const TimelineItemView = memo(function TimelineItemView({
   const badges = clipBadges(item);
   const keyframes = selected ? keyframeTimes(item).filter((t) => t >= 0 && t <= item.duration) : [];
   const kind = clipKind(item, media);
-  const bodyH = Math.max(0, height - 6 - STRIP_H);
+  const fullH = Math.max(0, height - 6);
+  const bodyH = Math.max(0, fullH - STRIP_H);
 
   return (
     <div
@@ -98,9 +99,10 @@ export const TimelineItemView = memo(function TimelineItemView({
       data-clip-kind={kind}
       data-drop-target={target || undefined}
       className={cn(
-        'absolute top-[3px] overflow-hidden rounded-lg text-[10px] leading-none text-(--ink) select-none',
+        'absolute top-[3px] overflow-hidden rounded-[4px] text-[10px] leading-none text-(--ink) select-none',
         offline && 'bg-[repeating-linear-gradient(45deg,#f3b4b4,#f3b4b4_6px,#e99a9a_6px,#e99a9a_12px)]',
         locked && 'opacity-60',
+        selected && 'z-[3] shadow-[0_6px_18px_rgba(0,0,0,0.35)]',
         target && 'z-[4] animate-glow',
       )}
       style={
@@ -115,14 +117,14 @@ export const TimelineItemView = memo(function TimelineItemView({
       }
     >
       {visTo > visFrom && item.type === 'video' && (
-        <div className="absolute inset-x-0 overflow-hidden" style={{ top: STRIP_H, height: bodyH }}>
+        <div className="absolute inset-x-0 top-0 overflow-hidden" style={{ height: fullH }}>
           {runtime?.summary?.filmstrip && media && (
             <Filmstrip
               film={runtime.summary.filmstrip}
               sourceIn={item.sourceIn / 1e6}
               duration={item.duration / 1e6}
               width={width}
-              height={bodyH}
+              height={fullH}
               visFrom={visFrom}
               visTo={visTo}
               still={media.kind === 'image'}
@@ -153,12 +155,16 @@ export const TimelineItemView = memo(function TimelineItemView({
       {item.type === 'audio' && (item.fadeIn > 0 || item.fadeOut > 0) && (
         <Fades width={width} height={height - 6} fadeIn={(item.fadeIn / 1e6) * pxPerSec} fadeOut={(item.fadeOut / 1e6) * pxPerSec} />
       )}
+      {/* The name is a small capsule at the top left of the clip; its words stay in view as you scroll. */}
       <div
         data-clip-name
-        className="pointer-events-none absolute top-0.5 flex h-3.5 items-center gap-1 rounded-[5px] bg-[color-mix(in_srgb,var(--ink)_14%,var(--fill))] px-1.5 font-semibold"
+        className={cn(
+          'pointer-events-none absolute top-1 flex h-4 items-center gap-1 rounded-full px-2 font-semibold shadow-sm',
+          selected ? 'bg-primary text-on-primary' : 'bg-white/90 text-(--ink)',
+        )}
         style={{
-          left: Math.min(Math.max(0, visFrom), Math.max(0, width - 40)) + 3,
-          maxWidth: Math.max(0, width - 6),
+          left: Math.min(Math.max(0, visFrom), Math.max(0, width - 40)) + 4,
+          maxWidth: Math.max(0, width - 8),
         }}
       >
         {item.linkGroupId && <Link2 size={9} className="shrink-0" />}
@@ -172,7 +178,7 @@ export const TimelineItemView = memo(function TimelineItemView({
           </span>
         )}
         {badges.map((b) => (
-          <span key={b} className="flex shrink-0 items-center gap-0.5 rounded bg-white/60 px-1 text-[9px]">
+          <span key={b} className="flex shrink-0 items-center gap-0.5 rounded-full bg-black/10 px-1 text-[9px]">
             {b === 'Freeze' && <Snowflake size={8} />}
             {b}
           </span>
@@ -181,9 +187,9 @@ export const TimelineItemView = memo(function TimelineItemView({
       {/* The outline is drawn over the pictures, so the selected clip is plain to see. */}
       <div
         className={cn(
-          'pointer-events-none absolute inset-0 rounded-lg',
+          'pointer-events-none absolute inset-0 rounded-[4px]',
           selected
-            ? 'border-2 border-(--ink) shadow-[inset_0_0_0_1px_#fff]'
+            ? 'border-[3px] border-highlight shadow-[inset_0_0_0_1px_#fff,0_0_0_2px_color-mix(in_srgb,var(--highlight)_35%,transparent)]'
             : 'border border-[color-mix(in_srgb,var(--ink)_28%,transparent)]',
         )}
       />

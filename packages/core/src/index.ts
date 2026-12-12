@@ -3,6 +3,7 @@ export * from './ids';
 export * from './schema/project';
 export * from './migrations';
 export * from './project';
+export * from './gradient';
 export * from './timeline';
 export * from './layout';
 export * from './region-paths';

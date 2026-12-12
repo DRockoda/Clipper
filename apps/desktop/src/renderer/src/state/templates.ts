@@ -24,6 +24,7 @@ import {
   type SlotValues,
   type Template,
   type VideoItem,
+  parseGradient,
 } from '@clipper/core';
 import { create } from 'zustand';
 import { loadPeaks } from '../editor/timeline/peaks';
@@ -320,7 +321,16 @@ export function setCanvasFill(fill: CanvasFill, color?: string): void {
               zoom: was.type === 'blur' ? was.zoom : 1,
             });
           }
-          if (fill === 'color') return setLayoutBackground(it, { type: 'color', color: background });
+          if (fill === 'color') {
+            // A gradient colour becomes the layout's own gradient (whose angle counts from the right, not from the top).
+            const grad = parseGradient(background);
+            return setLayoutBackground(
+              it,
+              grad
+                ? { type: 'gradient', from: grad.from, to: grad.to, angle: (grad.angle + 270) % 360 }
+                : { type: 'color', color: background },
+            );
+          }
           return it;
         }),
       })),

@@ -1,5 +1,5 @@
 import type { Profile } from '@clipper/core';
-import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from 'electron';
 import {
   IPC,
   type ClipperApi,
@@ -31,6 +31,7 @@ const api: ClipperApi = {
     openFolder: (folder) => ipcRenderer.invoke(IPC.appOpenFolder, folder),
     diagnostics: () => ipcRenderer.invoke(IPC.appDiagnostics),
     setTheme: (source) => ipcRenderer.invoke(IPC.setTheme, source),
+    setZoom: (factor) => webFrame.setZoomFactor(Math.min(2, Math.max(0.5, Number(factor) || 1))),
     revealPath: (path) => ipcRenderer.invoke(IPC.revealPath, path),
   },
   media: {

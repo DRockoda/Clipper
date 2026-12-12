@@ -29,11 +29,11 @@ A free Windows editor for turning long videos into vertical shorts and reels. Th
 
 **What the screen is made of**
 
-- **Top bar:** project name, the **profile** switcher, **Export** and update notices. The theme, Settings, the shortcut sheet and the app version are in the menus: **Edit → Settings**, **Help → Keyboard shortcuts** and the version at the top of **Help**.
+- **Top bar:** project name, the **profile** switcher, **Export** and update notices. Settings are in **Edit → Settings**. Keyboard shortcuts (which you can also change) and the **Product guide**, a tour of what the app does and what is new, are in the **Help** menu, with the app version at its top.
 - **Library** down the left: a column of icons for **My library**, **Shorts**, **Templates**, **Text**, **Effects**, **Transitions** and **Music**. Click one to open it beside the icons. The library is as tall as the window; to give the preview and timeline more room, click the open tool again, or the panel button at the very bottom of the column. The same button, or any tool, opens it again.
-- **Preview** in the middle, with the **Source** and **Timeline** switch above it. In Timeline the short's **name** sits over the canvas: click it for the canvas settings, double-click it to rename the short.
+- **Preview** in the middle, with the **Source** and **Editor** switch above it. In the Editor the short's **name** sits over the canvas: click it for the canvas settings, double-click it to rename the short.
 - **Properties** down the right, always there: it shows the settings of whatever is selected, or of the short when nothing is.
-- **Timeline** under the preview: video tracks on top, audio tracks below.
+- **Timeline** under the preview: video tracks on top, audio tracks below. Drag the bottom edge of a row's label to make that row taller or shorter. A clip shows its name in a small rounded tag on top of its picture, and the clip you picked has a thick cyan border so it is easy to find in light and dark. Scrolling sideways uses the cyan bar under the timeline (drag its ends to zoom); it and the vertical bar are rounded and cyan everywhere in the app.
 
 Drag the thin lines between the library, the preview, Properties and the timeline to resize them. The app remembers the sizes.
 
@@ -46,7 +46,7 @@ The app starts in its light look; the dark one is in Settings under **Theme**.
 **Two modes.**
 
 - **Source** (`Shift+1`) is for watching a clip from your library and choosing the part you want.
-- **Timeline** (`Shift+2`) is for the short you are building.
+- **Editor** (`Shift+2`) is for the short you are building.
 
 **A project** holds your library of media and every short you make. A short is one vertical video you will export. You can make many shorts in one project, and any short can use any source.
 
@@ -88,9 +88,11 @@ Things to know:
 2. Scrub to the start and press **I** (In), to the end and press **O** (Out). The range shows on the scrubber.
 3. Press **Create short** (or `Ctrl+Shift+N`). A new short opens in the Timeline.
 
-To add more to a short you already have, mark another In/Out and use **Add to current short**: `,` inserts at the playhead and `.` overwrites from the playhead.
+To add more to a short you already have, drag a clip from My library onto the timeline, or right-click it in My library and pick **Add to current short**.
 
-**Shorts list.** The **Shorts** tab lists every short in the project. Start a new one with the **New short** shape buttons, double-click a name to rename it, and use the buttons on each row to duplicate or delete it.
+**A new short from part of a short.** While you work on a short, drag the amber anchors on the ruler to pick a part, then press **Create short** above the timeline on the right. The **In** and **Out** buttons next to it move the amber anchors to where the playhead is, which is quicker than dragging (`I` and `O` do the same). The part becomes a short of its own, with its clips, effects and transitions as they are, and you stay on the short you were working on.
+
+**Shorts list.** The **Shorts** tab lists every short in the project. Each row shows the shape and length. Start a new 9:16 short with the **+** button at the top of the list (change its size later in **Frame properties**), double-click a name to rename it, and use the buttons on each row to play, duplicate or delete it. **Play** opens the short and plays it right there. **Drag a short onto the timeline** to reuse it: all its clips, effects, transitions and layers arrive as they are (only the part between its anchors, if it has them), starting where you let go. They go on free rows, or new ones, so nothing already there is changed.
 
 **Canvas shape.** With nothing selected, Properties shows the short's name, its preset and its **Frame**:
 
@@ -100,9 +102,9 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Safe zones.** The grid button above the preview lays a stand-in of the app on top of your video: for TikTok, Instagram Reels or YouTube Shorts you see the tabs along the top, the like, comment and share buttons down the right, the name, caption and sound at the bottom left, and the bar along the bottom, drawn with the real kind of icons and sample words. Keep your text and faces clear of those. Pick which app to show next to the button, or right-click the preview.
 
-**Preview.** The play-icon button next to **Export** in the top bar opens a window that shows your short on a phone, with the real shape of the screen, its camera cutout, status bar and bezel. Pick the phone from the list: iPhone 18 Pro Max (shown with the 17 Pro Max screen until Apple publishes its own), iPhone 16 Pro, iPhone SE, Galaxy S25 Ultra, Galaxy A16 and Pixel 9 Pro. The whole frame always shows (it fits the phone's width, with bars above and below on a taller screen). **Play** plays the **Region** (the part between the start and end anchors on the timeline, offered once you have moved them) or the **Whole short**; the bar under the phone moves through it. **Safe zones** can be turned on there and set to TikTok, Instagram Reels or YouTube Shorts: the app's tabs, buttons, caption and bar are laid over the whole phone screen, under that phone's status bar and above its gesture bar or home button, with icons at the size a phone shows them, so a narrow phone looks more crowded than a wide one. `Space` plays and pauses, `Esc` closes. It is only a view: edit in the preview as usual.
+**Preview.** The play-icon button next to **Export** in the top bar opens a window that shows your short on a phone, with the real shape of the screen, its camera cutout, status bar and bezel. The player has icon buttons: a play / pause button, a slider and the time. Pick the phone from the list: iPhone 18 Pro Max (shown with the 17 Pro Max screen until Apple publishes its own), iPhone 16 Pro, iPhone SE, Galaxy S25 Ultra, Galaxy A16 and Pixel 9 Pro. The whole frame always shows (it fits the phone's width, with bars above and below on a taller screen). **Play** (in the panel beside the phone) plays the **Region** (the part between the start and end anchors on the timeline, offered once you have moved them) or the **Whole short**; the slider under the phone moves through it. **Safe zones** can be turned on there and set to TikTok, Instagram Reels or YouTube Shorts: the app's tabs, buttons, caption and bar are laid over the whole phone screen, under that phone's status bar and above its gesture bar or home button, with icons at the size a phone shows them, so a narrow phone looks more crowded than a wide one. `Space` plays and pauses, `Esc` closes. It is only a view: edit in the preview as usual.
 
-**Play and pause.** The play controls (start, previous frame, play / pause, next frame, end, and the time) sit centred right under the preview. `Space` works anywhere. Undo and redo, and in Source mode the In / Out buttons, are in the bar above the timeline.
+**Play and pause.** The play controls (start, previous frame, play / pause, next frame, end, and the time) sit centred right under the preview. `Space` works anywhere. Undo and redo, and the In / Out buttons that move the anchors, are in the bar above the timeline.
 
 **Playback quality.** The Full / 1/2 / 1/4 menu above the preview lowers the preview resolution if playback stutters. Export is always full quality.
 
@@ -129,21 +131,21 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 
 **Insert or overwrite.** The mode switch in the timeline toolbar decides whether a new clip pushes the rest along (insert) or replaces what is under it (overwrite). A video dragged from the library onto the timeline always lands at the beginning of the track you drop it on (to put a different video in a window, just add it to the timeline; there is no Replace media).
 
-**Layers.** Pictures and sound live on separate rows, and a row only ever holds one kind: video on V1, V2, V3… (the higher the row, the more it is on top) and sound on A1, A2… (two sounds can share a row when they do not overlap in time). While you drag media from the library over the timeline, one empty **New layer** row appears at the top. Point at it and the app shows where each part will go: a video with sound gets its new layer at the top and a **New audio** row below the sound rows; a picture or a silent video only needs the layer, and a sound file only the audio row. Let go and the clip lands on those new rows, so three videos can sit in three layers that all start at the beginning. Let go on an existing row to put it there, as before. The rows go away when you drop or cancel the drag.
+**Layers.** Pictures and sound live on separate rows, and a row only ever holds one kind: video on V1, V2, V3… (the higher the row, the more it is on top) and sound on A1, A2… (two sounds can share a row when they do not overlap in time). While you drag media from the library over the timeline, one empty **New row** appears (at the top for anything with a picture, at the bottom for sound alone). Let go on it and the app sorts the media out: the picture goes on a new layer and its sound on a new audio row, so three videos can sit in three layers that all start at the beginning. Let go on an existing row to put it there, as before. The row goes away when you drop or cancel the drag.
 
 **Markers.** `M` adds a marker at the playhead. Name them to find places again. `Shift+M` and `Ctrl+Shift+M` jump to the next and previous marker.
 
 **Zoom.** `=` and `-` zoom in and out. `\` fits the whole short.
 
-**Adding a row.** The **+** beside the time at the left of the ruler adds a video layer or an audio row.
+**Adding a row.** The empty row at the very bottom of the timeline has a **+** at its left end. It adds a video layer or an audio row.
 
-**Colours.** Clips are coloured by what they are: video, pictures, sound, music, text, graphics cards, shapes and presets each have their own. Each shows its name on a small label (music from the library shows title and artist), and sound is drawn as bars. While you drag an effect, filter, sound or transition over a clip, the clip and its row light up to show where it will go.
+**Colours.** Clips are coloured by what they are: video, pictures, sound, music, text, graphics cards, shapes and presets each have their own. Each shows its name on a strip along its top, over the pictures (music from the library shows title and artist), and sound is drawn as bars. While you drag an effect, filter, sound or transition over a clip, the clip and its row light up to show where it will go.
 
 **The playhead.** The playhead is the line (and the arrow-shaped flag on the ruler) that shows where you are. **Click and hold the flag and drag** to scrub through the short; the grab area is wide, the flag stays under your pointer as you move, a small label shows the time, and the timeline scrolls along when you hold it near the edge. Clicking or dragging anywhere on the ruler does the same, and clips, markers and the ends of the short are snapped to (hold `Shift` to turn snapping off for the drag).
 
 **The short's start and end anchors.** The ruler has an amber **anchor** at the start and one at the end of the short, each with its time on top. Drag them to choose the part of the short that plays: everything outside them is **greyed out** on the timeline (the clips stay exactly where they are) and only the part between them stays in colour, which makes it easy to move around. Drag an anchor back out and the greyed part is in colour again: nothing is ever deleted. Playback runs from the start anchor to the end anchor. When you export, you are asked whether to export the **selected region** or the **whole timeline**. `Esc` cancels a drag, and the move is one Undo step.
 
-**The scroll bar.** Under the timeline is a scroll bar with a small picture of the whole short (the clips, the part between the anchors and the playhead). Drag the lit window to scroll, click the picture to jump there, and drag the window's ends to zoom in and out.
+**The scroll bar.** Under the timeline is a plain cyan scroll bar with rounded ends. Drag it to scroll, click the track to jump there, and drag its ends to zoom in and out.
 
 **Speed and freeze.** A clip's **Speed** section in Properties sets its speed. Speed changes the pitch of its sound. A **freeze frame** holds one picture for as long as you choose.
 
@@ -159,7 +161,7 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 - **Empty space on the timeline or the ruler:** Paste here, Add a marker here, add a video or an audio track, and Zoom to fit.
 - **A track label (V1, A1…):** Lock, Hide or Mute, add a track, and delete the track (with its clips; one Undo brings it back).
 - **A file in My library:** Open in Source, Add to the short at the playhead, Make a new short from it, Show in folder, Relink, and Remove from the project.
-- **A short in the Shorts tab:** Open in the timeline, Rename, Duplicate, Export and Delete.
+- **A short in the Shorts tab:** Open in the timeline, Play, Rename, Duplicate, Export and Delete.
 - **The preview:** Play, back to the start, safe zones on or off and for which app, and the playback resolution.
 - **A text style in the Text tab:** Add at the playhead, and Delete for your own styles.
 
@@ -168,6 +170,12 @@ To add more to a short you already have, mark another In/Out and use **Add to cu
 ## 5. The preview and Properties
 
 **Moving a clip in the preview.** Select a clip and drag it. Handles on its corners scale it and the top handle rotates it. Smart guides show when it lines up with the centre and edges of the frame. Crop handles trim the sides.
+
+**Frame properties** (select nothing, or click the short's name over the canvas) hold the size of the short: pick a preset, or type any **W** and **H**; the frame rate; and **Guides on the preview**: a **Grid** (thirds), **Squares** and **Vertical lines**, to line things up. Guides are only drawn on the preview, never in the export. The phone-shaped button above the preview turns the app **safe zones** on or off and chooses which app to leave room for.
+
+**Colours.** Every fill and outline colour has two tabs: **Solid** (a palette, or any colour you type) and **Gradient** (two colours, an angle and a few ready-made looks). Pick a colour stop (Start or End) to change it.
+
+**Dropdowns** are rounded lists that open under the button and show a tick on the current choice; they are narrow so a setting's name is never cut off.
 
 **Properties** shows the controls of whatever is selected. It is made of sections that fold away (click a title; the app remembers). A small **i** beside a title or setting explains it: point at it. Sliders have a box you can type a value into, and a changed one offers a small arrow to put it back. The six buttons at the top **align** the selected clips on the canvas: left, centre, right, top, middle and bottom.
 
@@ -210,6 +218,8 @@ Text style values such as size and colour are not keyframed. Text moves through 
 ---
 
 ## 7. Text
+
+**Click or drag.** In the Text and Graphics tabs, click a tile to add it at the playhead (in the middle of the frame), or **drag it onto the preview** to put it exactly where you let go; drag it onto the timeline to start it at that time instead.
 
 Open the **Text** tab. It has two parts: **Presets** (**Custom text** first, then **Headlines**, then the styles that come with the app as compact font cards) and **Saved** (your own, empty until you save one). The first tile of **Presets**, **Custom text**, adds your own words at the playhead (then type them and pick the font, size and look in Properties). **Save the selected text's style** keeps the font, size, colours, outline and animation of the text you have selected as a tile in **Saved** (saving from the bookmark in Properties opens **Saved** too), where **right-click, Delete** (or the bin on the tile) removes it again. In **Presets**, pick one of the **presets** to add that look instead. They are small cards, two to a row, and each plays its animation while you look at it: hook titles, subtitles, lower thirds and name tags (a tag, a bar, a label, spaced caps, a poster name, a place pin), callouts, animated text, **Serif and editorial** (a coloured serif line, a quote card, script) and **Impact and glow** (a big word, a quoted word, an underlined word, a two-tone title, a glass pill). Every style is different from the others: if two would look alike, only one is there. **Headlines** are multi-line titles in which each line has its own size, kept as one clip: **Editorial** (a small line, a huge serif word, a small line), **Statement** (condensed, big second line), **Classic** (each line on its own colour bar), **Stack** (spaced small caps, a tall word, a small line), **Script and bold** and **Boxed** (on a white card). Click a headline, then change its lines, colours, font and size in Properties. The animations include Zoom slam, Rise, Cascade, Drop and Squeeze besides the older ones.
 
@@ -379,7 +389,7 @@ In the **Layouts** half, click a tile to put it on your video (on the clips you 
 
 A layout needs a video to go on. A **preset** does not: choose it on a short with no video yet and the canvas switches to it (nothing opens), the space for the video stays blank, and the video you add later is framed by it.
 
-**Choosing who is where.** After picking a layout the preview shows the whole **source frame** with a frame for each window. Drag each frame over its speaker, **pull a corner or a side (the arrows) to reshape it into any rectangle** and use the **round dot** inside the top left corner to round the corners. The main window can be resized too; when you **click outside the frames** (on the empty preview, as in Adobe's apps; there is no button to press) it is fitted into the canvas, bottom aligned, and the space above it is filled with the background. Changes show in the preview at once and **there is nothing to confirm**. Clicking away shows the result on the canvas; from then on the corners can no longer be rounded, only resized. The picture inside a window is never stretched. The frame just reshapes to match. **Draw frames** in Properties opens this view again.
+**Choosing who is where.** After picking a layout the preview shows the whole **source frame** with a frame for each window. Drag each frame over its speaker, **pull a corner or a side (the arrows) to reshape it into any rectangle** and use the **round dot** inside the top left corner to round the corners. The main window can be resized too; when you press the floating **Done drawing** button at the bottom right of the preview, or **click outside the frames** (on the empty preview), it is fitted into the canvas, bottom aligned, and the space above it is filled with the background. The short instructions at the top go away as soon as you start moving a frame. Changes show in the preview at once and **there is nothing to confirm**. Clicking away shows the result on the canvas; from then on the corners can no longer be rounded, only resized. The picture inside a window is never stretched. The frame just reshapes to match. **Draw frames** in Properties opens this view again.
 
 **Moving the window, or the video inside it.** On the canvas a drag on a window **moves the whole window** (with the picture in it) and the four corner handles of the selected one resize it without changing its shape (the shape is set in **Draw frames**). To move or zoom the **video inside** a window, like in Premiere Pro, **double-click** the window: the whole video shows as a dashed outline and the part the window hides is greyed out around it, so you can see what is cut off. Drag to pan, and pull one of the four **dots beside the window's corners** to zoom. **Click anywhere outside the window** to set it (`Enter` or `Esc` do the same); after that a drag moves the whole window again.
 
@@ -552,8 +562,8 @@ Open Settings with `Ctrl+,` or **Edit → Settings**. Sections:
 
 - **General** and **Performance:** theme, folders and playback and export options, including the **cache** (see its size, set a limit, clear what the app stores such as thumbnails, converted copies and cleaned audio).
 - **Link tools:** the link-import helpers, with **Update now**.
+- **Accessibility:** colour-vision modes (red-green, blue-yellow or greys only: they change the clip colours so they stay apart), **Interface size** (90% to 150%), **High contrast**, **Roomy controls**, **Reduce motion** and a **Strong focus outline**. They apply at once.
 - **Updates:** app version, checking for updates, and the content packs installed.
-- **Shortcuts:** change any single-key command.
 - **About:** version, and the **logs folder** and diagnostics for when something goes wrong.
 
 **App updates.** The installed app updates itself from GitHub Releases. You are told when a new version is ready.
@@ -564,13 +574,13 @@ Open Settings with `Ctrl+,` or **Edit → Settings**. Sections:
 
 ## 17. Keyboard shortcuts
 
-Press `?` or `F1` in the app for the live list. Single-key commands can be changed in **Settings → Shortcuts**.
+Press `?` or `F1` in the app for the live list. Click any shortcut in that list to change it. The same list is in **Help → Keyboard shortcuts**.
 
-**Project:** `Ctrl+N` new · `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Shift+S` save as · `Ctrl+I` import · `Ctrl+U` add media or paste a link · `Ctrl+E` export · `Ctrl+,` settings
+**Project:** `Ctrl+N` new · `Ctrl+O` open · `Ctrl+S` save · `Ctrl+Shift+S` save as · `Ctrl+I` import · `Ctrl+U` add media or paste a link · `Ctrl+E` export
 
 **Playback:** `Space` play/pause · `K` pause · `←` `→` one frame · `Shift+←` `Shift+→` one second · `↑` `↓` previous / next cut · `Home` `End` start / end
 
-**Source:** `Shift+1` Source mode · `Shift+2` Timeline mode · `I` `O` mark In / Out · `Ctrl+Shift+N` create a short from In–Out · `,` insert · `.` overwrite
+**Source:** `Shift+1` Source mode · `Shift+2` Editor mode · `I` `O` mark In / Out · `Ctrl+Shift+N` create a short from In–Out · `,` insert · `.` overwrite
 
 **Editing:** `Ctrl+Z` undo · `Ctrl+Y` or `Ctrl+Shift+Z` redo · `Ctrl+K` split · `Ctrl+L` link / unlink · `Ctrl+A` select all · `Ctrl+C` `Ctrl+X` `Ctrl+V` copy, cut, paste · `Delete` delete · `Shift+Delete` ripple delete · `Esc` clear selection
 

@@ -17,7 +17,7 @@ import { create } from 'zustand';
 import { EffectsLibrary, GraphicsLibrary, TextLibrary, TransitionsLibrary } from './LibraryPanel';
 import { MediaPanel } from './MediaPanel';
 import { MusicPanel } from './MusicPanel';
-import { ShortsPanel } from './ShortsPanel';
+import { NewShortButton, ShortsPanel } from './ShortsPanel';
 import { TemplatesPanel } from './TemplatesPanel';
 
 export type SideTab = 'media' | 'shorts' | 'templates' | 'text' | 'graphics' | 'effects' | 'transitions' | 'music';
@@ -147,7 +147,7 @@ function content(tab: SideTab, label: string) {
       return <MediaPanel title={label} />;
     case 'shorts':
       return (
-        <Panel title={label}>
+        <Panel title={label} actions={<NewShortButton />}>
           <ShortsPanel />
         </Panel>
       );

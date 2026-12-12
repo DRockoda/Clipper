@@ -1,20 +1,9 @@
-import { cn } from '@clipper/ui';
 import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
 
 /**
- * A scroll bar under the timeline: an overview of the whole short (the clips as thin bars, the part between the anchors,
- * the playhead) with a window on top that is the part you see. Drag the window to scroll, click the overview to jump
- * there, drag the window's ends to zoom in and out. It is as wide as the clips area, so it lines up with the ruler.
+ * The scroll bar under the timeline: a plain cyan bar with rounded ends. Drag it to scroll, click the track to jump there,
+ * drag its ends to zoom in and out. It is as wide as the clips area, so it lines up with the ruler.
  */
-
-export interface OverviewBar {
-  /** Content pixels (at the current zoom). */
-  left: number;
-  right: number;
-  /** 0 for the top track, and so on. */
-  row: number;
-  kind: 'video' | 'audio' | 'text';
-}
 
 interface Props {
   /** Width of the whole content, and of the part that shows, in pixels. */
@@ -23,12 +12,6 @@ interface Props {
   viewWidth: number;
   /** Left edge in pixels: the width of the track headers, so the bar lines up with the clips. */
   inset: number;
-  bars: OverviewBar[];
-  rows: number;
-  /** Anchors and playhead, content pixels. */
-  rangeLeft: number;
-  rangeRight: number;
-  playhead: number;
   onScroll: (left: number) => void;
   /** Zooms so that `visible` pixels of the *current* zoom are shown from `left`. */
   onZoom: (visible: number, left: number) => void;
@@ -36,19 +19,7 @@ interface Props {
 
 const MIN_THUMB = 18;
 
-export function TimelineScrollbar({
-  contentWidth,
-  viewLeft,
-  viewWidth,
-  inset,
-  bars,
-  rows,
-  rangeLeft,
-  rangeRight,
-  playhead,
-  onScroll,
-  onZoom,
-}: Props) {
+export function TimelineScrollbar({ contentWidth, viewLeft, viewWidth, inset, onScroll, onZoom }: Props) {
   const track = useRef<HTMLDivElement>(null);
   const grab = useRef<{ mode: 'move' | 'start' | 'end'; x: number; left: number; width: number } | null>(null);
   const total = Math.max(1, contentWidth);
@@ -88,43 +59,21 @@ export function TimelineScrollbar({
     onScroll(clampLeft(((e.clientX - r.left) / r.width) * total - viewWidth / 2));
   };
 
-  const rowH = 100 / Math.max(rows, 1);
   return (
     <div
       data-timeline-scrollbar
-      className="flex h-5 shrink-0 border-t border-border bg-surface select-none"
+      className="flex h-4 shrink-0 items-center border-t border-border bg-surface select-none"
       aria-label="Timeline scroll bar"
     >
-      <div className="shrink-0 border-r border-border" style={{ width: inset }} />
-      <div ref={track} data-overview className="relative min-w-0 flex-1 overflow-hidden bg-surface-2" onPointerDown={jump}>
-        {bars.map((b, i) => (
-          <div
-            key={i}
-            data-overview
-            className={cn(
-              'pointer-events-none absolute rounded-[1px]',
-              b.kind === 'audio' ? 'bg-(--clip-audio-ink)/45' : b.kind === 'text' ? 'bg-(--clip-text-ink)/45' : 'bg-(--clip-video-ink)/45',
-            )}
-            style={{
-              left: `${(b.left / total) * 100}%`,
-              width: `${Math.max(0.2, ((b.right - b.left) / total) * 100)}%`,
-              top: `${b.row * rowH + rowH * 0.2}%`,
-              height: `${rowH * 0.6}%`,
-            }}
-          />
-        ))}
-        <div
-          className="pointer-events-none absolute inset-y-0 border-x border-text/40"
-          style={{ left: `${(rangeLeft / total) * 100}%`, width: `${Math.max(0.2, ((rangeRight - rangeLeft) / total) * 100)}%` }}
-        />
-        <div className="pointer-events-none absolute inset-y-0 w-px bg-highlight" style={{ left: `${(playhead / total) * 100}%` }} />
+      <div className="shrink-0" style={{ width: inset }} />
+      <div ref={track} data-overview className="relative mr-3 h-2 min-w-0 flex-1 rounded-full bg-surface-3" onPointerDown={jump}>
         {canScroll && (
           <div
             data-scroll-thumb
             role="scrollbar"
             aria-orientation="horizontal"
             aria-valuenow={Math.round(thumbL)}
-            className="absolute inset-y-0 cursor-grab rounded-sm border border-white/50 bg-white/15 hover:bg-white/25 active:cursor-grabbing"
+            className="absolute inset-y-0 min-w-6 cursor-grab rounded-full bg-accent hover:brightness-95 active:cursor-grabbing"
             style={{ left: `${thumbL}%`, width: `${thumbW}%` }}
             onPointerDown={down('move')}
             onPointerMove={move}
@@ -133,7 +82,7 @@ export function TimelineScrollbar({
           >
             <div
               title="Drag to zoom"
-              className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize bg-white/60"
+              className="absolute inset-y-0 left-0 w-2 cursor-ew-resize rounded-l-full"
               onPointerDown={down('start')}
               onPointerMove={move}
               onPointerUp={up}
@@ -141,7 +90,7 @@ export function TimelineScrollbar({
             />
             <div
               title="Drag to zoom"
-              className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize bg-white/60"
+              className="absolute inset-y-0 right-0 w-2 cursor-ew-resize rounded-r-full"
               onPointerDown={down('end')}
               onPointerMove={move}
               onPointerUp={up}

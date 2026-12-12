@@ -173,14 +173,22 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     if (!found) throw new Error(`No enabled button "${text}" in ${scope}`);
   };
   const pickOption = async (label: string, value: string): Promise<void> => {
-    const found = await exec<boolean>(`(() => {
-      const el = document.querySelector('select[aria-label=${JSON.stringify(label)}]');
+    const open = await exec<boolean>(`(() => {
+      const el = document.querySelector('[data-select][aria-label=${JSON.stringify(label)}]');
       if (!el) return false;
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
-      el.dispatchEvent(new Event('change', { bubbles: true }));
+      el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }));
       return true;
     })()`);
-    if (!found) throw new Error(`No dropdown "${label}"`);
+    if (!open) throw new Error(`No dropdown "${label}"`);
+    await sleep(150);
+    const found = await exec<boolean>(`(() => {
+      const item = [...document.querySelectorAll('[role=menuitemradio]')].find((x) => x.getAttribute('data-value') === ${JSON.stringify(value)});
+      if (!item) return false;
+      item.click();
+      return true;
+    })()`);
+    if (!found) throw new Error(`No option ${value} in dropdown "${label}"`);
+    await sleep(150);
   };
   const mediaReady = (count: number): string =>
     `(() => { const s = ${T}.state(); const m = Object.values(s.media); return s.pending.length === 0 && m.length >= ${count} && m.every((x) => x.status !== 'importing'); })()`;
@@ -365,8 +373,19 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await exec(`${T}.playback.setSafeZoneId('all-vertical'); ${T}.playback.setSafeZones(true); ${T}.playback.seek(1.2e6)`);
     await sleep(500);
     const oldChoice = await exec<{ mock: boolean; boxes: number; options: string[] }>(
-      `(() => { const z = document.querySelector('[data-safe-zone]'); return { mock: !!z?.getAttribute('data-safe-zone-mock'), boxes: z?.querySelectorAll('[class*="bg-black/40"]').length ?? 0, options: [...document.querySelectorAll('select[aria-label="Safe zones for"] option')].map((o) => o.value) }; })()`,
+      `(() => { const z = document.querySelector('[data-safe-zone]'); return { mock: !!z?.getAttribute('data-safe-zone-mock'), boxes: z?.querySelectorAll('[class*="bg-black/40"]').length ?? 0, options: [] }; })()`,
     );
+    // The safe-zone button opens a menu of apps; the old "All platforms" choice is not among them.
+    await exec(
+      `document.querySelector('[data-safe-zone-menu]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }))`,
+    );
+    await sleep(250);
+    oldChoice.options = await exec<string[]>(
+      `[...document.querySelectorAll('[data-safe-zone-app]')].map((o) => o.getAttribute('data-safe-zone-app'))`,
+    );
+    await shot('08e-safe-zone-menu');
+    await exec(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await sleep(200);
     await exec(`${T}.playback.setSafeZoneId('tiktok')`);
     await exec(
       `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties' && b.getAttribute('aria-selected') !== 'true')?.click()`,
@@ -1547,7 +1566,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     // The choice is remembered between runs: ask for the region.
     await clickButton('Region', '[data-phone-preview]');
     await sleep(300);
-    const regionBtn = await exec<string>(`document.querySelector('[data-phone-play]').textContent`);
+    const regionBtn = await exec<string>(`document.querySelector('[data-phone-play]').getAttribute('title') ?? ''`);
     const where = (): Promise<{ time: number; playing: boolean }> =>
       exec(`(() => { const s = ${T}.playback.usePlayback.getState(); return { time: s.time, playing: s.playing }; })()`);
     await exec(`document.querySelector('[data-phone-play]').click()`);
@@ -1834,7 +1853,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     const motion = (label: string): Promise<{ at: number; rail: number; width: number; frames: number; worst: number }> =>
       exec(`new Promise((done) => {
         const panel = () => document.querySelector('[data-library-slide]');
-        const gaps = []; let last = performance.now(); const start = last; let mid;
+        const gaps = []; let last = performance.now(); const start = last; let mid; 
         const tick = (now) => {
           gaps.push(now - last); last = now;
           if (!mid && now - start >= 90 && panel()) {
@@ -1842,7 +1861,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
             mid = { at: Math.round(r.left), width: Math.round(r.width), rail: Math.round(document.querySelector('[role=tablist][aria-label=Library]').parentElement.getBoundingClientRect().right) };
           }
           if (now - start < 320) requestAnimationFrame(tick);
-          else done({ ...mid, frames: gaps.length, worst: Math.round(Math.max(...gaps.slice(1))) });
+          else done({ ...mid, frames: gaps.length, worst: Math.round(Math.max(0, ...gaps.slice(1))) });
         };
         document.querySelector('[aria-label="${label}"]').click();
         requestAnimationFrame(tick);
@@ -1853,6 +1872,151 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await sleep(300);
     out['motion'] = { closing, opening };
     out['library'] = { shown, collapsed, expanded, again, back: await layout() };
+
+    // The Shorts list: no clip counts, a play button, and a short can be dragged onto the timeline. "Create short" on the timeline
+    // makes a short from the part between the anchors and leaves you where you were.
+    {
+      const info = (): Promise<{ id: string; n: number; dur: number; items: number; effects: number; sel: number }> =>
+        exec(
+          `(() => { const st = ${T}.state(); const s = ${T}.editor.activeShort(); const its = s.tracks.flatMap((t) => t.items); return { id: s.id, n: st.doc.project.shorts.length, dur: ${T}.core.shortDuration(s), items: its.length, effects: its.reduce((n, i) => n + (i.effects ? i.effects.length : 0), 0), sel: st.selection.length }; })()`,
+        );
+      const a = await info();
+      const from = Math.round(a.dur * 0.25);
+      const to = Math.round(a.dur * 0.75);
+      await exec(`${T}.editor.updateShort(${JSON.stringify(a.id)}, 'Set range', (s) => ${T}.core.withRange(s, ${from}, ${to}))`);
+      await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Shorts')?.click()`);
+      await sleep(500);
+      const enabled = await exec<boolean>(`!document.querySelector('button[data-create-from-region]').disabled`);
+      await click('button[data-create-from-region]');
+      await sleep(500);
+      const b = await info();
+      const made = await exec<{ id: string; dur: number; range: boolean; items: number; effects: number }>(
+        `(() => { const shorts = ${T}.state().doc.project.shorts; const s = shorts[shorts.findIndex((x) => x.id === ${JSON.stringify(a.id)}) + 1]; const its = s.tracks.flatMap((t) => t.items); return { id: s.id, dur: ${T}.core.shortDuration(s), range: !!s.range, items: its.length, effects: its.reduce((n, i) => n + (i.effects ? i.effects.length : 0), 0) }; })()`,
+      );
+      const rows = await exec<{ count: number; clipWords: boolean; play: number }>(
+        `(() => { const li = [...document.querySelectorAll('li[draggable=true]')]; return { count: li.length, clipWords: li.some((x) => /\\bclips?\\b/.test(x.textContent)), play: li.filter((x) => x.querySelector('button[aria-label="Play"]')).length }; })()`,
+      );
+      await shot('30-shorts-list-dark');
+      // Drag the new short onto the timeline of the first one.
+      await exec(
+        `(() => { const dt = new DataTransfer(); dt.setData('application/x-clipper-short', ${JSON.stringify(made.id)}); const sc = document.querySelector('[data-timeline-scroller]'); const r = sc.getBoundingClientRect(); const at = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }; sc.dispatchEvent(new DragEvent('dragover', at)); sc.dispatchEvent(new DragEvent('drop', at)); })()`,
+      );
+      await sleep(500);
+      const c = await info();
+      // The play button starts that short and the same button pauses it.
+      await exec(
+        `[...document.querySelectorAll('li[draggable=true]')][${T}.state().doc.project.shorts.findIndex((x) => x.id === ${JSON.stringify(a.id)})].querySelector('button[aria-label="Play"]').click()`,
+      );
+      await sleep(1200);
+      const playing = await exec<boolean>(`${T}.playback.usePlayback.getState().playing`);
+      await exec(
+        `[...document.querySelectorAll('li[draggable=true]')][${T}.state().doc.project.shorts.findIndex((x) => x.id === ${JSON.stringify(a.id)})].querySelector('button[aria-label="Pause"]').click()`,
+      );
+      await sleep(300);
+      const paused = await exec<boolean>(`!${T}.playback.usePlayback.getState().playing`);
+      for (let i = 0; i < 3; i++) await exec(`${T}.editor.undo()`);
+      await sleep(300);
+      const d = await info();
+      await exec(`[...document.querySelectorAll('[role=tab]')].find((x) => x.textContent === ${JSON.stringify(name)})?.click()`);
+      await sleep(350);
+      out['shorts'] = { a, b, c, d, made, rows, enabled, playing, paused, from, to };
+    }
+
+    // This round: Frame properties, In/Out anchors, row heights, accessibility, the product guide, dragging text onto the canvas.
+    {
+      const v2: Record<string, unknown> = {};
+      await exec(`${T}.editor.setMode('timeline')`);
+      await exec(`${T}.editor.select([])`);
+      await exec(
+        `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Properties' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+      );
+      await sleep(600);
+      v2['frame'] = await exec(
+        `(() => ({ sizeBoxes: document.querySelectorAll('[data-size-boxes] input').length, switches: document.querySelectorAll('[data-guides-section] [role=switch]').length, topBoxes: document.querySelectorAll('header [data-size-boxes]').length, labelCut: [...document.querySelectorAll('[data-size-boxes] *, [data-guides-section] *')].some((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow === 'hidden' && e.children.length === 0 && e.textContent.trim().length > 0) }))()`,
+      );
+      // A guide switch draws lines on the preview.
+      await exec(`document.querySelector('[data-guides-section] [role=switch]')?.click()`);
+      await sleep(300);
+      v2['guideDrawn'] = await exec(`!!document.querySelector('[data-guides] line, [data-guides] rect, [data-guides] path')`);
+      await exec(`document.querySelector('[data-guides-section] [role=switch]')?.click()`);
+      await sleep(200);
+      v2['guideGone'] = await exec(`!document.querySelector('[data-guides] line')`);
+      await shot('31-frame-properties');
+
+      // In / Out move the yellow anchors to the playhead.
+      await exec(`${T}.playback.seek(1e6)`);
+      await sleep(200);
+      await exec(`document.querySelector('[data-anchor-in]')?.click()`);
+      await exec(`${T}.playback.seek(3e6)`);
+      await sleep(200);
+      await exec(`document.querySelector('[data-anchor-out]')?.click()`);
+      await sleep(300);
+      v2['anchors'] = await exec(`${T}.core.shortRange(${T}.editor.activeShort())`);
+      await exec(`${T}.editor.undo(); ${T}.editor.undo()`);
+      await sleep(200);
+
+      // Row heights are kept within limits and rows have a handle.
+      v2['rowHandles'] = await exec(`document.querySelectorAll('[data-row-resizer]').length`);
+      v2['rowHeights'] = await exec(
+        `(() => { const st = ${T}.rowHeights.useRowHeights.getState(); st.set('x', 900); const hi = ${T}.rowHeights.useRowHeights.getState().heights.x; st.set('x', 1); const lo = ${T}.rowHeights.useRowHeights.getState().heights.x; return { hi, lo }; })()`,
+      );
+
+      // Accessibility choices reach the page.
+      await exec(`${T}.accessibility.setAccessibility({ colourVision: 'mono', contrast: true, reduceMotion: true, focusRing: true })`);
+      await sleep(200);
+      v2['a11y'] = await exec(
+        `(() => { const r = document.documentElement; return { cvd: r.dataset.cvd, contrast: r.dataset.contrast, motion: r.dataset.reduceMotion, ring: r.dataset.focusRing, clip: getComputedStyle(r).getPropertyValue('--clip-video').trim(), zoom: typeof window.clipper.app.setZoom }; })()`,
+      );
+      await exec(`${T}.accessibility.setAccessibility({ colourVision: 'none', contrast: false, reduceMotion: false, focusRing: false })`);
+
+      // The product guide opens from Help and lists its topics.
+      await exec(`${T}.app.getState().openDialog('guide')`);
+      await sleep(400);
+      v2['guide'] = await exec(
+        `(() => ({ open: !!document.querySelector('[data-product-guide]'), topics: document.querySelectorAll('[data-guide-topic]').length, cards: document.querySelectorAll('[data-guide-cards] > div').length }))()`,
+      );
+      await shot('32-product-guide');
+      await exec(`document.querySelector('[data-guide-topic=timeline]')?.click()`);
+      await sleep(200);
+      v2['guideTopic'] = await exec(`document.querySelector('[data-guide-cards]')?.textContent.includes('Adding rows') ?? false`);
+      await exec(`${T}.app.getState().openDialog(null)`);
+      await sleep(200);
+
+      // A text tile dragged onto the preview lands where it is let go.
+      await exec(`${T}.editor.select([])`);
+      await exec(
+        `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Text' && b.getAttribute('aria-selected') !== 'true')?.click()`,
+      );
+      await sleep(700);
+      const before = await exec<number>(
+        `${T}.editor.activeShort().tracks.reduce((n, t) => n + t.items.filter((i) => i.type === 'text').length, 0)`,
+      );
+      await exec(
+        `(() => { const tile = document.querySelector('button[draggable=true]'); const dt = new DataTransfer(); tile.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt })); const c = document.querySelector('canvas[data-preview]'); const r = c.getBoundingClientRect(); const at = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + r.width * 0.25, clientY: r.top + r.height * 0.75 }; c.dispatchEvent(new DragEvent('dragover', at)); c.dispatchEvent(new DragEvent('drop', at)); })()`,
+      );
+      await sleep(500);
+      v2['dropText'] = await exec(
+        `(() => { const s = ${T}.editor.activeShort(); const items = s.tracks.flatMap((t) => t.items).filter((i) => i.type === 'text'); const last = items[items.length - 1]; return { count: items.length, x: last?.transform.x, y: last?.transform.y }; })()`,
+      );
+      (v2['dropText'] as Record<string, unknown>)['before'] = before;
+      await exec(`${T}.editor.undo()`);
+      // An empty short scrolled to the far right keeps its row labels and its row lines.
+      const keep = await exec<string>(`${T}.state().activeShortId`);
+      const empty = await exec<string>(`${T}.editor.addShort()`);
+      await sleep(600);
+      if (empty) {
+        await exec(`${T}.editor.setActiveShort(${JSON.stringify(empty)})`);
+        await sleep(600);
+        v2['emptyScroll'] = await exec(
+          `(async () => { const sc = document.querySelector('[data-timeline-scroller]'); const out = []; for (const to of [0.5, 1]) { sc.scrollLeft = (sc.scrollWidth - sc.clientWidth) * to; await new Promise((r) => setTimeout(r, 250)); const box = sc.getBoundingClientRect(); const heads = [...sc.querySelectorAll('[data-track-id]')].map((h) => h.getBoundingClientRect()); const ruler = sc.querySelector('[data-ruler]')?.getBoundingClientRect(); out.push({ at: to, left: sc.scrollLeft, heads: heads.length, headsOk: heads.every((r) => Math.abs(r.left - box.left) < 2), lanesOk: [...sc.querySelectorAll('[data-lane]')].every((l) => l.getBoundingClientRect().right >= box.left + sc.clientWidth - 2) }); } return out; })()`,
+        );
+        await shot('33-empty-timeline-scrolled');
+        await exec(`${T}.editor.setActiveShort(${JSON.stringify(keep)})`);
+        await exec(`${T}.editor.deleteShort(${JSON.stringify(empty)})`);
+        await sleep(300);
+      }
+      out['v2'] = v2;
+    }
 
     // Zoom with the wheel about the pointer, then back to fit.
     const zoom = (): Promise<number> => exec<number>(`Number(document.querySelector('[data-preview-stage]').dataset.zoom)`);

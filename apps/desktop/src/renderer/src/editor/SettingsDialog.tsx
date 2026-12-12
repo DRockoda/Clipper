@@ -1,5 +1,5 @@
 import { PATTERN_TOKENS } from '@clipper/core';
-import { Badge, Button, cn, Kbd, ProgressBar, Toggle } from '@clipper/ui';
+import { Badge, Button, cn, Kbd, ProgressBar, Toggle, Select } from '@clipper/ui';
 import { Check, Copy, FolderOpen, RefreshCw } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AppFolder, AppInfo, CacheInfo, ThemeSource } from '../../../shared/ipc';
@@ -11,16 +11,17 @@ import { updateSettings, useServices } from '../state/services';
 import { useApp } from '../store';
 import { Modal, Segmented } from './common';
 import { DEFAULT_COMBOS, SHORTCUT_GROUPS } from './shortcut-list';
+import { setAccessibility, useAccessibility, type Accessibility, type ColourVision } from '../state/accessibility';
 import { comboOfEvent, normalizeCombo } from './shortcut-map';
 
-type Section = 'general' | 'performance' | 'tools' | 'updates' | 'shortcuts' | 'about';
+type Section = 'general' | 'accessibility' | 'performance' | 'tools' | 'updates' | 'about';
 
 const SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'general', label: 'General' },
+  { id: 'accessibility', label: 'Accessibility' },
   { id: 'performance', label: 'Performance' },
   { id: 'tools', label: 'Link tools' },
   { id: 'updates', label: 'Updates' },
-  { id: 'shortcuts', label: 'Shortcuts' },
   { id: 'about', label: 'About' },
 ];
 
@@ -61,10 +62,10 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         </nav>
         <div className="min-w-0 flex-1 overflow-y-auto px-5 py-4" data-settings-section={section}>
           {section === 'general' && <General />}
+          {section === 'accessibility' && <AccessibilitySettings />}
           {section === 'performance' && <Performance />}
           {section === 'tools' && <Tools />}
           {section === 'updates' && <Updates />}
-          {section === 'shortcuts' && <ShortcutList editable />}
           {section === 'about' && <About />}
         </div>
       </div>
@@ -98,7 +99,7 @@ function Row({ label, hint, children }: { label: string; hint?: ReactNode; child
   );
 }
 
-function Select<T extends string | number>({
+function Pick<T extends string | number>({
   value,
   options,
   onChange,
@@ -110,7 +111,7 @@ function Select<T extends string | number>({
   label: string;
 }) {
   return (
-    <select
+    <Select
       aria-label={label}
       className="h-7 rounded-md border border-border bg-surface-2 px-2 text-xs text-text outline-none"
       value={String(value)}
@@ -124,7 +125,7 @@ function Select<T extends string | number>({
           {o.label}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -159,6 +160,76 @@ function useSetting<K extends keyof Settings>(key: K): [Settings[K], (v: Setting
 }
 
 // ------------------------------------------------------------------ sections
+
+const CVD_OPTIONS: Array<{ value: ColourVision; label: string; hint: string }> = [
+  { value: 'none', label: 'Standard colours', hint: 'The usual look.' },
+  {
+    value: 'red-green',
+    label: 'Red-green safe',
+    hint: 'For red-green colour blindness (protanopia and deuteranopia): blues, oranges and teals that stay apart.',
+  },
+  {
+    value: 'blue-yellow',
+    label: 'Blue-yellow safe',
+    hint: 'For blue-yellow colour blindness (tritanopia): pinks, greens and greys that stay apart.',
+  },
+  { value: 'mono', label: 'Greys only', hint: 'No colour at all on the timeline: clips differ by their names and shapes.' },
+];
+
+/** Ways to make the app easier to see and use. They apply at once and stay on this computer. */
+function AccessibilitySettings() {
+  const a = useAccessibility();
+  return (
+    <>
+      <Group title="Colours">
+        <Row label="Colour vision" hint={CVD_OPTIONS.find((o) => o.value === a.colourVision)?.hint}>
+          <Select
+            aria-label="Colour vision"
+            className="w-44"
+            value={a.colourVision}
+            onChange={(e) => setAccessibility({ colourVision: e.target.value as ColourVision })}
+          >
+            {CVD_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+        </Row>
+        <Row label="High contrast" hint="Stronger text and clearer lines everywhere.">
+          <Toggle label="High contrast" checked={a.contrast} onChange={(v) => setAccessibility({ contrast: v })} />
+        </Row>
+      </Group>
+      <Group title="Size">
+        <Row label="Interface size" hint="Makes text, buttons and panels larger or smaller. Your video is not affected.">
+          <Select
+            aria-label="Interface size"
+            className="w-32"
+            value={String(a.size)}
+            onChange={(e) => setAccessibility({ size: Number(e.target.value) as Accessibility['size'] })}
+          >
+            {[90, 100, 110, 125, 150].map((v) => (
+              <option key={v} value={String(v)}>
+                {v === 100 ? '100% (normal)' : `${v}%`}
+              </option>
+            ))}
+          </Select>
+        </Row>
+        <Row label="Roomy controls" hint="Taller buttons and rows, easier to hit with a mouse or a trackpad.">
+          <Toggle label="Roomy controls" checked={a.roomy} onChange={(v) => setAccessibility({ roomy: v })} />
+        </Row>
+      </Group>
+      <Group title="Movement and focus">
+        <Row label="Reduce motion" hint="No sliding or fading: panels and tabs just appear.">
+          <Toggle label="Reduce motion" checked={a.reduceMotion} onChange={(v) => setAccessibility({ reduceMotion: v })} />
+        </Row>
+        <Row label="Strong focus outline" hint="A thick outline round whatever the keyboard is on.">
+          <Toggle label="Strong focus outline" checked={a.focusRing} onChange={(v) => setAccessibility({ focusRing: v })} />
+        </Row>
+      </Group>
+    </>
+  );
+}
 
 function FolderRow({
   label,
@@ -233,7 +304,7 @@ function General() {
       </Group>
       <Group title="Saving">
         <Row label="Back up unsaved work every" hint="Used to recover your work if the app or PC stops unexpectedly.">
-          <Select
+          <Pick
             label="Autosave interval"
             value={autosave}
             onChange={setAutosave}
@@ -264,7 +335,7 @@ function General() {
       </Group>
       <Group title="Links">
         <Row label="Download quality" hint="Picked first in the link dialog; you can change it per download.">
-          <Select
+          <Pick
             label="Link download quality"
             value={quality}
             onChange={setLinkQuality}
@@ -340,7 +411,7 @@ function Performance() {
           </Button>
         </Row>
         <Row label="Keep the cache under" hint="Checked when the app starts; the media used longest ago goes first.">
-          <Select
+          <Pick
             label="Cache size limit"
             value={limit}
             onChange={setLimit}
@@ -510,7 +581,7 @@ export function ShortcutSheet({ onClose }: { onClose: () => void }) {
       footer={
         <>
           <span className="mr-auto self-center text-[11px] text-subtle">
-            Press <Kbd>?</Kbd> or <Kbd>F1</Kbd> any time to see this again.
+            Press <Kbd>?</Kbd> or <Kbd>F1</Kbd> any time to see this again. Click a shortcut to change it.
           </span>
           <Button variant="primary" onClick={onClose}>
             Close
@@ -518,7 +589,7 @@ export function ShortcutSheet({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <ShortcutList columns={2} />
+      <ShortcutList columns={2} editable />
     </Modal>
   );
 }

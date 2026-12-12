@@ -453,8 +453,8 @@ function checkFrames() {
     `frames: double-click positions the video inside the window (move, zoom with dots off the corners, the hidden part greyed), no OK button, clicking away sets it and then a drag moves the whole window (${JSON.stringify(ct)})`,
   );
   check(
-    m.drawAway?.before === true && m.drawAway.done === false && m.drawAway.after === false,
-    `frames: the draw-speakers screen has no Done button and clicking away finishes it (${JSON.stringify(m.drawAway)})`,
+    m.drawAway?.before === true && m.drawAway.done === true && m.drawAway.after === false,
+    `frames: the draw-speakers screen has a floating Done drawing button and clicking away finishes it too (${JSON.stringify(m.drawAway)})`,
   );
   const et = m.edgeTransitions;
   check(
@@ -466,14 +466,14 @@ function checkFrames() {
     nl &&
       nl.shown.layer &&
       !nl.shown.sound &&
-      nl.onRow.sound &&
+      !nl.onRow.sound &&
       nl.after.video === nl.before.video + 1 &&
       nl.after.audio === nl.before.audio + 1 &&
       nl.after.topItems === 1 &&
       nl.after.lastAudioItems === 1 &&
       nl.ghostGone &&
       !nl.after.mixed,
-    `frames: dragging media shows one new-layer row; on it the sound's own row appears, and the drop fills both without mixing picture and sound (${JSON.stringify(nl)})`,
+    `frames: dragging media shows one new row only, and the drop fills a new picture row and a new sound row without mixing them (${JSON.stringify(nl)})`,
   );
   const sc = m.sourceCircle;
   check(
@@ -728,6 +728,75 @@ function checkUi() {
   check(
     !!mo && [mo.closing, mo.opening].every((m) => m.width > 200 && m.at < m.rail && m.at + m.width > m.rail),
     `ui: the library slides out to the left and back in from it (${JSON.stringify(mo)})`,
+  );
+  const shl = u.tools?.shorts;
+  check(
+    !!shl &&
+      shl.enabled &&
+      shl.b.n === shl.a.n + 1 &&
+      shl.b.id === shl.a.id &&
+      !shl.made.range &&
+      shl.made.items > 0 &&
+      shl.made.dur <= shl.to - shl.from &&
+      shl.made.dur >= shl.to - shl.from - 100000,
+    `ui: Create short on the timeline makes a short from the part between the anchors and stays on the short you were on (${JSON.stringify(shl)})`,
+  );
+  check(
+    !!shl && shl.rows.count >= 2 && !shl.rows.clipWords && shl.rows.play === shl.rows.count,
+    `ui: the Shorts list shows no clip count and each short has a play button (${JSON.stringify(shl?.rows)})`,
+  );
+  check(
+    !!shl && shl.c.items === shl.b.items + shl.made.items && shl.c.effects === shl.b.effects + shl.made.effects && shl.c.sel > 0,
+    `ui: a short dragged onto the timeline brings its clips and their effects, and leaves what was there (${JSON.stringify([shl?.b, shl?.c, shl?.made])})`,
+  );
+  check(
+    !!shl && shl.playing && shl.paused && shl.d.n === shl.a.n && shl.d.items === shl.a.items,
+    `ui: a short's play button plays it and pauses it, and undo takes the new short and the dropped clips away (${JSON.stringify([shl?.playing, shl?.paused, shl?.a, shl?.d])})`,
+  );
+  const v2 = u.tools?.v2;
+  check(
+    !!v2 && v2.frame.sizeBoxes === 2 && v2.frame.topBoxes === 0 && v2.frame.switches === 3 && !v2.frame.labelCut,
+    `ui: Frame properties has its own width and height boxes and three guide switches, and the top bar has none (${JSON.stringify(v2?.frame)})`,
+  );
+  check(
+    !!v2 && v2.guideDrawn === true && v2.guideGone === true,
+    'ui: a guide switch draws its lines on the preview and switching it off removes them',
+  );
+  check(
+    !!v2 && v2.anchors?.start === 1e6 && v2.anchors?.end === 3e6,
+    `ui: In and Out move the yellow anchors to the playhead (${JSON.stringify(v2?.anchors)})`,
+  );
+  check(
+    !!v2 && v2.rowHandles >= 1 && v2.rowHeights?.hi === 180 && v2.rowHeights?.lo === 30,
+    `ui: every timeline row has a handle to change its height, kept between the smallest and largest (${JSON.stringify([v2?.rowHandles, v2?.rowHeights])})`,
+  );
+  check(
+    !!v2 &&
+      v2.a11y?.cvd === 'mono' &&
+      v2.a11y.contrast === 'true' &&
+      v2.a11y.motion === 'true' &&
+      v2.a11y.ring === 'true' &&
+      v2.a11y.clip === '#e3e3e3' &&
+      v2.a11y.zoom === 'function',
+    `ui: the accessibility choices reach the page (${JSON.stringify(v2?.a11y)})`,
+  );
+  check(
+    !!v2 && v2.guide?.open && v2.guide.topics >= 8 && v2.guide.cards >= 4 && v2.guideTopic === true,
+    `ui: Help has a product guide with topics and cards (${JSON.stringify([v2?.guide, v2?.guideTopic])})`,
+  );
+  check(
+    !!v2 &&
+      v2.dropText?.count === v2.dropText?.before + 1 &&
+      Math.abs(v2.dropText.x - 0.25) < 0.03 &&
+      Math.abs(v2.dropText.y - 0.75) < 0.03,
+    `ui: a text tile dragged onto the preview lands where it is let go (${JSON.stringify(v2?.dropText)})`,
+  );
+  check(
+    !!v2 &&
+      Array.isArray(v2.emptyScroll) &&
+      v2.emptyScroll.length === 2 &&
+      v2.emptyScroll.every((e) => e.left > 0 && e.heads >= 1 && e.headsOk && e.lanesOk),
+    `ui: scrolling an empty timeline to the right keeps the row labels in place and the row lines running to the edge (${JSON.stringify(v2?.emptyScroll)})`,
   );
   const zm = u.tools?.zoom;
   check(
@@ -1507,7 +1576,7 @@ if (!goldenOnly) {
   const s = report.settings;
   if (s) {
     check(
-      s.sections?.join(',') === 'General,Performance,Link tools,Updates,Shortcuts,About' && !!s.cacheText && s.tools >= 2,
+      s.sections?.join(',') === 'General,Accessibility,Performance,Link tools,Updates,About' && !!s.cacheText && s.tools >= 2,
       `settings: opened with Ctrl+, (${s.sections?.join(', ')}); cache "${s.cacheText}"; ${s.tools} tool rows`,
     );
     check(

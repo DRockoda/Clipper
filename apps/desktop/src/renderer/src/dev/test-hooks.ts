@@ -4,7 +4,10 @@ import * as core from '@clipper/core';
 import { encodeWav, mixAudio, renderStill } from '../engine/short-exporter';
 import { exportResolver } from '../engine/source-short';
 import * as content from '../state/content';
+import * as accessibility from '../state/accessibility';
 import * as editor from '../state/editor';
+import * as guides from '../state/guides';
+import * as rowHeights from '../editor/timeline/row-heights';
 import * as exports from '../state/exports';
 import * as layoutEdit from '../state/layout-edit';
 import * as masks from '../state/masks';
@@ -29,6 +32,9 @@ export function exposeTestHooks(): void {
   };
   (window as unknown as { __clipperTest: unknown }).__clipperTest = {
     core,
+    accessibility,
+    guides,
+    rowHeights,
     content,
     editor,
     exports,

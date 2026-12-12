@@ -1,4 +1,4 @@
-import { cn, InfoTip } from '@clipper/ui';
+import { cn, InfoTip, Select } from '@clipper/ui';
 import { useEffect, useRef, useState } from 'react';
 import { NumberField } from './common';
 import { ColorField, SliderRow, SwitchRow } from './controls';
@@ -93,7 +93,7 @@ function Control({ field, value, onChange, onStart }: FieldEditorProps) {
     case 'select': {
       const options = field.options ?? [];
       return (
-        <select
+        <Select
           aria-label={field.label}
           className={cn(INPUT, 'h-8 text-xs')}
           value={String(value ?? '')}
@@ -104,7 +104,7 @@ function Control({ field, value, onChange, onStart }: FieldEditorProps) {
               {o.label}
             </option>
           ))}
-        </select>
+        </Select>
       );
     }
     case 'toggle':

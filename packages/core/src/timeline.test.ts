@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createShort } from './project';
+import { createShort, createTrack, newAudioItem, newVideoItem } from './project';
 import type { MediaAsset, Short } from './schema/project';
 import {
   activeVisuals,
@@ -13,11 +13,13 @@ import {
   copyItems,
   expandLinked,
   findItem,
+  freshTracks,
   insertClip,
   itemEnd,
   linkItems,
   moveItems,
   pasteItems,
+  placeShort,
   removeItems,
   rippleDelete,
   shortDuration,
@@ -449,5 +451,55 @@ describe('the anchors as a range (nothing is deleted)', () => {
     expect(odd.range).toBeUndefined();
     const tight = withRange(short, 5 * S, 5 * S);
     expect(shortRange(tight).end).toBeGreaterThan(shortRange(tight).start);
+  });
+});
+
+describe('shorts inside shorts', () => {
+  const clip = (start: number, duration: number) => newVideoItem({ mediaId: 'm', start, duration, sourceIn: 0 });
+  const base = (): Short => {
+    const s = createShort('Base');
+    return { ...s, tracks: [createTrack('video', 'V1'), createTrack('audio', 'A1')] };
+  };
+
+  it('freshTracks gives every row, clip and transition a new id and keeps transitions joined to their clips', () => {
+    const a = clip(0, 1e6);
+    const b = clip(1e6, 1e6);
+    const track = {
+      ...createTrack('video', 'V1'),
+      items: [a, b],
+      transitions: [{ id: 't', type: 'fade', fromId: a.id, toId: b.id, duration: 1e5, alignment: 'center' as const, params: {} }],
+    };
+    const [copy] = freshTracks([track]);
+    expect(copy!.id).not.toBe(track.id);
+    expect(copy!.items.map((i) => i.id)).not.toContain(a.id);
+    expect(copy!.transitions).toHaveLength(1);
+    expect(copy!.transitions[0]!.fromId).toBe(copy!.items[0]!.id);
+    expect(copy!.transitions[0]!.toId).toBe(copy!.items[1]!.id);
+  });
+
+  it('placeShort puts the clips on free rows from the given time and leaves what is there alone', () => {
+    const target = base();
+    const existing = clip(0, 2e6);
+    target.tracks[0] = { ...target.tracks[0]!, items: [existing] };
+    const source = base();
+    source.tracks[0] = { ...source.tracks[0]!, items: [clip(0, 1e6)] };
+    const { short, ids } = placeShort(target, source, 5e5);
+    // The first row is busy at 0.5 s, so the clip goes on a new row on top; the old clip is untouched.
+    expect(short.tracks.filter((t) => t.kind === 'video')).toHaveLength(2);
+    expect(short.tracks[0]!.items).toEqual([existing]);
+    expect(ids).toHaveLength(1);
+    const placed = short.tracks.flatMap((t) => t.items).find((i) => i.id === ids[0])!;
+    expect(placed.start).toBe(5e5);
+  });
+
+  it('placeShort uses a free row when there is one, and a row of a kind the target lacks is added', () => {
+    const target = { ...base(), tracks: [createTrack('video', 'V1')] };
+    const source = base();
+    source.tracks[0] = { ...source.tracks[0]!, items: [clip(0, 1e6)] };
+    source.tracks[1] = { ...source.tracks[1]!, items: [{ ...newAudioItem({ mediaId: 'm', start: 0, duration: 1e6, sourceIn: 0 }) }] };
+    const { short } = placeShort(target, source, 0);
+    expect(short.tracks.map((t) => t.kind)).toEqual(['video', 'audio']);
+    expect(short.tracks[0]!.items).toHaveLength(1);
+    expect(short.tracks[1]!.items).toHaveLength(1);
   });
 });

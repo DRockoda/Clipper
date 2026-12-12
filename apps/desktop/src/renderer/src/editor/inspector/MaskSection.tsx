@@ -13,7 +13,7 @@ import {
   type MaskMode,
   type VideoItem,
 } from '@clipper/core';
-import { Button, cn, IconButton, Toggle, InfoTip, Menu, MenuContent, MenuItem, MenuTrigger } from '@clipper/ui';
+import { Button, cn, IconButton, Toggle, InfoTip, Menu, MenuContent, MenuItem, MenuTrigger, Select } from '@clipper/ui';
 import { Copy, Plus, Trash2 } from 'lucide-react';
 import {
   armMaskTool,
@@ -131,7 +131,7 @@ function MaskControls({ item, mask }: { item: VideoItem; mask: Mask }) {
     <div className="space-y-2 pt-1">
       <label className="flex h-7 items-center gap-2 rounded-lg bg-surface-3 pl-2 text-xs">
         <span className="shrink-0 text-subtle">Mode</span>
-        <select
+        <Select
           className="h-full min-w-0 flex-1 bg-transparent pr-1 text-right text-text outline-none"
           value={mask.mode}
           title={MASK_MODES.find((m) => m.mode === mask.mode)?.hint}
@@ -142,7 +142,7 @@ function MaskControls({ item, mask }: { item: VideoItem; mask: Mask }) {
               {m.label}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <div className="grid grid-cols-2 gap-x-1.5 gap-y-1">
         <Toggle checked={mask.invert} onChange={(invert) => change('Invert mask', { invert })} label="Invert" className="h-7">

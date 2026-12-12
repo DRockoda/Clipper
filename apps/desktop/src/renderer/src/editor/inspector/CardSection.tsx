@@ -87,6 +87,7 @@ function ShapeSettings({
       <SwitchRow label="Filled" checked={data['filled'] === true} onChange={(v) => set('filled', 'fill', v, true)} />
       {data['filled'] === true && (
         <ColorField
+          gradient
           label="Fill colour"
           value={String(data['fill'])}
           onStart={onStart}
@@ -105,6 +106,7 @@ function ShapeSettings({
       />
       {(number('outline') > 0 || data['filled'] !== true) && (
         <ColorField
+          gradient
           label="Outline colour"
           value={String(data['outlineColor'])}
           onStart={onStart}

@@ -2,7 +2,7 @@ import { mainSlotOf, type Short, type SlotValue, type SlotValues, type Template 
 import { Button, InfoTip } from '@clipper/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { swapPresetTheme, themeOfTemplate, type PresetTheme } from '../../state/preset-theme';
-import { updateShort, useEditor } from '../../state/editor';
+import { useEditor } from '../../state/editor';
 import {
   canvasBlurOf,
   canvasClipKinds,
@@ -83,19 +83,8 @@ function NoCanvasOptions({ short }: { short: Short }) {
           onChange={(patch, final) => edit.change('Background blur', (s) => withCanvasBlur(s, patch), final)}
         />
       )}
-      <ColorField
-        label="Canvas colour"
-        value={short.canvas.background}
-        onChange={(value) =>
-          fill === 'color'
-            ? setCanvasFill('color', value)
-            : updateShort(short.id, 'Canvas colour', (s) => ({ ...s, canvas: { ...s.canvas, background: value } }))
-        }
-      />
-      {fill !== 'color' && (
-        <Button size="sm" variant="secondary" onClick={() => setCanvasFill('color')}>
-          Use the colour
-        </Button>
+      {fill === 'color' && (
+        <ColorField gradient label="Canvas colour" value={short.canvas.background} onChange={(value) => setCanvasFill('color', value)} />
       )}
     </div>
   );

@@ -77,13 +77,18 @@ import {
   toggleLinkSelection,
   updateShort,
   useEditor,
+  addShortToTimeline,
 } from '../../state/editor';
 import { setPosition, shortTime, usePlayback } from '../../state/playback';
 import { MarkerEditor } from './MarkerEditor';
+import { useRowHeights } from './row-heights';
 import {
   EFFECT_DRAG_TYPE,
   EFFECT_PRESET_DRAG_TYPE,
+  ADD_DRAG_TYPE,
   FILTER_DRAG_TYPE,
+  SHORT_DRAG_TYPE,
+  takeAddDrop,
   SOUND_EFFECT_DRAG_TYPE,
   SOUND_FILTER_DRAG_TYPE,
   TRANSITION_DRAG_TYPE,
@@ -95,7 +100,7 @@ import { openContextMenu } from '../ContextMenu';
 import { addTrack, clipMenu, laneMenu, trackMenu } from './menus';
 import { popOutMaskArea, useMaskUi } from '../../state/masks';
 import { rulerLabel, rulerTicks } from './ruler';
-import { TimelineScrollbar, type OverviewBar } from './TimelineScrollbar';
+import { TimelineScrollbar } from './TimelineScrollbar';
 import { PlayheadFlag, ShortAnchors, type AnchorDrag, type AnchorEdge } from './RulerHandles';
 import { CLIP_COLORS, CLIP_INKS, TimelineItemView } from './TimelineItem';
 import { DrawTools } from './DrawTools';
@@ -104,6 +109,8 @@ const HEADER_W = 112;
 const RULER_H = 40;
 const VIDEO_LANE_H = 56;
 const AUDIO_LANE_H = 44;
+/** The empty row at the bottom that holds the "+". */
+const ADD_ROW_H = 30;
 /** Distance from a clip edge (px) that grabs the edge for trimming. */
 const EDGE_PX = 6;
 /** Distance from a transition's edge (px) that grabs it to change its length. */
@@ -266,29 +273,32 @@ function TimelineBody({ short }: { short: Short }) {
   const mediaById = useMemo(() => new Map((media ?? []).map((m) => [m.id, m])), [media]);
   const spans = useMemo(() => transitionSpans(short), [short]);
 
+  const rowHeights = useRowHeights((s) => s.heights);
   const lanes = useMemo<Lane[]>(() => {
     const out: Lane[] = [];
     let top = 0;
     const video = tracksOfKind(short, 'video');
-    if (mediaDrag) {
+    // One empty row takes the drop: on top for media with a picture, at the bottom for sound alone. The app sorts the rest out.
+    if (mediaDrag && mediaDrag !== 'sound') {
       out.push({ track: ghostTrack('video'), index: -1, laneOfKind: video.length, top, height: VIDEO_LANE_H, ghost: 'layer' });
       top += VIDEO_LANE_H;
     }
     for (let i = video.length - 1; i >= 0; i--) {
-      out.push({ track: video[i]!.track, index: video[i]!.index, laneOfKind: i, top, height: VIDEO_LANE_H });
-      top += VIDEO_LANE_H;
+      const height = rowHeights[video[i]!.track.id] ?? VIDEO_LANE_H;
+      out.push({ track: video[i]!.track, index: video[i]!.index, laneOfKind: i, top, height });
+      top += height;
     }
     tracksOfKind(short, 'audio').forEach(({ track, index }, i) => {
-      out.push({ track, index, laneOfKind: i, top, height: AUDIO_LANE_H });
-      top += AUDIO_LANE_H;
+      const height = rowHeights[track.id] ?? AUDIO_LANE_H;
+      out.push({ track, index, laneOfKind: i, top, height });
+      top += height;
     });
-    // On the new-layer row, media with sound also shows the new audio row its sound will go on.
-    if (mediaDrag && mediaDrag !== 'picture' && overGhost) {
+    if (mediaDrag === 'sound') {
       const audioCount = tracksOfKind(short, 'audio').length;
       out.push({ track: ghostTrack('audio'), index: -1, laneOfKind: audioCount, top, height: AUDIO_LANE_H, ghost: 'sound' });
     }
     return out;
-  }, [short, mediaDrag, overGhost]);
+  }, [short, mediaDrag, rowHeights]);
   const lanesHeight = lanes.reduce((h, l) => h + l.height, 0);
 
   // A short fits its length the first time it's shown with content; after that it keeps its zoom.
@@ -301,6 +311,11 @@ function TimelineBody({ short }: { short: Short }) {
   useEffect(() => {
     if (hasContent) zoomByShort.set(short.id, pxPerSec);
   }, [short.id, pxPerSec, hasContent]);
+
+  // Another short starts at its beginning, not where the last one was scrolled to.
+  useLayoutEffect(() => {
+    if (scrollerRef.current) scrollerRef.current.scrollLeft = 0;
+  }, [short.id]);
 
   // Track scroll position / viewport for culling, auto-scroll and zoom anchoring.
   useEffect(() => {
@@ -722,6 +737,19 @@ function TimelineBody({ short }: { short: Short }) {
       }
       return;
     }
+    if (e.dataTransfer.types.includes(ADD_DRAG_TYPE)) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      setDropX(toContent(e).x);
+      return;
+    }
+    if (e.dataTransfer.types.includes(SHORT_DRAG_TYPE)) {
+      // A short from the Shorts list: a line shows where its clips will start.
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      setDropX(toContent(e).x);
+      return;
+    }
     if (!e.dataTransfer.types.includes(MEDIA_DRAG_TYPE)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
@@ -805,6 +833,19 @@ function TimelineBody({ short }: { short: Short }) {
       if (id) select([id], { linked: false });
       return;
     }
+    if (e.dataTransfer.types.includes(ADD_DRAG_TYPE)) {
+      // Text or a graphic dropped on the timeline starts where it is let go.
+      e.preventDefault();
+      takeAddDrop()?.({ time: snapFrame(timeAt(toContent(e).x)) });
+      return;
+    }
+    const shortId = e.dataTransfer.getData(SHORT_DRAG_TYPE);
+    if (shortId) {
+      e.preventDefault();
+      setMode('timeline');
+      addShortToTimeline(shortId, snapFrame(timeAt(toContent(e).x)));
+      return;
+    }
     const mediaId = e.dataTransfer.getData(MEDIA_DRAG_TYPE);
     const asset = mediaById.get(mediaId);
     const range = mediaId ? sourceSelection(mediaId) : null;
@@ -874,7 +915,8 @@ function TimelineBody({ short }: { short: Short }) {
 
   const ticks = rulerTicks(pxPerSec);
   const firstTick = Math.floor(view.left / pxPerSec / ticks.minor) * ticks.minor;
-  const lastTick = (view.left + view.width) / pxPerSec;
+  // Never past the end of the content: ruler marks out there would let the timeline scroll on for ever, past its row labels.
+  const lastTick = Math.min((view.left + view.width) / pxPerSec, contentWidth / pxPerSec);
   const tickEls: React.ReactNode[] = [];
   for (let t = firstTick, n = 0; t <= lastTick && n < 2000; t += ticks.minor, n++) {
     const isMajor = Math.abs(t / ticks.major - Math.round(t / ticks.major)) < 1e-6;
@@ -894,14 +936,6 @@ function TimelineBody({ short }: { short: Short }) {
     setScrubbing(false);
   };
   const viewLeft = view.left;
-  const overview: OverviewBar[] = lanes.flatMap((lane, row) =>
-    lane.track.items.map((it) => ({
-      left: (it.start / 1e6) * pxPerSec,
-      right: (itemEnd(it) / 1e6) * pxPerSec,
-      row,
-      kind: it.type === 'text' ? ('text' as const) : lane.track.kind,
-    })),
-  );
   const viewRight = view.left + view.width - HEADER_W;
 
   return (
@@ -923,7 +957,10 @@ function TimelineBody({ short }: { short: Short }) {
         onDrop={onDrop}
         onContextMenu={onContextMenu}
       >
-        <div className="relative" style={{ width: HEADER_W + contentWidth, height: RULER_H + lanesHeight + 24 }}>
+        <div
+          className="relative overflow-x-clip"
+          style={{ width: HEADER_W + contentWidth, height: RULER_H + lanesHeight + ADD_ROW_H + 24 }}
+        >
           {/* Ruler */}
           <div className="sticky top-0 z-20 flex" style={{ height: RULER_H }}>
             <div
@@ -931,7 +968,6 @@ function TimelineBody({ short }: { short: Short }) {
               style={{ width: HEADER_W }}
             >
               <span className="tabular font-mono text-[11px] font-semibold text-text">{formatTimecode(time, fps)}</span>
-              <AddRowButton short={short} />
             </div>
             <div
               className="relative flex-1 cursor-pointer border-b border-border bg-surface"
@@ -1038,7 +1074,7 @@ function TimelineBody({ short }: { short: Short }) {
           {/* Lanes */}
           {lanes.map((lane) =>
             lane.ghost ? (
-              <GhostRow key={lane.track.id} lane={lane} media={mediaDrag ?? 'both'} active={overGhost} />
+              <GhostRow key={lane.track.id} lane={lane} active={overGhost} />
             ) : (
               <div key={lane.track.id} className="flex" style={{ height: lane.height }}>
                 <TrackHeader short={short} lane={lane} />
@@ -1048,6 +1084,7 @@ function TimelineBody({ short }: { short: Short }) {
                     (dropCut?.trackIndex === lane.index || lane.track.items.some((i) => i.id === dropClip)) &&
                       'bg-highlight-soft shadow-[inset_0_0_0_1px_var(--highlight),inset_0_0_18px_var(--highlight-soft)]',
                   )}
+                  data-lane
                   data-lane-drop={dropCut?.trackIndex === lane.index || lane.track.items.some((i) => i.id === dropClip) || undefined}
                   onPointerDown={onLanesPointerDown}
                   onPointerMove={onLanesPointerMove}
@@ -1106,6 +1143,7 @@ function TimelineBody({ short }: { short: Short }) {
               </div>
             ),
           )}
+          {!mediaDrag && <AddRow short={short} />}
 
           {/* Overlays (in content coordinates, offset by the header) */}
           <div className="pointer-events-none absolute top-0 bottom-0 z-10" style={{ left: HEADER_W, right: 0 }}>
@@ -1152,11 +1190,6 @@ function TimelineBody({ short }: { short: Short }) {
         viewLeft={view.left}
         viewWidth={Math.max(1, view.width - HEADER_W)}
         inset={HEADER_W}
-        bars={overview}
-        rows={lanes.length}
-        rangeLeft={(shownRange.start / 1e6) * pxPerSec}
-        rangeRight={(shownRange.end / 1e6) * pxPerSec}
-        playhead={playheadX}
         onScroll={(left) => {
           if (scrollerRef.current) scrollerRef.current.scrollLeft = left;
         }}
@@ -1171,20 +1204,9 @@ function TimelineBody({ short }: { short: Short }) {
   );
 }
 
-/** The empty rows that show while media is dragged: let go on them to put it on rows of its own. */
-function GhostRow({ lane, media, active }: { lane: Lane; media: DraggedMedia; active: boolean }) {
+/** The empty row that shows while media is dragged: let go on it to put the media on a row of its own. */
+function GhostRow({ lane, active }: { lane: Lane; active: boolean }) {
   const layer = lane.ghost === 'layer';
-  const text = !layer
-    ? media === 'both'
-      ? 'Its sound goes here, on a new audio row'
-      : 'The sound goes here, on a new audio row'
-    : !active
-      ? 'Drop here to add it on a new layer'
-      : media === 'both'
-        ? 'The video goes here, on a new layer, and its sound on the new audio row below'
-        : media === 'picture'
-          ? 'It goes here, on a new layer above the others'
-          : 'Sound only: it goes on the new audio row below';
   return (
     <div className={cn('flex bg-surface', !layer && 'sticky bottom-0 z-10')} style={{ height: lane.height }} data-ghost-row={lane.ghost}>
       <div
@@ -1192,7 +1214,7 @@ function GhostRow({ lane, media, active }: { lane: Lane; media: DraggedMedia; ac
         style={{ width: HEADER_W }}
       >
         <Plus size={12} />
-        {layer ? 'New layer' : 'New audio'}
+        New row
       </div>
       <div
         className={cn(
@@ -1200,7 +1222,7 @@ function GhostRow({ lane, media, active }: { lane: Lane; media: DraggedMedia; ac
           active ? 'border-accent bg-accent-soft text-text' : 'border-accent/50 bg-accent/5 text-muted',
         )}
       >
-        {text}
+        {active ? 'Let go to add it here' : 'Drop here to add it on a new row'}
       </div>
     </div>
   );
@@ -1213,9 +1235,10 @@ function TrackHeader({ short, lane }: { short: Short; lane: Lane }) {
   return (
     <div
       data-track-id={t.id}
-      className="sticky left-0 z-10 flex shrink-0 items-center gap-0.5 border-r border-b border-border bg-surface px-2"
+      className="group/head sticky left-0 z-10 flex shrink-0 items-center gap-0.5 border-r border-b border-border bg-surface px-2"
       style={{ width: HEADER_W }}
     >
+      <RowResizer trackId={t.id} height={lane.height} />
       <span
         className="mr-0.5 inline-flex h-5 min-w-7 items-center justify-center rounded-md px-1.5 text-[10px] font-bold"
         style={
@@ -1258,25 +1281,33 @@ function TrackHeader({ short, lane }: { short: Short; lane: Lane }) {
   );
 }
 
-/** The "+" beside the timecode: a new video layer or audio row. */
-function AddRowButton({ short }: { short: Short }) {
+/** The empty row at the very bottom: its "+" adds a new video layer or audio row. */
+function AddRow({ short }: { short: Short }) {
   return (
-    <Menu>
-      <MenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="Add a row"
-          title="Add a row"
-          className="ml-auto grid size-6 shrink-0 place-items-center rounded-md border border-border-strong text-text hover:bg-primary hover:text-on-primary"
-        >
-          <Plus size={13} aria-hidden />
-        </button>
-      </MenuTrigger>
-      <MenuContent>
-        <MenuItem onSelect={() => addTrack(short.id, 'video')}>New video layer</MenuItem>
-        <MenuItem onSelect={() => addTrack(short.id, 'audio')}>New audio row</MenuItem>
-      </MenuContent>
-    </Menu>
+    <div className="flex" style={{ height: ADD_ROW_H }} data-add-row>
+      <div
+        className="sticky left-0 z-10 flex shrink-0 items-center border-r border-b border-border bg-surface px-2"
+        style={{ width: HEADER_W }}
+      >
+        <Menu>
+          <MenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Add a row"
+              title="Add a row"
+              className="grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-accent-soft hover:text-accent-text"
+            >
+              <Plus size={14} aria-hidden />
+            </button>
+          </MenuTrigger>
+          <MenuContent>
+            <MenuItem onSelect={() => addTrack(short.id, 'video')}>New video layer</MenuItem>
+            <MenuItem onSelect={() => addTrack(short.id, 'audio')}>New audio row</MenuItem>
+          </MenuContent>
+        </Menu>
+      </div>
+      <div className="flex-1 border-b border-border" />
+    </div>
   );
 }
 
@@ -1389,5 +1420,35 @@ function TimelineToolbar({ short }: { short: Short }) {
         Fit
       </button>
     </div>
+  );
+}
+
+/** The edge at the bottom of a row's label: drag it up or down to make the row shorter or taller. */
+function RowResizer({ trackId, height }: { trackId: string; height: number }) {
+  return (
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Drag to change the height of this row"
+      title="Drag to change the height of this row"
+      data-row-resizer
+      className="absolute inset-x-0 -bottom-0.5 z-20 h-1.5 cursor-row-resize hover:bg-highlight/60 active:bg-highlight"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        const y0 = e.clientY;
+        const move = (ev: PointerEvent): void => useRowHeights.getState().set(trackId, height + ev.clientY - y0);
+        const up = (): void => {
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerup', up);
+          el.removeEventListener('pointercancel', up);
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+      }}
+    />
   );
 }

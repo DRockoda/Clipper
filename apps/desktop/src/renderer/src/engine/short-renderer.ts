@@ -14,6 +14,8 @@ import {
   type TrackVisual,
   type Transform,
   type VideoItem,
+  firstColour,
+  parseGradient,
 } from '@clipper/core';
 import {
   Compositor,
@@ -99,7 +101,12 @@ export class ShortRenderer {
         tracks.push({ layer: (layer ?? next)! });
       }
     }
-    this.composer.compose(tracks, parseColor(short.canvas.background));
+    const gradient = parseGradient(short.canvas.background);
+    this.composer.compose(
+      tracks,
+      parseColor(firstColour(short.canvas.background)),
+      gradient ? { from: parseColor(gradient.from), to: parseColor(gradient.to), angle: gradient.angle } : undefined,
+    );
     if (n % 60 === 0) this.collect(n);
   }
 
