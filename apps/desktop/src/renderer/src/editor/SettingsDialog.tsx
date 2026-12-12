@@ -1,8 +1,8 @@
 import { PATTERN_TOKENS } from '@clipper/core';
-import { Badge, Button, cn, Kbd, ProgressBar, Toggle, Select } from '@clipper/ui';
+import { Badge, Button, cn, Kbd, ProgressBar, Select, Slider, Toggle } from '@clipper/ui';
 import { Check, Copy, FolderOpen, RefreshCw } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
-import type { AppFolder, AppInfo, CacheInfo, ThemeSource } from '../../../shared/ipc';
+import { useEffect, useRef, useState } from 'react';
+import type { AppFolder, AppInfo, CacheInfo, SystemInfo, ThemeSource } from '../../../shared/ipc';
 import type { Settings } from '../../../shared/settings';
 import { checkContentNow, useContent } from '../state/content';
 import { useEditor } from '../state/editor';
@@ -10,24 +10,29 @@ import { setQuality, usePlayback, type PlaybackQuality } from '../state/playback
 import { updateSettings, useServices } from '../state/services';
 import { useApp } from '../store';
 import { Modal, Segmented } from './common';
+import { Group, Pick, Row } from './settings-ui';
 import { DEFAULT_COMBOS, SHORTCUT_GROUPS } from './shortcut-list';
 import { setAccessibility, useAccessibility, type Accessibility, type ColourVision } from '../state/accessibility';
+import { LANGUAGES, setLanguage, useLanguage, useT, type Language } from '../state/i18n';
 import { comboOfEvent, normalizeCombo } from './shortcut-map';
 
-type Section = 'general' | 'accessibility' | 'performance' | 'tools' | 'updates' | 'about';
+type Section = 'general' | 'accessibility' | 'performance' | 'updates' | 'about';
 
 const SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'accessibility', label: 'Accessibility' },
   { id: 'performance', label: 'Performance' },
-  { id: 'tools', label: 'Link tools' },
   { id: 'updates', label: 'Updates' },
   { id: 'about', label: 'About' },
 ];
 
 /** Settings (SPEC §6.15): one dialog, a section list on the left. Changes apply at once. */
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
-  const [section, setSection] = useState<Section>(() => (localStorage.getItem('clipper.settingsSection') as Section | null) ?? 'general');
+  const t = useT();
+  const [section, setSection] = useState<Section>(() => {
+    const saved = localStorage.getItem('clipper.settingsSection') as Section | null;
+    return SECTIONS.some((x) => x.id === saved) ? saved! : 'general';
+  });
   const choose = (s: Section): void => {
     setSection(s);
     localStorage.setItem('clipper.settingsSection', s);
@@ -44,7 +49,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="-mx-4 -my-3 flex h-[min(560px,70vh)]">
-        <nav className="w-40 shrink-0 border-r border-border p-2" aria-label="Settings sections">
+        <nav className="w-36 shrink-0 border-r border-border p-2 sm:w-40" aria-label="Settings sections">
           {SECTIONS.map((s) => (
             <button
               key={s.id}
@@ -56,7 +61,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 section === s.id ? 'bg-surface-3 text-text' : 'text-muted hover:bg-surface-2 hover:text-text',
               )}
             >
-              {s.label}
+              {t(s.label)}
             </button>
           ))}
         </nav>
@@ -64,7 +69,6 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           {section === 'general' && <General />}
           {section === 'accessibility' && <AccessibilitySettings />}
           {section === 'performance' && <Performance />}
-          {section === 'tools' && <Tools />}
           {section === 'updates' && <Updates />}
           {section === 'about' && <About />}
         </div>
@@ -74,60 +78,6 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
 }
 
 // ------------------------------------------------------------------ building blocks
-
-function Group({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
-  return (
-    <section className="mb-6 last:mb-0">
-      <div className="mb-2 flex items-center gap-2">
-        <h3 className="flex-1 text-[11px] font-semibold tracking-wide text-subtle uppercase">{title}</h3>
-        {action}
-      </div>
-      <div className="divide-y divide-border rounded-lg border border-border bg-surface-2/40">{children}</div>
-    </section>
-  );
-}
-
-function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-4 px-3 py-2.5">
-      <div className="min-w-0 flex-1">
-        <div className="text-xs text-text">{label}</div>
-        {hint && <div className="mt-0.5 text-[11px] leading-snug text-subtle">{hint}</div>}
-      </div>
-      <div className="flex shrink-0 items-center gap-1.5">{children}</div>
-    </div>
-  );
-}
-
-function Pick<T extends string | number>({
-  value,
-  options,
-  onChange,
-  label,
-}: {
-  value: T;
-  options: Array<{ value: T; label: string }>;
-  onChange: (v: T) => void;
-  label: string;
-}) {
-  return (
-    <Select
-      aria-label={label}
-      className="h-7 rounded-md border border-border bg-surface-2 px-2 text-xs text-text outline-none"
-      value={String(value)}
-      onChange={(e) => {
-        const picked = options.find((o) => String(o.value) === e.target.value);
-        if (picked) onChange(picked.value);
-      }}
-    >
-      {options.map((o) => (
-        <option key={String(o.value)} value={String(o.value)}>
-          {o.label}
-        </option>
-      ))}
-    </Select>
-  );
-}
 
 const openFolder = (folder: AppFolder): void => void window.clipper.app.openFolder(folder).catch(() => undefined);
 
@@ -164,28 +114,37 @@ function useSetting<K extends keyof Settings>(key: K): [Settings[K], (v: Setting
 const CVD_OPTIONS: Array<{ value: ColourVision; label: string; hint: string }> = [
   { value: 'none', label: 'Standard colours', hint: 'The usual look.' },
   {
-    value: 'red-green',
-    label: 'Red-green safe',
-    hint: 'For red-green colour blindness (protanopia and deuteranopia): blues, oranges and teals that stay apart.',
+    value: 'protanopia',
+    label: 'Protanopia (red-blind)',
+    hint: 'Reds are hard to see. Colours are shifted so reds, greens and browns stay apart.',
   },
   {
-    value: 'blue-yellow',
-    label: 'Blue-yellow safe',
-    hint: 'For blue-yellow colour blindness (tritanopia): pinks, greens and greys that stay apart.',
+    value: 'deuteranopia',
+    label: 'Deuteranopia (green-blind)',
+    hint: 'Greens are hard to see. Colours are shifted so greens, reds and oranges stay apart.',
   },
-  { value: 'mono', label: 'Greys only', hint: 'No colour at all on the timeline: clips differ by their names and shapes.' },
+  {
+    value: 'tritanopia',
+    label: 'Tritanopia (blue-blind)',
+    hint: 'Blues and yellows get mixed up. Colours are shifted so blues, greens and yellows stay apart.',
+  },
+  { value: 'mono', label: 'Greys only', hint: 'Takes all colour out of the app, so lines, shapes and names do the work.' },
 ];
 
 /** Ways to make the app easier to see and use. They apply at once and stay on this computer. */
 function AccessibilitySettings() {
+  const t = useT();
   const a = useAccessibility();
   return (
     <>
       <Group title="Colours">
+        <p className="px-3 pt-2.5 text-[11px] leading-snug text-subtle">
+          {t('Changes how colours look on this screen only. Your videos and exports are not changed.')}
+        </p>
         <Row label="Colour vision" hint={CVD_OPTIONS.find((o) => o.value === a.colourVision)?.hint}>
           <Select
             aria-label="Colour vision"
-            className="w-44"
+            className="w-48"
             value={a.colourVision}
             onChange={(e) => setAccessibility({ colourVision: e.target.value as ColourVision })}
           >
@@ -276,6 +235,7 @@ function FolderRow({
 }
 
 function General() {
+  const language = useLanguage((s) => s.language);
   const theme = useApp((s) => s.theme);
   const setTheme = useApp((s) => s.setTheme);
   const [autosave, setAutosave] = useSetting('autosaveSeconds');
@@ -289,6 +249,15 @@ function General() {
   return (
     <>
       <Group title="Look">
+        <Row label="Language" hint="Menus, buttons and labels. Some long help text stays in English.">
+          <Select aria-label="Language" className="w-40" value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
+            {LANGUAGES.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.label}
+              </option>
+            ))}
+          </Select>
+        </Row>
         <Row label="Theme">
           <Segmented<ThemeSource>
             className="w-64"
@@ -352,6 +321,67 @@ function General() {
   );
 }
 
+/** Most memory the app may use: a slider from 2 GB up to the PC's memory. Applies the next time the app starts. */
+function MemoryLimit() {
+  const t = useT();
+  const [limit, setLimit] = useSetting('maxMemoryMb');
+  const [totalMb, setTotalMb] = useState<number | null>(null);
+  useEffect(() => {
+    void window.clipper.app.systemInfo().then((i: SystemInfo) => setTotalMb(Math.floor(i.memory.total / 1024 ** 2)));
+  }, []);
+  const total = totalMb ?? 16384;
+  const suggested = Math.min(Math.max(2048, Math.round(total / 2 / 512) * 512), 8192);
+  const [draft, setDraft] = useState<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  const shown = draft ?? limit ?? suggested;
+  const change = (mb: number): void => {
+    setDraft(mb);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      setLimit(mb);
+      setDraft(null);
+    }, 400);
+  };
+  return (
+    <Group title="Memory">
+      <div className="px-3 py-2.5">
+        <div className="flex items-baseline gap-3">
+          <div className="min-w-0 flex-1 text-xs text-text">{t('Most memory the app may use')}</div>
+          <span className="font-mono text-xs text-text" data-memory-value>
+            {(shown / 1024).toFixed(1)} GB
+          </span>
+          {limit !== null && (
+            <Button size="sm" variant="ghost" onClick={() => setLimit(null)}>
+              {t('Automatic')}
+            </Button>
+          )}
+        </div>
+        <Slider
+          label="Most memory the app may use"
+          className="my-2"
+          value={shown}
+          min={2048}
+          max={Math.max(4096, total)}
+          step={512}
+          onChange={change}
+        />
+        <div className="flex justify-between text-[11px] text-subtle">
+          <span>2 GB</span>
+          <span>
+            {(Math.max(4096, total) / 1024).toFixed(0)} GB ({t('this PC')})
+          </span>
+        </div>
+        <p className="mt-2 text-[11px] leading-snug text-subtle">
+          {limit === null
+            ? t('Automatic: the app uses what it needs. Set a limit if other programs run slowly while you edit.')
+            : t('Takes effect the next time you start the app. Lower is gentler on a busy PC; too low can slow big projects.')}
+        </p>
+      </div>
+    </Group>
+  );
+}
+
 function Performance() {
   const preview = usePlayback((s) => s.quality);
   const [hardware, setHardware] = useSetting('hardwareEncoding');
@@ -390,6 +420,7 @@ function Performance() {
           />
         </Row>
       </Group>
+      <MemoryLimit />
       <Group title="Export">
         <Row
           label="Use the graphics card to encode"
@@ -423,7 +454,8 @@ function Performance() {
   );
 }
 
-function Tools() {
+/** The two small programs that make "import from a link" work, kept up to date from the same place as the app. */
+function LinkTools() {
   const status = useServices((s) => s.tools);
   const [auto, setAuto] = useSetting('toolsAutoUpdate');
   const [error, setError] = useState<string | null>(null);
@@ -433,48 +465,40 @@ function Tools() {
     fn().catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
   return (
-    <>
-      <p className="mb-4 text-[11px] leading-relaxed text-subtle">
-        Importing from a link uses two free tools, downloaded the first time you paste a link and checked against their published checksums.
-        Sites change often, so keeping them current is what keeps links working.
-      </p>
-      <Group
-        title="Installed"
-        action={
-          <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} onClick={() => openFolder('tools')}>
-            Open folder
-          </Button>
-        }
-      >
-        {(status?.tools ?? []).map((t) => (
-          <Row key={t.id} label={t.name} hint={`${t.purpose} · ${t.licence}`}>
-            {t.version ? <Badge tone="success">{t.version}</Badge> : <Badge>Not installed</Badge>}
-          </Row>
-        ))}
-        {busy && (
-          <div className="px-3 py-2.5">
-            <div className="mb-1.5 text-[11px] text-muted">{status?.message}</div>
-            <ProgressBar value={status?.fraction ?? -1} label="Tools progress" />
-          </div>
-        )}
-      </Group>
-      {(error || status?.state === 'error') && <p className="-mt-3 mb-4 text-[11px] text-danger">{error ?? status?.message}</p>}
-      <Group title="Updates">
-        <Row label="Check for new versions every week">
-          <Toggle label="Check for new tool versions every week" checked={auto} onChange={setAuto} />
+    <Group
+      title="Link tools"
+      action={
+        <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} onClick={() => openFolder('tools')}>
+          Open folder
+        </Button>
+      }
+    >
+      {(status?.tools ?? []).map((t) => (
+        <Row key={t.id} label={t.name} hint={t.purpose}>
+          {t.version ? <Badge tone="success">{t.version}</Badge> : <Badge>Not installed</Badge>}
         </Row>
-        <Row label={status?.ready ? `Last checked ${when(status.lastCheck)}` : 'Not installed yet'}>
-          <Button
-            size="sm"
-            icon={<RefreshCw size={13} className={busy ? 'animate-spin' : undefined} />}
-            disabled={busy}
-            onClick={() => run(() => (status?.ready ? window.clipper.tools.update() : window.clipper.tools.ensure()))}
-          >
-            {status?.ready ? 'Check now' : 'Install'}
-          </Button>
-        </Row>
-      </Group>
-    </>
+      ))}
+      {busy && (
+        <div className="px-3 py-2.5">
+          <div className="mb-1.5 text-[11px] text-muted">{status?.message}</div>
+          <ProgressBar value={status?.fraction ?? -1} label="Tools progress" />
+        </div>
+      )}
+      {(error || status?.state === 'error') && <p className="px-3 py-2 text-[11px] text-danger">{error ?? status?.message}</p>}
+      <Row label="Check for new versions every week">
+        <Toggle label="Check for new tool versions every week" checked={auto} onChange={setAuto} />
+      </Row>
+      <Row label={status?.ready ? `Last checked ${when(status.lastCheck)}` : 'Not installed yet'}>
+        <Button
+          size="sm"
+          icon={<RefreshCw size={13} className={busy ? 'animate-spin' : undefined} />}
+          disabled={busy}
+          onClick={() => run(() => (status?.ready ? window.clipper.tools.update() : window.clipper.tools.ensure()))}
+        >
+          {status?.ready ? 'Check now' : 'Install'}
+        </Button>
+      </Row>
+    </Group>
   );
 }
 
@@ -540,6 +564,7 @@ function Updates() {
           />
         </Row>
       </Group>
+      <LinkTools />
       <Group title="Presets, looks and safe zones">
         {packs.map((p) => (
           <Row key={p.id} label={`${p.name} v${p.version}`} hint={packContents(p.counts)}>
@@ -728,18 +753,6 @@ export function ShortcutList({ columns = 1, editable = false }: { columns?: 1 | 
   );
 }
 
-const LICENCES: Array<[string, string]> = [
-  ['FFmpeg (separate program, GPL build)', 'GPL-3.0'],
-  ['yt-dlp (downloaded on first use)', 'Unlicense'],
-  ['Deno (downloaded on first use)', 'MIT'],
-  ['Electron and Chromium', 'MIT, BSD and others'],
-  ['Mediabunny', 'MPL-2.0'],
-  ['React, Zustand, Zod, Radix UI', 'MIT'],
-  ['Lucide icons', 'ISC'],
-  ['Bundled fonts', 'SIL OFL 1.1, Apache-2.0'],
-  ['Essentials content pack', 'CC0'],
-];
-
 function About() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [copied, setCopied] = useState<'ok' | 'error' | null>(null);
@@ -785,20 +798,6 @@ function About() {
             Copy diagnostics
           </Button>
         </Row>
-      </Group>
-      <Group
-        title="Open-source licences"
-        action={
-          <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} onClick={() => openFolder('licences')}>
-            Licence files
-          </Button>
-        }
-      >
-        {LICENCES.map(([name, licence]) => (
-          <Row key={name} label={name}>
-            <span className="text-[11px] text-subtle">{licence}</span>
-          </Row>
-        ))}
       </Group>
     </>
   );

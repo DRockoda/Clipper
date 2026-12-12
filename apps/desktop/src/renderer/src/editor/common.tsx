@@ -1,4 +1,4 @@
-import { cn } from '@clipper/ui';
+import { cn, useTx } from '@clipper/ui';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 /** Tracks an element's content size. */
@@ -19,9 +19,10 @@ export function useElementSize<T extends HTMLElement>(ref: RefObject<T | null>):
 }
 
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  const tx = useTx();
   return (
     <div className="mb-2 flex items-center justify-between">
-      <h3 className="text-xs font-semibold text-text">{children}</h3>
+      <h3 className="text-xs font-semibold text-text">{tx(children)}</h3>
       {action}
     </div>
   );
@@ -61,12 +62,12 @@ export function NumberField({ label, value, onChange, onScrubStart, step = 1, mi
   return (
     <label
       className={cn(
-        'flex h-8 items-center gap-1.5 rounded-md border border-transparent bg-surface-3 pr-2 text-xs focus-within:border-accent focus-within:bg-surface',
+        'flex h-8 min-w-0 items-center gap-1 rounded-md border border-transparent bg-surface-3 pr-1.5 text-xs focus-within:border-accent focus-within:bg-surface',
         className,
       )}
     >
       <span
-        className="flex h-full cursor-ew-resize items-center pl-2 text-subtle select-none"
+        className="flex h-full shrink-0 cursor-ew-resize items-center pl-1.5 text-subtle select-none"
         onPointerDown={(e) => {
           e.preventDefault();
           (e.target as HTMLElement).setPointerCapture(e.pointerId);
@@ -110,7 +111,7 @@ export function NumberField({ label, value, onChange, onScrubStart, step = 1, mi
           }
         }}
       />
-      {suffix && <span className="text-subtle">{suffix}</span>}
+      {suffix && <span className="shrink-0 text-subtle">{suffix}</span>}
     </label>
   );
 }
@@ -133,6 +134,7 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
   className?: string;
 }) {
+  const tx = useTx();
   return (
     <div className={cn('flex rounded-lg bg-surface-3 p-0.5', className)} role="radiogroup" aria-label={label}>
       {options.map((o) => (
@@ -149,7 +151,7 @@ export function Segmented<T extends string>({
             value === o.value ? 'bg-tab-active text-tab-active-fg shadow-sm' : 'text-muted hover:text-text',
           )}
         >
-          {o.label}
+          {tx(o.label)}
         </button>
       ))}
     </div>
@@ -171,6 +173,7 @@ export function Modal({
   onClose?: () => void;
   size?: keyof typeof MODAL_WIDTH;
 }) {
+  const tx = useTx();
   useEffect(() => {
     if (!onClose) return;
     const onKey = (e: KeyboardEvent): void => {
@@ -189,7 +192,7 @@ export function Modal({
       <div
         className={`flex max-h-full w-full ${MODAL_WIDTH[size]} animate-rise flex-col rounded-xl border border-border bg-surface shadow-panel`}
       >
-        <h2 className="px-4 pt-4 text-lg font-semibold tracking-[-0.01em]">{title}</h2>
+        <h2 className="px-4 pt-4 text-lg font-semibold tracking-[-0.01em]">{tx(title)}</h2>
         <div className="min-h-0 overflow-y-auto px-4 py-3 text-[13px] text-muted">{children}</div>
         <div className="flex justify-end gap-2 border-t border-border px-4 py-3">{footer}</div>
       </div>

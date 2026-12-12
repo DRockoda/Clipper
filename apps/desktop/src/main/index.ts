@@ -10,6 +10,7 @@ import { log, setupLogging } from './logging';
 import { registerMediaProtocol, registerMediaScheme } from './media-protocol';
 import { MediaRegistry } from './media-registry';
 import { ffmpegAvailable, localDataDir } from './paths';
+import { savedMemoryLimitMb } from './settings';
 import { initUpdater } from './updater';
 import { createMainWindow, syncTitleBar } from './window';
 
@@ -22,9 +23,9 @@ if (bench?.gpu === 'high') app.commandLine.appendSwitch('force_high_performance_
 
 app.setAppUserModelId('com.theclipper.app');
 // Browser cache/session data is machine-local, not roaming.
-app.setPath('sessionData', join(localDataDir(), 'session'));
-// Capture runs keep their own settings, recents and autosaves: they start fresh and leave the user's alone.
 const captureDir = captureRequest()?.dir;
+app.setPath('sessionData', captureDir ? join(captureDir, 'session') : join(localDataDir(), 'session'));
+// Capture runs keep their own settings, recents, autosaves and page storage (panel sizes, theme): they start fresh and leave the user's alone.
 if (captureDir) {
   app.setPath('userData', join(captureDir, 'user-data'));
   // Keep painting while other windows cover this one, so screenshots show the current state.
@@ -32,6 +33,10 @@ if (captureDir) {
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 }
+
+// "Most memory to use" from Settings → Performance: the pages and the export workers stop growing there.
+const memoryLimit = savedMemoryLimitMb();
+if (memoryLimit) app.commandLine.appendSwitch('js-flags', `--max-old-space-size=${memoryLimit}`);
 
 const registry = new MediaRegistry();
 let mainWindow: BrowserWindow | null = null;

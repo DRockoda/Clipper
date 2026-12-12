@@ -17,6 +17,11 @@ export const SettingsSchema = z.object({
   exportPreset: z.string().max(60).default('tiktok'),
   /** Use the GPU's video encoder when there is one. */
   hardwareEncoding: z.boolean().default(true),
+  /**
+   * The most memory the app may use for its pages and exports, in MB; null = let the app decide.
+   * Applied when the app starts.
+   */
+  maxMemoryMb: z.number().int().min(1024).max(262144).nullable().default(null),
   /** The media cache is trimmed (oldest unused files first) above this size. */
   cacheLimitGb: z.number().min(1).max(1000).default(20),
   /** Check for yt-dlp and Deno updates once a week. */

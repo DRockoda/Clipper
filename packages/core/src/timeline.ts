@@ -223,6 +223,15 @@ export function insertClip(short: Short, opts: InsertClipOptions): { short: Shor
   return { short: next, ids };
 }
 
+/** A new empty track: on top of the other pictures (video) or after the other sounds (audio). */
+export function addTrackOfKind(short: Short, kind: Track['kind']): Short {
+  const n = tracksOfKind(short, kind).length + 1;
+  const tracks = [...short.tracks];
+  const at = kind === 'video' ? tracks.map((t) => t.kind).lastIndexOf('video') + 1 : tracks.length;
+  tracks.splice(at, 0, createTrack(kind, `${kind === 'video' ? 'V' : 'A'}${n}`));
+  return withTracks(short, tracks);
+}
+
 /** Lowest delta (≤ 0) keeping every listed item at or after 0. */
 function clampLeft(items: Item[], delta: Micros): Micros {
   const minStart = Math.min(...items.map((i) => i.start));

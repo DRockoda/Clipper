@@ -1,4 +1,4 @@
-import { createTrack, findItem, itemEnd, tracksOfKind, withTracks, type Short, type Track } from '@clipper/core';
+import { addTrackOfKind, findItem, itemEnd, tracksOfKind, withTracks, type Short, type Track } from '@clipper/core';
 import {
   addDefaultTransitionsAt,
   addMarkerAt,
@@ -17,6 +17,7 @@ import {
 } from '../../state/editor';
 import { shortTime } from '../../state/playback';
 import type { ContextMenuItem } from '../ContextMenu';
+import { hasSpeed, openSpeedDialog } from '../SpeedDialog';
 
 /** What the right-click menus of the timeline offer. The keys named beside the entries do the same. */
 
@@ -33,6 +34,7 @@ export function clipMenu(short: Short, id: string, extra: ContextMenuItem[] = []
   const linked = items.some((it) => it.linkGroupId);
   const canLink = linked || items.length > 1;
   const many = items.length > 1;
+  const canSpeed = items.some(hasSpeed);
   return [
     { label: 'Split at the playhead', shortcut: 'Ctrl+K', disabled: !canSplit, onSelect: () => splitAtTime(at) },
     { label: many ? 'Copy clips' : 'Copy', shortcut: 'Ctrl+C', separator: true, onSelect: () => void copySelection() },
@@ -47,9 +49,15 @@ export function clipMenu(short: Short, id: string, extra: ContextMenuItem[] = []
       onSelect: toggleLinkSelection,
     },
     {
+      label: 'Speed/Duration…',
+      shortcut: 'Ctrl+R',
+      separator: true,
+      disabled: !canSpeed,
+      onSelect: () => openSpeedDialog(ids),
+    },
+    {
       label: 'Cross dissolve at the playhead',
       shortcut: 'Ctrl+D',
-      separator: true,
       onSelect: () => addDefaultTransitionsAt(at, ['video']),
     },
     ...extra,
@@ -106,17 +114,7 @@ export function trackMenu(short: Short, track: Track): ContextMenuItem[] {
 
 /** A new track on top of the others of its kind (video) or after them (audio). */
 export function addTrack(shortId: string, kind: Track['kind']): void {
-  updateShort(shortId, kind === 'video' ? 'Add video track' : 'Add audio track', (s) => {
-    const n = tracksOfKind(s, kind).length + 1;
-    const tracks = [...s.tracks];
-    if (kind === 'video') {
-      const lastVideo = tracks.map((t) => t.kind).lastIndexOf('video');
-      tracks.splice(lastVideo + 1, 0, createTrack('video', `V${n}`));
-    } else {
-      tracks.push(createTrack('audio', `A${n}`));
-    }
-    return withTracks(s, tracks);
-  });
+  updateShort(shortId, kind === 'video' ? 'Add video track' : 'Add audio track', (s) => addTrackOfKind(s, kind));
 }
 
 /** Takes a track away with whatever is on it (one Undo brings it back). */

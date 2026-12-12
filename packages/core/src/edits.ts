@@ -9,6 +9,7 @@ import type { AudioItem, Effect, Item, Marker, Params, Short, SourceItem, Track,
 import type { Micros } from './time';
 import {
   allItems,
+  clearRange,
   expandLinked,
   findItem,
   isFrozen,
@@ -36,9 +37,11 @@ export const MAX_SPEED = 10;
 
 /**
  * Changes the speed of items (and their linked partners), keeping the same source range: the
- * items get shorter or longer, and later items on the same tracks move to make room or close up.
+ * items get shorter or longer, and later items on the same tracks move to make room or close up
+ * (`ripple`, the default). Without it, later items stay where they are: a longer clip covers what is in its way and a
+ * shorter one leaves a gap.
  */
-export function setSpeed(short: Short, ids: Iterable<string>, speed: number, frame: Micros = 1): Short {
+export function setSpeed(short: Short, ids: Iterable<string>, speed: number, frame: Micros = 1, ripple = true): Short {
   const s = Math.min(MAX_SPEED, Math.max(MIN_SPEED, speed));
   const targets = expandLinked(short, ids);
   const tracks = short.tracks.map((track) => {
@@ -54,10 +57,17 @@ export function setSpeed(short: Short, ids: Iterable<string>, speed: number, fra
       const duration = Math.max(Math.round(frame), Math.round(Math.round(sourceLen / s / frame) * frame));
       const delta = duration - current.duration;
       const end = itemEnd(current);
-      items = items.map((i) => {
-        if (i.id === current.id) return { ...i, speed: s, duration, keyframes: scaleKeyframes(i.keyframes, current.speed / s) } as Item;
-        return i.start >= end ? { ...i, start: Math.max(0, i.start + delta) } : i;
-      });
+      const retimed = { ...current, speed: s, duration, keyframes: scaleKeyframes(current.keyframes, current.speed / s) } as Item;
+      if (ripple) {
+        items = items.map((i) => {
+          if (i.id === current.id) return retimed;
+          return i.start >= end ? { ...i, start: Math.max(0, i.start + delta) } : i;
+        });
+      } else {
+        // Whatever the longer clip now reaches is cut back or covered.
+        const cleared = clearRange({ ...track, items: items.filter((i) => i.id !== current.id) }, retimed.start, itemEnd(retimed));
+        items = sortItems([...cleared.items, retimed]);
+      }
     }
     return { ...track, items: sortItems(items) };
   });

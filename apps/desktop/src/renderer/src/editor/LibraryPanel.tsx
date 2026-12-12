@@ -33,6 +33,7 @@ import { removePreset, saveTextPreset, useTextLibraryTab, usePresets } from '../
 import { addTemplateText, useAllTemplates } from '../state/templates';
 import { addSelectedTextToProfile, removeProfileTextPreset, useActiveProfile } from '../state/profiles';
 import { Segmented } from './common';
+import { GifPanel } from './GifPanel';
 import { openContextMenu } from './ContextMenu';
 import { CardThumb } from './templates/CardThumb';
 import { AnimatedTextCard, animationNames, type PreviewText } from './TextPreview';
@@ -67,7 +68,17 @@ function Group({ id, title, children }: { id?: string; title: string; children: 
 }
 
 /** A search field for a library list. Keys typed in it do not trigger the editor's shortcuts. */
-function SearchBox({ label, value, onChange, info }: { label: string; value: string; onChange: (v: string) => void; info?: string[] }) {
+export function SearchBox({
+  label,
+  value,
+  onChange,
+  info,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  info?: string[];
+}) {
   return (
     <div className="mb-3 flex items-center gap-1">
       <label className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-transparent bg-surface-3 px-3 text-xs focus-within:border-accent focus-within:bg-surface">
@@ -549,9 +560,40 @@ function PresetStyles({ presets }: { presets: readonly TextPreset[] }) {
 /** The Graphics tab: social prompts, reviews and data, then the post cards and stories. */
 export function GraphicsLibrary() {
   const hasShort = useEditor((s) => !!activeShort(s));
-  if (!hasShort) return <p className="p-2 text-xs text-muted">Open or create a short to add graphics.</p>;
+  const [tab, setTab] = useState<'graphics' | 'gifs'>(() => (localStorage.getItem('clipper.graphicsTab') === 'gifs' ? 'gifs' : 'graphics'));
+  const choose = (t: 'graphics' | 'gifs'): void => {
+    setTab(t);
+    localStorage.setItem('clipper.graphicsTab', t);
+  };
+  const switcher = (
+    <Segmented<'graphics' | 'gifs'>
+      className="mb-3"
+      label="Graphics or GIFs"
+      value={tab}
+      onChange={choose}
+      options={[
+        { value: 'graphics', label: 'Graphics' },
+        { value: 'gifs', label: 'GIFs' },
+      ]}
+    />
+  );
+  if (tab === 'gifs')
+    return (
+      <>
+        {switcher}
+        <GifPanel />
+      </>
+    );
+  if (!hasShort)
+    return (
+      <>
+        {switcher}
+        <p className="p-2 text-xs text-muted">Open or create a short to add graphics.</p>
+      </>
+    );
   return (
     <>
+      {switcher}
       {GRAPHIC_GROUPS.map((g) => (
         <Group key={g.id} title={g.label}>
           <div className="grid grid-cols-2 gap-1.5">

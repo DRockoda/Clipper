@@ -18,7 +18,7 @@ import { Maximize, RectangleHorizontal, RectangleVertical, Square } from 'lucide
 import { useEffect, useMemo, useRef } from 'react';
 import { sourceShort, stableResolver } from '../engine/source-short';
 import { TimelinePlayer } from '../engine/timeline-player';
-import { loadBundledFonts } from '../fonts';
+import { loadAllFonts, loadBundledFonts } from '../fonts';
 import { useContent } from '../state/content';
 import { activeShort, mediaAsset, notify, setMode, useEditor, type EditorMode } from '../state/editor';
 import { doneEditingSource, useLayoutEdit } from '../state/layout-edit';
@@ -138,9 +138,11 @@ export function PreviewPanel() {
     player.onPresent = (c) => phoneBridge.sink?.(c);
     phoneBridge.redraw = () => player.requestPresent();
     // Text drawn before the bundled fonts arrive used a fallback face: redraw it once they have.
-    void loadBundledFonts().then(() => {
+    const redraw = (): void => {
       if (playerRef.current === player) player.invalidate();
-    });
+    };
+    void loadBundledFonts().then(redraw);
+    void loadAllFonts().then(redraw);
     return () => {
       attachPlayer(null);
       phoneBridge.redraw = null;
@@ -419,7 +421,7 @@ function previewMenu(
   return items;
 }
 
-/** A phone with its safe area drawn inside it: where the app's buttons and captions leave room. */
+/** A phone showing what an app lays over the video: the button column on the right and the caption lines at the bottom. */
 function SafeZoneIcon({ size = 16 }: { size?: number }) {
   return (
     <svg
@@ -433,8 +435,11 @@ function SafeZoneIcon({ size = 16 }: { size?: number }) {
       strokeLinejoin="round"
       aria-hidden
     >
-      <rect x="6" y="2" width="12" height="20" rx="3" />
-      <rect x="8.5" y="6" width="7" height="12" rx="1" strokeDasharray="2 1.6" />
+      <rect x="5" y="2" width="14" height="20" rx="3" />
+      <circle cx="15.5" cy="9" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="15.5" cy="12.6" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="15.5" cy="16.2" r="0.9" fill="currentColor" stroke="none" />
+      <path d="M8 15.5h4M8 18h2.6" />
     </svg>
   );
 }

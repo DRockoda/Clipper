@@ -46,14 +46,13 @@
   background: transparent;
 }
 
-/* Times and counts: Inter's even-width figures with a slashed zero, so digits do not jump as they change. */
+/* Times and counts: Proxima Nova (or Montserrat) with even-width figures, so digits do not jump as they change. */
 .font-mono,
 .tabular {
-  font-variant-numeric: tabular-nums slashed-zero;
-  font-feature-settings:
-    'tnum' 1,
-    'zero' 1;
-  letter-spacing: 0.01em;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  letter-spacing: 0;
 }
 
 /* A slim cyan slider: the part already played is filled (--fill, set by the element). */

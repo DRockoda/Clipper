@@ -30,6 +30,7 @@ const api: ClipperApi = {
     openLogs: () => ipcRenderer.invoke(IPC.openLogs),
     openFolder: (folder) => ipcRenderer.invoke(IPC.appOpenFolder, folder),
     diagnostics: () => ipcRenderer.invoke(IPC.appDiagnostics),
+    systemInfo: () => ipcRenderer.invoke(IPC.appSystemInfo),
     setTheme: (source) => ipcRenderer.invoke(IPC.setTheme, source),
     setZoom: (factor) => webFrame.setZoomFactor(Math.min(2, Math.max(0.5, Number(factor) || 1))),
     revealPath: (path) => ipcRenderer.invoke(IPC.revealPath, path),
@@ -94,6 +95,11 @@ const api: ClipperApi = {
     list: () => ipcRenderer.invoke(IPC.linksList),
     control: (id, action) => ipcRenderer.invoke(IPC.linksControl, id, action),
     onJobs: (listener) => subscribe<LinkJob[]>(IPC.linksEvent, listener),
+  },
+  gifs: {
+    search: (query, page) => ipcRenderer.invoke(IPC.gifSearch, query, page),
+    thumb: (id) => ipcRenderer.invoke(IPC.gifThumb, id),
+    fetch: (id) => ipcRenderer.invoke(IPC.gifFetch, id),
   },
   music: {
     search: (request) => ipcRenderer.invoke(IPC.musicSearch, request),

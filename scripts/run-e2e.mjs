@@ -776,9 +776,32 @@ function checkUi() {
       v2.a11y.contrast === 'true' &&
       v2.a11y.motion === 'true' &&
       v2.a11y.ring === 'true' &&
-      v2.a11y.clip === '#e3e3e3' &&
+      v2.a11y.filter === 'grayscale(1)' &&
       v2.a11y.zoom === 'function',
     `ui: the accessibility choices reach the page (${JSON.stringify(v2?.a11y)})`,
+  );
+  check(
+    !!v2 &&
+      v2.speed?.open === true &&
+      v2.speed.closed === true &&
+      Math.abs(v2.speed.after?.speed - 2) < 1e-6 &&
+      Math.abs(v2.speed.after.length - (v2.speed.before.length * v2.speed.before.speed) / 2) <= 40_000,
+    `ui: Ctrl+R opens Speed/Duration and 200% makes the clip half as long (${JSON.stringify(v2?.speed)})`,
+  );
+  for (const [where, bad] of Object.entries(v2?.narrow ?? {})) {
+    if (where === 'width') continue;
+    check(
+      Array.isArray(bad) && bad.length === 0,
+      `responsive: ${where} at its narrowest has nothing sticking out or cut off (${JSON.stringify(bad)})`,
+    );
+  }
+  check(
+    !!v2 && v2.language?.tab === true && v2.language.lang === 'es',
+    `ui: choosing Español changes the library tabs to Spanish (${JSON.stringify(v2?.language)})`,
+  );
+  check(
+    !!v2 && v2.system?.memory === true && v2.system.cpu === true && v2.system.os === true,
+    `ui: Help → System info shows the system, processor and memory (${JSON.stringify(v2?.system)})`,
   );
   check(
     !!v2 && v2.guide?.open && v2.guide.topics >= 8 && v2.guide.cards >= 4 && v2.guideTopic === true,
@@ -1543,7 +1566,10 @@ if (!goldenOnly && !linkOnly) {
       l.mode === 'stack' && l.regions === 2 && l.editingSource && l.sourceRects === 2,
       `layout: 2 stacked picked in Properties (${l.mode}, ${l.regions} windows); the preview switched to the source frame with ${l.sourceRects} rectangles`,
     );
-    check(l.srcDragMoved && l.doneClosedSource, 'layout: dragging a speaker rectangle moved it; clicking away returned to the canvas');
+    check(
+      l.srcDragMoved && l.clickAwayKeptDrawing && l.doneClosedSource,
+      'layout: dragging a speaker rectangle moved it; clicking away kept drawing; "Done drawing" returned to the canvas',
+    );
     check(l.windows === 2 && l.splitMoved, `layout: ${l.windows} windows on the canvas; dragging the divider changed the split`);
     check(
       l.parts === 2 && l.selectedSecond && l.modes?.join(',') === 'stack,single',
@@ -1566,19 +1592,18 @@ if (!goldenOnly && !linkOnly) checkMusic();
 
 if (!goldenOnly) {
   if (report.viewTabs !== undefined)
-    check(
-      report.viewTabs === 0 &&
-        Array.isArray(report.lab) &&
-        report.lab.includes('Close') &&
-        report.lab.some((b) => b.startsWith('Import media') || b.startsWith('Playback') || b.includes('Run')),
-      `app: there are no Editor/Lab tabs; the performance lab opens from Help in a window over the editor (${report.viewTabs} tabs, buttons: ${(report.lab ?? []).join(', ')})`,
-    );
+    check(report.viewTabs === 0, `app: there are no view tabs; the editor is all the app shows (${report.viewTabs} tabs)`);
   const s = report.settings;
   if (s) {
     check(
-      s.sections?.join(',') === 'General,Accessibility,Performance,Link tools,Updates,About' && !!s.cacheText && s.tools >= 2,
-      `settings: opened with Ctrl+, (${s.sections?.join(', ')}); cache "${s.cacheText}"; ${s.tools} tool rows`,
+      s.sections?.join(',') === 'General,Accessibility,Performance,Updates,About' && !!s.cacheText && s.memorySlider === true,
+      `settings: opened with Ctrl+, (${s.sections?.join(', ')}); cache "${s.cacheText}"; memory slider ${s.memorySlider}`,
     );
+    check(
+      linkOnly || /Link tools/.test(s.updatesText ?? ''),
+      `settings: the link tools are updated from the Updates tab${linkOnly ? ' (not checked in a link-only run)' : ''}`,
+    );
+    check(!/licen[cs]e/i.test(s.aboutText ?? ''), 'settings: About lists no licence names');
     check(
       linkOnly || /Essentials v\d/.test(s.updatesText ?? ''),
       `settings: content packs listed under Updates${linkOnly ? ' (not checked in a link-only run)' : ''}`,

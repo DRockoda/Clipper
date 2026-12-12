@@ -4,6 +4,7 @@ import * as RadixTabs from '@radix-ui/react-tabs';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { Children, forwardRef, isValidElement, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
 import { cn } from './cn';
+import { useTranslator, useTx } from './i18n';
 
 // ---------------------------------------------------------------------------------------------
 // Button
@@ -35,6 +36,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   { variant = 'secondary', size = 'md', icon, className, children, type = 'button', ...props },
   ref,
 ) {
+  const tx = useTx();
   return (
     <button
       ref={ref}
@@ -49,7 +51,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       {...props}
     >
       {icon}
-      {children}
+      {tx(children)}
     </button>
   );
 });
@@ -65,12 +67,13 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
   { label, active, size = 'md', className, children, type = 'button', ...props },
   ref,
 ) {
+  const t = useTranslator();
   return (
     <Tooltip content={label}>
       <button
         ref={ref}
         type={type}
-        aria-label={label}
+        aria-label={t(label)}
         aria-pressed={active}
         className={cn(
           'inline-flex shrink-0 items-center justify-center rounded-md text-muted transition-[color,background-color,transform] active:scale-90',
@@ -108,6 +111,7 @@ export function Tooltip({
   children: ReactNode;
   side?: 'top' | 'bottom' | 'left' | 'right';
 }) {
+  const tx = useTx();
   return (
     <RadixTooltip.Root>
       <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
@@ -117,7 +121,7 @@ export function Tooltip({
           sideOffset={6}
           className="z-50 max-w-72 animate-pop rounded-lg bg-tooltip px-2.5 py-1 text-xs text-on-tooltip shadow-panel"
         >
-          {content}
+          {tx(content)}
         </RadixTooltip.Content>
       </RadixTooltip.Portal>
     </RadixTooltip.Root>
@@ -143,12 +147,13 @@ export function InfoTip({
   side?: 'top' | 'bottom' | 'left' | 'right';
   className?: string;
 }) {
+  const t = useTranslator();
   return (
     <RadixTooltip.Root delayDuration={0}>
       <RadixTooltip.Trigger asChild>
         <button
           type="button"
-          aria-label={`About ${label}`}
+          aria-label={`${t('About')} ${t(label)}`}
           data-info={label}
           // A click keeps it open instead of closing it.
           onClick={(e) => e.preventDefault()}
@@ -172,7 +177,7 @@ export function InfoTip({
         >
           <ul className="list-disc space-y-1 pl-4 marker:text-subtle">
             {points.map((p, i) => (
-              <li key={i}>{p}</li>
+              <li key={i}>{typeof p === 'string' ? t(p) : p}</li>
             ))}
           </ul>
         </RadixTooltip.Content>
@@ -191,11 +196,12 @@ export interface PanelProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
 }
 
 export function Panel({ title, actions, className, children, ...props }: PanelProps) {
+  const tx = useTx();
   return (
     <section className={cn('flex min-h-0 min-w-0 flex-col bg-surface', className)} {...props}>
       {(title || actions) && (
         <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
-          <h2 className="truncate text-sm font-semibold tracking-[-0.01em] text-text">{title}</h2>
+          <h2 className="truncate text-sm font-semibold tracking-[-0.01em] text-text">{tx(title)}</h2>
           <div className="flex items-center gap-1">{actions}</div>
         </header>
       )}
@@ -215,7 +221,8 @@ export function TabsList({ className, ...props }: RadixTabs.TabsListProps) {
   return <RadixTabs.List className={cn('flex items-center gap-1', className)} {...props} />;
 }
 
-export function TabsTrigger({ className, ...props }: RadixTabs.TabsTriggerProps) {
+export function TabsTrigger({ className, children, ...props }: RadixTabs.TabsTriggerProps) {
+  const tx = useTx();
   return (
     <RadixTabs.Trigger
       className={cn(
@@ -224,7 +231,9 @@ export function TabsTrigger({ className, ...props }: RadixTabs.TabsTriggerProps)
         className,
       )}
       {...props}
-    />
+    >
+      {tx(children)}
+    </RadixTabs.Trigger>
   );
 }
 
@@ -324,12 +333,15 @@ const badgeTone: Record<BadgeTone, string> = {
   danger: 'bg-danger/15 text-danger',
 };
 
-export function Badge({ tone = 'neutral', className, ...props }: HTMLAttributes<HTMLSpanElement> & { tone?: BadgeTone }) {
+export function Badge({ tone = 'neutral', className, children, ...props }: HTMLAttributes<HTMLSpanElement> & { tone?: BadgeTone }) {
+  const tx = useTx();
   return (
     <span
       className={cn('inline-flex h-5 items-center rounded px-1.5 text-[11px] font-medium whitespace-nowrap', badgeTone[tone], className)}
       {...props}
-    />
+    >
+      {tx(children)}
+    </span>
   );
 }
 
@@ -368,11 +380,12 @@ export function ProgressBar({ value, className, label }: { value: number; classN
 }
 
 export function EmptyState({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) {
+  const tx = useTx();
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
       {icon && <div className="text-subtle">{icon}</div>}
-      <p className="text-[13px] font-medium text-text">{title}</p>
-      {children && <div className="max-w-64 text-xs text-muted">{children}</div>}
+      <p className="text-[13px] font-medium text-text">{tx(title)}</p>
+      {children && <div className="max-w-64 text-xs text-muted">{tx(children)}</div>}
     </div>
   );
 }
@@ -401,6 +414,7 @@ export function MenuContent({ className, align = 'start', sideOffset = 4, ...pro
 }
 
 export function MenuItem({ className, shortcut, children, ...props }: RadixMenu.DropdownMenuItemProps & { shortcut?: string }) {
+  const tx = useTx();
   return (
     <RadixMenu.Item
       className={cn(
@@ -410,7 +424,7 @@ export function MenuItem({ className, shortcut, children, ...props }: RadixMenu.
       )}
       {...props}
     >
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <span className="min-w-0 flex-1 truncate">{tx(children)}</span>
       {shortcut && <span className="text-[11px] text-subtle">{shortcut}</span>}
     </RadixMenu.Item>
   );
@@ -420,8 +434,13 @@ export function MenuSeparator({ className, ...props }: RadixMenu.DropdownMenuSep
   return <RadixMenu.Separator className={cn('my-1 h-px bg-border', className)} {...props} />;
 }
 
-export function MenuLabel({ className, ...props }: RadixMenu.DropdownMenuLabelProps) {
-  return <RadixMenu.Label className={cn('px-2 pt-1.5 pb-1 text-[11px] text-subtle', className)} {...props} />;
+export function MenuLabel({ className, children, ...props }: RadixMenu.DropdownMenuLabelProps) {
+  const tx = useTx();
+  return (
+    <RadixMenu.Label className={cn('px-2 pt-1.5 pb-1 text-[11px] text-subtle', className)} {...props}>
+      {tx(children)}
+    </RadixMenu.Label>
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -482,9 +501,10 @@ export interface SelectProps {
 
 /** A dropdown: write it like a <select> with <option> (and <optgroup>) children. */
 export function Select({ value, onChange, children, className, style, disabled, title, id, 'aria-label': ariaLabel }: SelectProps) {
+  const t = useTranslator();
   const groups = readOptions(children);
   const current = String(value);
-  const label = groups.flatMap((g) => g.options).find((o) => o.value === current)?.label ?? '';
+  const label = t(groups.flatMap((g) => g.options).find((o) => o.value === current)?.label ?? '');
   return (
     <>
       {/* A hidden native copy keeps forms, autofill and scripted tests working, as the menu below is only the look. */}
@@ -541,7 +561,7 @@ export function Select({ value, onChange, children, className, style, disabled, 
             <RadixMenu.RadioGroup value={current} onValueChange={(v) => onChange({ target: { value: v } })}>
               {groups.map((g, i) => (
                 <div key={i}>
-                  {g.label && <RadixMenu.Label className="px-2 pt-1.5 pb-1 text-[11px] text-subtle">{g.label}</RadixMenu.Label>}
+                  {g.label && <RadixMenu.Label className="px-2 pt-1.5 pb-1 text-[11px] text-subtle">{t(g.label)}</RadixMenu.Label>}
                   {g.options.map((o) => (
                     <RadixMenu.RadioItem
                       key={o.value}
@@ -550,7 +570,7 @@ export function Select({ value, onChange, children, className, style, disabled, 
                       disabled={o.disabled}
                       className="flex h-8 cursor-default items-center gap-2 rounded-md px-2 whitespace-nowrap outline-none select-none data-[disabled]:opacity-40 data-[highlighted]:bg-surface-3 data-[state=checked]:bg-tab-active data-[state=checked]:text-tab-active-fg"
                     >
-                      <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                      <span className="min-w-0 flex-1 truncate">{t(o.label)}</span>
                       <RadixMenu.ItemIndicator>
                         <svg
                           width="12"
@@ -580,6 +600,7 @@ export function Select({ value, onChange, children, className, style, disabled, 
 
 /** A menu line with a tick: it switches something on or off and leaves the menu open. */
 export function MenuCheckItem({ className, children, ...props }: RadixMenu.DropdownMenuCheckboxItemProps) {
+  const tx = useTx();
   return (
     <RadixMenu.CheckboxItem
       onSelect={(e) => e.preventDefault()}
@@ -589,7 +610,7 @@ export function MenuCheckItem({ className, children, ...props }: RadixMenu.Dropd
       )}
       {...props}
     >
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <span className="min-w-0 flex-1 truncate">{tx(children)}</span>
       <span
         aria-hidden
         className={cn('relative h-4 w-7 shrink-0 rounded-full transition-colors', props.checked ? 'bg-accent' : 'bg-border-strong')}
@@ -606,6 +627,7 @@ export const MenuRadioGroup = RadixMenu.RadioGroup;
 
 /** A menu line that is one choice among several; the chosen one is ticked and the menu stays open. */
 export function MenuRadioItem({ className, children, ...props }: RadixMenu.DropdownMenuRadioItemProps) {
+  const tx = useTx();
   return (
     <RadixMenu.RadioItem
       onSelect={(e) => e.preventDefault()}
@@ -616,7 +638,7 @@ export function MenuRadioItem({ className, children, ...props }: RadixMenu.Dropd
       )}
       {...props}
     >
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <span className="min-w-0 flex-1 truncate">{tx(children)}</span>
       <RadixMenu.ItemIndicator>
         <svg
           width="12"

@@ -2,16 +2,19 @@ import { TooltipProvider } from '@clipper/ui';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { LanguageProvider } from './components/LanguageProvider';
 import { exposeTestHooks } from './dev/test-hooks';
-import { loadBundledFonts } from './fonts';
+import { loadAllFonts } from './fonts';
 import { loadPresets } from './state/presets';
 import { applyAccessibility } from './state/accessibility';
+import { applyLanguage } from './state/i18n';
 import { initStore } from './store';
 import './styles.css';
 
 initStore();
 applyAccessibility();
-void loadBundledFonts();
+applyLanguage();
+void loadAllFonts();
 loadPresets();
 void window.clipper.app.getInfo().then((info) => {
   if (info.devCapture) exposeTestHooks();
@@ -19,8 +22,10 @@ void window.clipper.app.getInfo().then((info) => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <TooltipProvider>
-      <App />
-    </TooltipProvider>
+    <LanguageProvider>
+      <TooltipProvider>
+        <App />
+      </TooltipProvider>
+    </LanguageProvider>
   </StrictMode>,
 );

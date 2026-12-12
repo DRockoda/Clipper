@@ -39,7 +39,7 @@ import {
   type TextItem,
   type TextStyle,
 } from '@clipper/core';
-import { loadBundledFonts } from '../fonts';
+import { loadAllFonts } from '../fonts';
 import { ShortRenderer } from '../engine/short-renderer';
 
 /**
@@ -516,7 +516,7 @@ export interface GoldenFrame {
 
 /** Renders every case at `width`×`height` (a 9:16 frame scaled down) and returns PNGs. */
 export async function renderGoldenFrames(width = 144, height = 256, only?: string[]): Promise<GoldenFrame[]> {
-  await loadBundledFonts();
+  await loadAllFonts();
   const pics = await patterns();
   const canvas = new OffscreenCanvas(width, height);
   const renderer = new ShortRenderer(canvas, { preserveDrawingBuffer: true });

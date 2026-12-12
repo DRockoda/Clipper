@@ -13,7 +13,7 @@ import {
   type PipCorner,
   type VideoItem,
 } from '@clipper/core';
-import { Button, cn, IconButton, Toggle, InfoTip } from '@clipper/ui';
+import { Button, cn, IconButton, Toggle } from '@clipper/ui';
 import { Crop, LayoutPanelTop, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { activeShort, mediaAsset, useEditor } from '../../state/editor';
@@ -550,36 +550,34 @@ function BackgroundControls({ item, edit }: { item: VideoItem; edit: Edit }) {
   const set = (b: LayoutBackground, label: string, final = true): void => edit.change(label, (it) => setLayoutBackground(it, b), final);
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center gap-1">
-        <div className="min-w-0 flex-1">
-          <SelectRow
-            label="Background"
-            value={bg.type}
-            onChange={(value) => {
-              const type = value as LayoutBackground['type'];
-              set(
-                type === 'blur'
-                  ? { type, dim: 0.25, amount: 0.5, zoom: 1 }
-                  : type === 'color'
-                    ? { type, color: '#000000' }
-                    : type === 'gradient'
-                      ? { type, from: '#1b1b2f', to: '#6e4fff', angle: 90 }
-                      : { type },
-                'Background',
-              );
-            }}
-          >
-            {BACKGROUNDS.map((b) => (
-              <option key={b.value} value={b.value}>
-                {b.label}
-              </option>
-            ))}
-          </SelectRow>
-        </div>
-        {bg.type === 'none' && (
-          <InfoTip label="no background" points={['Clips on the tracks below show through.', 'Put a picture or video there to use it.']} />
-        )}
-      </div>
+      <SelectRow
+        label="Background"
+        tip={
+          bg.type === 'none'
+            ? { label: 'no background', points: ['Clips on the tracks below show through.', 'Put a picture or video there to use it.'] }
+            : undefined
+        }
+        value={bg.type}
+        onChange={(value) => {
+          const type = value as LayoutBackground['type'];
+          set(
+            type === 'blur'
+              ? { type, dim: 0.25, amount: 0.5, zoom: 1 }
+              : type === 'color'
+                ? { type, color: '#000000' }
+                : type === 'gradient'
+                  ? { type, from: '#1b1b2f', to: '#6e4fff', angle: 90 }
+                  : { type },
+            'Background',
+          );
+        }}
+      >
+        {BACKGROUNDS.map((b) => (
+          <option key={b.value} value={b.value}>
+            {b.label}
+          </option>
+        ))}
+      </SelectRow>
       {bg.type === 'blur' && (
         <BlurFillControls
           amount={bg.amount}

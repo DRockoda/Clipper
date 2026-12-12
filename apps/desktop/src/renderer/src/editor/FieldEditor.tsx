@@ -41,9 +41,14 @@ const hasSlider = (field: FieldSpec): boolean =>
 export function FieldEditor({ field, value, onChange, onStart, bare }: FieldEditorProps) {
   return (
     <div className="space-y-1">
-      {!bare && !['toggle', 'number', 'color'].includes(field.type) && <div className="text-xs text-muted">{field.label}</div>}
+      {!bare && !['toggle', 'number', 'color'].includes(field.type) && (
+        <div className="flex items-center gap-0.5 text-xs text-muted">
+          {field.label}
+          {field.hint && <InfoTip label={field.label.toLowerCase()} points={[field.hint]} side="top" className="size-4" />}
+        </div>
+      )}
       <Control field={field} value={value} onChange={onChange} onStart={onStart} />
-      {field.hint && (
+      {field.hint && (bare || ['toggle', 'number', 'color'].includes(field.type)) && (
         <div className="flex justify-end">
           <InfoTip label={field.label.toLowerCase()} points={[field.hint]} />
         </div>

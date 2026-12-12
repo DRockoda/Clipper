@@ -1,5 +1,6 @@
 import { TransportBar } from '../TransportBar';
 import {
+  addTrackOfKind,
   addTransition,
   defaultParams,
   expandLinked,
@@ -16,7 +17,6 @@ import {
   snapDelta,
   snapTargets,
   splitAt,
-  formatTimecode,
   tracksOfKind,
   transitionDef,
   transitionSpans,
@@ -35,6 +35,7 @@ import { cn, IconButton, Menu, MenuContent, MenuItem, MenuTrigger, Panel, Toolti
 import {
   ArrowLeftToLine,
   Columns2,
+  Ellipsis,
   Eye,
   EyeOff,
   Link2,
@@ -101,7 +102,8 @@ import { addTrack, clipMenu, laneMenu, trackMenu } from './menus';
 import { popOutMaskArea, useMaskUi } from '../../state/masks';
 import { rulerLabel, rulerTicks } from './ruler';
 import { TimelineScrollbar } from './TimelineScrollbar';
-import { PlayheadFlag, ShortAnchors, type AnchorDrag, type AnchorEdge } from './RulerHandles';
+import { LiveTimecode, LivePlayheadFlag, LivePlayheadLine, timeNow } from './LiveTime';
+import { ShortAnchors, type AnchorDrag, type AnchorEdge } from './RulerHandles';
 import { CLIP_COLORS, CLIP_INKS, TimelineItemView } from './TimelineItem';
 import { DrawTools } from './DrawTools';
 
@@ -154,7 +156,17 @@ const ghostTrack = (kind: Track['kind']): Track => ({
 });
 
 type Drag =
-  | { kind: 'move'; ids: string[]; x0: number; grabKind: Track['kind']; lane0: number; edges: number[]; targets: SnapTarget[] }
+  | {
+      kind: 'move';
+      ids: string[];
+      x0: number;
+      grabKind: Track['kind'];
+      lane0: number;
+      edges: number[];
+      targets: SnapTarget[];
+      /** The rows as they were when the grab began: rows come and go while a clip is carried, but this stays. */
+      rows: Array<{ kind: Track['kind']; laneOfKind: number; top: number; bottom: number }>;
+    }
   | {
       kind: 'trim';
       id: string;
@@ -231,7 +243,8 @@ function TimelineBody({ short }: { short: Short }) {
   const media = useEditor((s) => s.doc?.project.media);
   const runtime = useEditor((s) => s.media);
   const key = `short:${short.id}`;
-  const time = usePlayback((s) => (s.contextKey === key ? s.time : (s.positions[key] ?? 0)));
+  // The playhead's time is read when it is needed (in handlers) or by the small pieces that follow it, so playing does
+  // not draw the whole timeline again for every frame.
   const playing = usePlayback((s) => s.playing && s.contextKey === key);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -381,11 +394,16 @@ function TimelineBody({ short }: { short: Short }) {
   // Keep the playhead in view while playing.
   useEffect(() => {
     if (!playing) return;
-    const el = scrollerRef.current!;
-    const x = (time / 1e6) * pxPerSec;
-    const visible = el.clientWidth - HEADER_W;
-    if (x < el.scrollLeft || x > el.scrollLeft + visible - 30) el.scrollLeft = Math.max(0, x - 30);
-  }, [time, playing, pxPerSec]);
+    const follow = (): void => {
+      const el = scrollerRef.current;
+      if (!el) return;
+      const x = (timeNow(key) / 1e6) * pxPerSec;
+      const visible = el.clientWidth - HEADER_W;
+      if (x < el.scrollLeft || x > el.scrollLeft + visible - 30) el.scrollLeft = Math.max(0, x - 30);
+    };
+    follow();
+    return usePlayback.subscribe(follow);
+  }, [key, playing, pxPerSec]);
 
   // ---------------------------------------------------------------- geometry helpers
 
@@ -477,7 +495,8 @@ function TimelineBody({ short }: { short: Short }) {
     if (hit && tool === 'razor') {
       const ref = findItem(short, hit.id)!;
       let t = snapFrame(timeAt(p.x));
-      if (snapping && Math.abs(t - time) < snapThreshold) t = time;
+      const playhead = timeNow(key);
+      if (snapping && Math.abs(t - playhead) < snapThreshold) t = playhead;
       if (t > ref.item.start && t < itemEnd(ref.item)) {
         commitShort('Razor', (s) => splitAt(s, t, e.altKey ? [hit.id] : expandLinked(s, [hit.id])).short);
       }
@@ -500,7 +519,7 @@ function TimelineBody({ short }: { short: Short }) {
           edge: hit.edge,
           x0: p.x,
           edgeTime,
-          targets: snapTargets(short, { playhead: time, exclude }),
+          targets: snapTargets(short, { playhead: timeNow(key), exclude }),
           solo: e.altKey,
           mode,
           ...(neighbor ? { pair: (hit.edge === 'end' ? [hit.id, neighbor] : [neighbor, hit.id]) as [string, string] } : {}),
@@ -525,7 +544,10 @@ function TimelineBody({ short }: { short: Short }) {
         grabKind: ref.track.kind,
         lane0: laneAt(p.y)?.laneOfKind ?? 0,
         edges: moving.flatMap((r) => [r.item.start, itemEnd(r.item)]),
-        targets: snapTargets(short, { playhead: time, exclude: new Set(ids) }),
+        targets: snapTargets(short, { playhead: timeNow(key), exclude: new Set(ids) }),
+        rows: lanes
+          .filter((l) => !l.ghost)
+          .map((l) => ({ kind: l.track.kind, laneOfKind: l.laneOfKind, top: l.top, bottom: l.top + l.height })),
       };
       return;
     }
@@ -572,13 +594,22 @@ function TimelineBody({ short }: { short: Short }) {
           line = hitSnap.target.time;
         }
       }
-      const lane = laneAt(p.y);
-      const laneDelta = lane && lane.track.kind === d.grabKind ? lane.laneOfKind - d.lane0 : 0;
+      // Which row the carried clips are over, judged against the rows as they were when the grab began. Above the top
+      // picture row (or below the last sound row) is a new row of its own.
+      const rows = d.rows;
+      const over = rows.find((r) => p.y >= r.top && p.y < r.bottom);
+      const lastBottom = rows.length ? rows[rows.length - 1]!.bottom : 0;
+      const newRow = d.grabKind === 'video' ? p.y < 0 : p.y >= lastBottom + 4;
+      const laneDelta = over && over.kind === d.grabKind ? over.laneOfKind - d.lane0 : 0;
       setSnapLine(line);
       const ids = d.ids;
-      previewShortGesture((base) =>
-        moveItems(base, ids, delta, d.grabKind === 'video' ? { video: laneDelta, audio: 0 } : { video: 0, audio: laneDelta }),
-      );
+      const kind = d.grabKind;
+      previewShortGesture((base) => {
+        if (!newRow) return moveItems(base, ids, delta, kind === 'video' ? { video: laneDelta, audio: 0 } : { video: 0, audio: laneDelta });
+        const withRow = addTrackOfKind(base, kind);
+        const lane = tracksOfKind(withRow, kind).length - 1 - d.lane0;
+        return moveItems(withRow, ids, delta, kind === 'video' ? { video: lane, audio: 0 } : { video: 0, audio: lane });
+      });
     } else if (d.kind === 'trim') {
       let delta = dtime(d.x0, p.x);
       let line: number | null = null;
@@ -660,7 +691,7 @@ function TimelineBody({ short }: { short: Short }) {
   const snapAnchor = (t: number, shift: boolean): number => {
     let v = snapFrame(t);
     if (snapping !== shift) {
-      const hitSnap = snapDelta([v], snapTargets(short, { playhead: time }), snapThreshold);
+      const hitSnap = snapDelta([v], snapTargets(short, { playhead: timeNow(key) }), snapThreshold);
       if (hitSnap) v = hitSnap.target.time;
     }
     return v;
@@ -678,7 +709,8 @@ function TimelineBody({ short }: { short: Short }) {
     updateShort(short.id, edge === 'start' ? 'Move the start of the short' : 'Move the end of the short', (s) =>
       withRange(s, next.start, next.end),
     );
-    if (time < next.start || time > next.end) setPosition(key, Math.min(Math.max(time, next.start), next.end));
+    const now = timeNow(key);
+    if (now < next.start || now > next.end) setPosition(key, Math.min(Math.max(now, next.start), next.end));
   };
 
   // ---------------------------------------------------------------- drop from Media
@@ -930,7 +962,6 @@ function TimelineBody({ short }: { short: Short }) {
       </div>,
     );
   }
-  const playheadX = (time / 1e6) * pxPerSec;
   const releaseScrub = (): void => {
     if (drag.current?.kind === 'scrub') drag.current = null;
     setScrubbing(false);
@@ -967,7 +998,7 @@ function TimelineBody({ short }: { short: Short }) {
               className="sticky left-0 z-30 flex shrink-0 items-center border-r border-b border-border bg-surface px-2"
               style={{ width: HEADER_W }}
             >
-              <span className="tabular font-mono text-[11px] font-semibold text-text">{formatTimecode(time, fps)}</span>
+              <LiveTimecode shortKey={key} fps={fps} />
             </div>
             <div
               className="relative flex-1 cursor-pointer border-b border-border bg-surface"
@@ -1007,7 +1038,7 @@ function TimelineBody({ short }: { short: Short }) {
                     d.moved = true;
                     let t = snapFrame(Math.max(0, d.time0 + dtime(d.x0, x)));
                     if (snapping !== e.shiftKey) {
-                      const hitSnap = snapDelta([t], snapTargets(short, { playhead: time }), snapThreshold);
+                      const hitSnap = snapDelta([t], snapTargets(short, { playhead: timeNow(key) }), snapThreshold);
                       if (hitSnap) t = hitSnap.target.time;
                     }
                     previewShortGesture((base) => updateMarker(base, d.id, { time: t }));
@@ -1047,10 +1078,11 @@ function TimelineBody({ short }: { short: Short }) {
                 onDrag={setAnchorDrag}
                 onCommit={commitAnchor}
               />
-              <PlayheadFlag
-                x={playheadX}
+              <LivePlayheadFlag
+                shortKey={key}
+                fps={fps}
+                pxPerSec={pxPerSec}
                 scrubbing={scrubbing}
-                label={formatTimecode(time, fps)}
                 rulerHeight={RULER_H}
                 onGrab={(e, offset) => {
                   drag.current = { kind: 'scrub', offset };
@@ -1180,7 +1212,7 @@ function TimelineBody({ short }: { short: Short }) {
                 <div className="absolute bottom-0 w-px bg-text/40" style={{ left: (shownRange.end / 1e6) * pxPerSec, top: RULER_H }} />
               </>
             )}
-            <div className="absolute top-0 bottom-0 w-0.5 -translate-x-1/2 bg-highlight" style={{ left: playheadX, top: RULER_H }} />
+            <LivePlayheadLine shortKey={key} pxPerSec={pxPerSec} top={RULER_H} />
           </div>
         </div>
       </div>
@@ -1311,107 +1343,135 @@ function AddRow({ short }: { short: Short }) {
   );
 }
 
+/** How much of the toolbar fits: 0 everything, 1 the less used buttons go under "More", 2 only the essentials stay. */
+function useToolbarLevel(bar: React.RefObject<HTMLDivElement | null>): 0 | 1 | 2 {
+  const [level, setLevel] = useState<0 | 1 | 2>(0);
+  useLayoutEffect(() => {
+    // The panel around the toolbar is measured (not the toolbar), so what is shown cannot change the measure.
+    const panel = bar.current?.closest('section');
+    if (!panel) return;
+    const measure = (): void => {
+      const w = panel.clientWidth;
+      setLevel(w >= 940 ? 0 : w >= 680 ? 1 : 2);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [bar]);
+  return level;
+}
+
 function TimelineToolbar({ short }: { short: Short }) {
   const tool = useEditor((s) => s.tool);
   const snapping = useEditor((s) => s.snapping);
   const insertMode = useEditor((s) => s.insertMode);
   const pxPerSec = useEditor((s) => s.pxPerSec);
   const hasSelection = useEditor((s) => s.selection.length > 0);
+  const bar = useRef<HTMLDivElement>(null);
+  const level = useToolbarLevel(bar);
   // Log-scale zoom slider.
   const zoomPos = Math.log(pxPerSec / MIN_PX_PER_SEC) / Math.log(MAX_PX_PER_SEC / MIN_PX_PER_SEC);
+  const divider = <div className="mx-0.5 h-4 w-px shrink-0 bg-border" />;
+  const tools: Array<[string, 'razor' | 'ripple' | 'roll', typeof Scissors]> = [
+    ['Razor tool (C): click a clip to cut it', 'razor', Scissors],
+    ['Ripple edit tool (B): trimming an edge moves everything after it, so no gap opens', 'ripple', UnfoldHorizontal],
+    ['Rolling edit tool (N): drag a cut to move it between two clips', 'roll', Columns2],
+  ];
 
   return (
     <div
+      ref={bar}
       data-timeline-toolbar
       className="flex items-center gap-0.5 overflow-x-auto py-1 [scrollbar-width:none] normal-case [&>button]:shrink-0"
     >
       <span className="mr-1 max-w-40 min-w-14 truncate text-xs font-semibold tracking-normal text-text">{short.name}</span>
       <DrawTools short={short} />
-      <div className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+      {divider}
       <IconButton label="Select tool (V)" size="sm" active={tool === 'select'} onClick={() => useEditor.setState({ tool: 'select' })}>
         <MousePointer2 size={14} />
       </IconButton>
-      <IconButton
-        label="Razor tool (C): click a clip to cut it"
-        size="sm"
-        active={tool === 'razor'}
-        onClick={() => useEditor.setState({ tool: 'razor' })}
-      >
-        <Scissors size={14} />
-      </IconButton>
-      <IconButton
-        label="Ripple edit tool (B): trimming an edge moves everything after it, so no gap opens"
-        size="sm"
-        active={tool === 'ripple'}
-        onClick={() => useEditor.setState({ tool: 'ripple' })}
-      >
-        <UnfoldHorizontal size={14} />
-      </IconButton>
-      <IconButton
-        label="Rolling edit tool (N): drag a cut to move it between two clips"
-        size="sm"
-        active={tool === 'roll'}
-        onClick={() => useEditor.setState({ tool: 'roll' })}
-      >
-        <Columns2 size={14} />
-      </IconButton>
-      <div className="mx-0.5 h-4 w-px shrink-0 bg-border" />
-      <IconButton
-        label={`Snapping ${snapping ? 'on' : 'off'} (S; hold Shift to invert)`}
-        size="sm"
-        active={snapping}
-        onClick={() => useEditor.setState({ snapping: !snapping })}
-      >
-        <Magnet size={14} />
-      </IconButton>
-      <Tooltip
-        content={insertMode ? 'Insert: adding a clip pushes later clips right' : 'Overwrite: adding a clip replaces what is underneath'}
-      >
-        <button
-          type="button"
-          onClick={() => useEditor.setState({ insertMode: !insertMode })}
-          className="h-6 rounded-full bg-surface-3 px-2.5 text-[11px] font-semibold text-muted hover:text-text"
-        >
-          {insertMode ? 'Insert' : 'Overwrite'}
-        </button>
-      </Tooltip>
-      <div className="mx-0.5 h-4 w-px shrink-0 bg-border" />
-      <IconButton label="Split at playhead (Ctrl+K)" size="sm" onClick={() => splitAtTime(shortTime(short.id))}>
-        <SquareSplitHorizontal size={14} />
-      </IconButton>
-      <IconButton
-        label="Delete (Del) · Ripple delete (Shift+Del)"
-        size="sm"
-        disabled={!hasSelection}
-        onClick={() => deleteSelection(false)}
-      >
-        <Trash2 size={14} />
-      </IconButton>
-      <IconButton label="Link / unlink (Ctrl+L)" size="sm" disabled={!hasSelection} onClick={toggleLinkSelection}>
-        <Link2 size={14} />
-      </IconButton>
-      <IconButton label="Close gaps" size="sm" onClick={closeAllGaps}>
-        <ArrowLeftToLine size={14} />
-      </IconButton>
-      <div className="mx-0.5 h-4 w-px shrink-0 bg-border" />
-      <IconButton label="Zoom out (-)" size="sm" onClick={() => zoomBy(1 / 1.5)}>
-        <ZoomOut size={14} />
-      </IconButton>
-      <input
-        type="range"
-        min={0}
-        max={1}
-        step={0.001}
-        value={zoomPos}
-        aria-label="Timeline zoom"
-        className="w-24 min-w-10 shrink accent-[var(--accent)]"
-        onChange={(e) =>
-          useEditor.setState({ pxPerSec: clampZoom(MIN_PX_PER_SEC * Math.pow(MAX_PX_PER_SEC / MIN_PX_PER_SEC, Number(e.target.value))) })
-        }
-      />
-      <IconButton label="Zoom in (=)" size="sm" onClick={() => zoomBy(1.5)}>
-        <ZoomIn size={14} />
-      </IconButton>
+      {level < 2 &&
+        tools.map(([label, id, Icon]) => (
+          <IconButton key={id} label={label} size="sm" active={tool === id} onClick={() => useEditor.setState({ tool: id })}>
+            <Icon size={14} />
+          </IconButton>
+        ))}
+      {level === 0 && (
+        <>
+          {divider}
+          <IconButton
+            label={`Snapping ${snapping ? 'on' : 'off'} (S; hold Shift to invert)`}
+            size="sm"
+            active={snapping}
+            onClick={() => useEditor.setState({ snapping: !snapping })}
+          >
+            <Magnet size={14} />
+          </IconButton>
+          <Tooltip
+            content={insertMode ? 'Insert: adding a clip pushes later clips right' : 'Overwrite: adding a clip replaces what is underneath'}
+          >
+            <button
+              type="button"
+              onClick={() => useEditor.setState({ insertMode: !insertMode })}
+              className="h-6 rounded-full bg-surface-3 px-2.5 text-[11px] font-semibold text-muted hover:text-text"
+            >
+              {insertMode ? 'Insert' : 'Overwrite'}
+            </button>
+          </Tooltip>
+        </>
+      )}
+      {level < 2 && (
+        <>
+          {divider}
+          <IconButton label="Split at playhead (Ctrl+K)" size="sm" onClick={() => splitAtTime(shortTime(short.id))}>
+            <SquareSplitHorizontal size={14} />
+          </IconButton>
+          <IconButton
+            label="Delete (Del) · Ripple delete (Shift+Del)"
+            size="sm"
+            disabled={!hasSelection}
+            onClick={() => deleteSelection(false)}
+          >
+            <Trash2 size={14} />
+          </IconButton>
+        </>
+      )}
+      {level === 0 && (
+        <>
+          <IconButton label="Link / unlink (Ctrl+L)" size="sm" disabled={!hasSelection} onClick={toggleLinkSelection}>
+            <Link2 size={14} />
+          </IconButton>
+          <IconButton label="Close gaps" size="sm" onClick={closeAllGaps}>
+            <ArrowLeftToLine size={14} />
+          </IconButton>
+        </>
+      )}
+      {divider}
+      {level < 2 && (
+        <IconButton label="Zoom out (-)" size="sm" onClick={() => zoomBy(1 / 1.5)}>
+          <ZoomOut size={14} />
+        </IconButton>
+      )}
+      {level === 0 && (
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.001}
+          value={zoomPos}
+          aria-label="Timeline zoom"
+          className="w-24 min-w-10 shrink accent-[var(--accent)]"
+          onChange={(e) =>
+            useEditor.setState({ pxPerSec: clampZoom(MIN_PX_PER_SEC * Math.pow(MAX_PX_PER_SEC / MIN_PX_PER_SEC, Number(e.target.value))) })
+          }
+        />
+      )}
+      {level < 2 && (
+        <IconButton label="Zoom in (=)" size="sm" onClick={() => zoomBy(1.5)}>
+          <ZoomIn size={14} />
+        </IconButton>
+      )}
       <button
         type="button"
         className="h-6 rounded-full px-2.5 text-[11px] font-semibold text-muted hover:bg-surface-3 hover:text-text"
@@ -1419,6 +1479,45 @@ function TimelineToolbar({ short }: { short: Short }) {
       >
         Fit
       </button>
+      {level > 0 && (
+        <Menu>
+          <MenuTrigger asChild>
+            <IconButton label="More timeline tools" size="sm" data-timeline-more>
+              <Ellipsis size={14} />
+            </IconButton>
+          </MenuTrigger>
+          <MenuContent align="end">
+            {level === 2 && (
+              <>
+                {tools.map(([label, id]) => (
+                  <MenuItem key={id} onSelect={() => useEditor.setState({ tool: id })}>
+                    {label.split(':')[0]!.replace(/ \(.\)$/, '')}
+                    {tool === id ? ' ✓' : ''}
+                  </MenuItem>
+                ))}
+                <MenuItem shortcut="Ctrl+K" onSelect={() => splitAtTime(shortTime(short.id))}>
+                  Split at the playhead
+                </MenuItem>
+                <MenuItem disabled={!hasSelection} onSelect={() => deleteSelection(false)}>
+                  Delete
+                </MenuItem>
+                <MenuItem onSelect={() => zoomBy(1 / 1.5)}>Zoom out</MenuItem>
+                <MenuItem onSelect={() => zoomBy(1.5)}>Zoom in</MenuItem>
+              </>
+            )}
+            <MenuItem onSelect={() => useEditor.setState({ snapping: !snapping })}>
+              {snapping ? 'Turn snapping off' : 'Turn snapping on'}
+            </MenuItem>
+            <MenuItem onSelect={() => useEditor.setState({ insertMode: !insertMode })}>
+              {insertMode ? 'Switch to Overwrite' : 'Switch to Insert'}
+            </MenuItem>
+            <MenuItem shortcut="Ctrl+L" disabled={!hasSelection} onSelect={toggleLinkSelection}>
+              Link or unlink the selected clips
+            </MenuItem>
+            <MenuItem onSelect={closeAllGaps}>Close gaps</MenuItem>
+          </MenuContent>
+        </Menu>
+      )}
     </div>
   );
 }

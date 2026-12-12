@@ -61,6 +61,7 @@ const RAW_GROUPS: readonly ShortcutGroup[] = [
       { keys: k('Ctrl+Y', 'Ctrl+Shift+Z'), label: 'Redo' },
       { keys: k('Ctrl+K'), label: 'Split at the playhead' },
       { keys: k('Ctrl+L'), label: 'Link / unlink video and sound' },
+      { keys: k('Ctrl+R'), label: 'Speed/Duration of the selected clips' },
       { keys: k('Ctrl+A'), label: 'Select all' },
       { keys: k('Ctrl+C', 'Ctrl+X', 'Ctrl+V'), label: 'Copy, cut, paste' },
       { keys: k('Ctrl+Alt+C'), label: 'Copy a clip’s effects and colour' },

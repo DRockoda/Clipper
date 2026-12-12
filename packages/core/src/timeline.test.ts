@@ -3,6 +3,7 @@ import { createShort, createTrack, newAudioItem, newVideoItem } from './project'
 import type { MediaAsset, Short } from './schema/project';
 import {
   activeVisuals,
+  addTrackOfKind,
   audioSegments,
   clearRange,
   closeGaps,
@@ -184,6 +185,21 @@ describe('clearRange', () => {
       [10, 20],
     ]);
     expect(t.items[1]!.type === 'video' && t.items[1]!.sourceIn).toBe(104 * S);
+  });
+});
+
+describe('addTrackOfKind', () => {
+  it('adds a video row on top and a sound row at the end, and a clip can move onto it', () => {
+    const { short, a } = twoClips();
+    const withVideo = addTrackOfKind(short, 'video');
+    const video = tracksOfKind(withVideo, 'video');
+    expect(video.map((v) => v.track.name)).toEqual(['V1', 'V2', 'V3']);
+    expect(video[2]!.track.items).toHaveLength(0);
+    const withSound = addTrackOfKind(short, 'audio');
+    expect(tracksOfKind(withSound, 'audio').map((x) => x.track.name)).toEqual(['A1', 'A2', 'A3']);
+    // The new top row takes the clip when it is moved up past the old top row.
+    const moved = moveItems(withVideo, [a[0]!], 0, { video: 2, audio: 0 });
+    expect(findItem(moved, a[0]!)!.track.name).toBe('V3');
   });
 });
 

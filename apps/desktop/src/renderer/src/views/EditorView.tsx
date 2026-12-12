@@ -2,6 +2,7 @@ import { cn } from '@clipper/ui';
 import { Upload } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ContextMenuHost } from '../editor/ContextMenu';
+import { SpeedDialog } from '../editor/SpeedDialog';
 import { Notices, UnsavedPrompt } from '../editor/Dialogs';
 import { ExportDialog } from '../editor/ExportDialog';
 import { ExportQueue } from '../editor/ExportQueue';
@@ -79,6 +80,7 @@ export function EditorView() {
       {dialog === 'link' && hasDoc && <AddMediaDialog onClose={() => openDialog(null)} />}
       {hasDoc && <TemplateDialogs />}
       <ContextMenuHost />
+      {hasDoc && <SpeedDialog />}
       <UnsavedPrompt />
       <ExportQueue />
       <Notices />

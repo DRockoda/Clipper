@@ -1,6 +1,7 @@
 import { cn } from '@clipper/ui';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
+import { useT } from '../state/i18n';
 
 export interface ContextMenuItem {
   label: string;
@@ -31,6 +32,7 @@ export function closeContextMenu(): void {
 
 /** The one right-click menu of the editor. Closes on any click elsewhere, Escape, scrolling or losing focus. */
 export function ContextMenuHost() {
+  const t = useT();
   const open = useContextMenu((s) => s.open);
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
@@ -92,7 +94,7 @@ export function ContextMenuHost() {
               item.disabled ? 'text-subtle' : item.danger ? 'text-danger hover:bg-surface-3' : 'text-text hover:bg-surface-3',
             )}
           >
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            <span className="min-w-0 flex-1 truncate">{t(item.label)}</span>
             {item.shortcut && <span className="tabular shrink-0 text-[11px] text-subtle">{item.shortcut}</span>}
           </button>
         </div>

@@ -77,6 +77,15 @@ export function Section({
   );
 }
 
+/** What a row's "i" says: shown beside the row's name, so the fields themselves stay in one even column. */
+export interface RowTip {
+  label: string;
+  points: ReadonlyArray<ReactNode>;
+}
+
+/** The width of the column of names down the left of the panel; every row uses it so the fields line up. */
+const NAME_COLUMN = 'w-[92px]';
+
 /** A small heading for a group of rows inside a section. */
 export function GroupLabel({ children }: { children: ReactNode }) {
   return <div className="pt-2 text-[11px] font-semibold text-subtle">{children}</div>;
@@ -186,8 +195,11 @@ export function SliderRow({
   };
   return (
     <div className="flex h-8 items-center gap-2.5" data-slider-row={name}>
-      <div className="flex w-[88px] shrink-0 items-center gap-1">
-        <span className={cn('line-clamp-2 min-w-0 text-xs leading-tight', changed ? 'font-medium text-text' : 'text-muted')} title={name}>
+      <div className={cn('flex shrink-0 items-center gap-0.5', NAME_COLUMN)}>
+        <span
+          className={cn('line-clamp-2 min-w-0 flex-1 text-xs leading-tight break-words', changed ? 'font-medium text-text' : 'text-muted')}
+          title={name}
+        >
           {label}
         </span>
         {changed && (
@@ -201,6 +213,7 @@ export function SliderRow({
             <RotateCcw size={11} />
           </button>
         )}
+        {after}
       </div>
       <div
         className="min-w-0 flex-1"
@@ -238,17 +251,19 @@ export function SliderRow({
         changed={changed}
         onCommit={(v) => onChange(Math.min(max, Math.max(min, v)), true)}
       />
-      {after}
     </div>
   );
 }
 
 /** A named row with its control on the right. */
-export function Row({ label, children }: { label: string; children: ReactNode }) {
+export function Row({ label, tip, children }: { label: string; tip?: RowTip; children: ReactNode }) {
   return (
     <div className="flex min-h-8 items-center gap-2.5">
-      <span className="w-[88px] shrink-0 text-xs leading-tight text-muted" title={label}>
-        {label}
+      <span className={cn('flex shrink-0 items-center gap-0.5', NAME_COLUMN)}>
+        <span className="min-w-0 text-xs leading-tight break-words text-muted" title={label}>
+          {label}
+        </span>
+        {tip && <InfoTip label={tip.label} points={tip.points} side="top" className="size-4" />}
       </span>
       <div className="flex min-w-0 flex-1 items-center justify-end gap-1">{children}</div>
     </div>
@@ -262,15 +277,17 @@ export function SelectRow({
   onChange,
   children,
   style,
+  tip,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   children: ReactNode;
   style?: React.CSSProperties;
+  tip?: RowTip;
 }) {
   return (
-    <Row label={label}>
+    <Row label={label} tip={tip}>
       <Select aria-label={label} value={value} style={style} onChange={(e) => onChange(e.target.value)} className="w-44 max-w-full">
         {children}
       </Select>
@@ -279,10 +296,23 @@ export function SelectRow({
 }
 
 /** An on/off setting: the name on the left, the switch on the right. */
-export function SwitchRow({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+export function SwitchRow({
+  label,
+  checked,
+  onChange,
+  tip,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  tip?: RowTip;
+}) {
   return (
     <div className="flex min-h-8 items-center justify-between gap-2.5">
-      <span className="text-xs text-muted">{label}</span>
+      <span className="flex min-w-0 items-center gap-0.5 text-xs text-muted">
+        <span className="min-w-0 break-words">{label}</span>
+        {tip && <InfoTip label={tip.label} points={tip.points} side="top" className="size-4" />}
+      </span>
       <Toggle label={label} checked={checked} onChange={onChange} />
     </div>
   );

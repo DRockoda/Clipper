@@ -1,5 +1,5 @@
 import { Badge, Button, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from '@clipper/ui';
-import { ChevronDown, Download, FlaskConical, Play, RefreshCw, Scissors, Share } from 'lucide-react';
+import { ChevronDown, Download, Play, RefreshCw, Scissors, Share } from 'lucide-react';
 import { queueSummary } from '../editor/ExportQueue';
 import {
   closeProject,
@@ -22,7 +22,7 @@ import { useApp } from '../store';
 /** Width reserved on the right for the native minimise/maximise/close buttons. */
 const WINDOW_CONTROLS_WIDTH = 138;
 
-const openDialog = (d: 'settings' | 'shortcuts' | 'guide' | 'lab'): void => useApp.getState().openDialog(d);
+const openDialog = (d: 'settings' | 'shortcuts' | 'guide' | 'system'): void => useApp.getState().openDialog(d);
 
 export function TopBar() {
   return (
@@ -161,10 +161,7 @@ function HelpMenu() {
         <MenuItem onSelect={() => void window.clipper.updater.check()}>Check for updates</MenuItem>
         <MenuItem onSelect={() => void window.clipper.app.openLogs()}>Open logs folder</MenuItem>
         <MenuSeparator />
-        <MenuItem onSelect={() => openDialog('lab')}>
-          <FlaskConical size={13} className="mr-1.5 inline" />
-          Performance lab…
-        </MenuItem>
+        <MenuItem onSelect={() => openDialog('system')}>System info</MenuItem>
       </MenuContent>
     </Menu>
   );

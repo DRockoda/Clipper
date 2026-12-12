@@ -26,6 +26,7 @@ export const IPC = {
   openLogs: 'app:open-logs',
   appOpenFolder: 'app:open-folder',
   appDiagnostics: 'app:diagnostics',
+  appSystemInfo: 'app:system-info',
   setTheme: 'app:set-theme',
   revealPath: 'app:reveal-path',
   pickMedia: 'media:pick',
@@ -71,6 +72,9 @@ export const IPC = {
   linksList: 'links:list',
   linksControl: 'links:control',
   linksEvent: 'links:event',
+  gifSearch: 'gif:search',
+  gifThumb: 'gif:thumb',
+  gifFetch: 'gif:fetch',
   musicSearch: 'music:search',
   musicFetch: 'music:fetch',
   musicWaveform: 'music:waveform',
@@ -129,6 +133,24 @@ export interface AppInfo {
   /** Development capture run (unpackaged only): the renderer exposes test hooks. */
   devCapture: boolean;
   gpu: GpuSummary;
+}
+
+/** What this PC is made of, for Help → System info. No names, folders or other personal details. */
+export interface SystemInfo {
+  os: string;
+  osBuild: string;
+  arch: string;
+  cpu: { model: string; cores: number; speedMhz: number };
+  /** Bytes. */
+  memory: { total: number; free: number; appUsed: number };
+  gpus: Array<{ description: string; active: boolean }>;
+  displays: Array<{ width: number; height: number; scale: number; refreshRate: number }>;
+  /** Free space on the drive that holds the media cache, in bytes; null when unknown. */
+  diskFree: number | null;
+  /** Hardware video encoders the app found (per codec), empty until an export has tested them. */
+  encoders: Record<string, string[]>;
+  /** Seconds since the PC started. */
+  uptime: number;
 }
 
 export interface GpuSummary {
@@ -397,6 +419,35 @@ export interface MusicSearchResult {
   cached: boolean;
 }
 
+/** A GIF found by a search; its address stays in main. */
+export interface GifItem {
+  id: string;
+  title: string;
+  creator?: string | undefined;
+  /** "CC BY 4.0". */
+  licence: string;
+  /** The line to give as credit. */
+  credit: string;
+  landingUrl?: string | undefined;
+  width: number;
+  height: number;
+}
+
+export interface GifSearchResult {
+  items: GifItem[];
+  page: number;
+  pageCount: number;
+  total: number;
+}
+
+/** A GIF turned into a video file, ready to import. */
+export interface GifFile {
+  id: string;
+  path: string;
+  name: string;
+  credit: string;
+}
+
 /** A track downloaded into the music cache: the file, and the address the preview and import use. */
 export interface MusicFile {
   id: string;
@@ -551,6 +602,7 @@ export interface ClipperApi {
     openFolder(folder: AppFolder): Promise<void>;
     /** Versions, graphics, tools, content and settings as text, without folders or file names. */
     diagnostics(): Promise<string>;
+    systemInfo(): Promise<SystemInfo>;
     setTheme(source: ThemeSource): Promise<void>;
     /** Zooms the whole interface (1 = normal). */
     setZoom(factor: number): void;
@@ -630,6 +682,14 @@ export interface ClipperApi {
     list(): Promise<LinkJob[]>;
     control(id: string, action: LinkAction): Promise<void>;
     onJobs(listener: (jobs: LinkJob[]) => void): () => void;
+  };
+  gifs: {
+    /** Looks for GIFs (free to use, with credit) by a word. */
+    search(query: string, page: number): Promise<GifSearchResult>;
+    /** The picture for a tile, as an image address (empty when there is none). */
+    thumb(id: string): Promise<string>;
+    /** Downloads a GIF found by search() as a video file the editor can import. */
+    fetch(id: string): Promise<GifFile>;
   };
   music: {
     search(request: MusicSearchRequest): Promise<MusicSearchResult>;

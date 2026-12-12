@@ -1,4 +1,4 @@
-import { adjacentMarker, snapTargets } from '@clipper/core';
+import { adjacentMarker, findItem, snapTargets } from '@clipper/core';
 import {
   activeShort,
   addDefaultTransitionsAt,
@@ -36,6 +36,7 @@ import { isTyping } from './common';
 import { buildRemap, remapEvent, type Combo, type Remap } from './shortcut-map';
 import { DEFAULT_COMBOS } from './shortcut-list';
 import { zoomBy, zoomToFit } from './timeline/Timeline';
+import { hasSpeed, openSpeedDialog } from './SpeedDialog';
 
 /** Opens the export dialog (registered by the editor view). */
 let openExport: (() => void) | null = null;
@@ -89,6 +90,18 @@ export function handleShortcut(pressed: KeyboardEvent): void {
         return;
       case 'KeyL':
         return act(e, toggleLinkSelection);
+      case 'KeyR':
+        // Speed/Duration for the selected clips (the same as the right-click menu).
+        if (
+          inTimeline &&
+          short &&
+          s.selection.some((id) => {
+            const it = findItem(short, id)?.item;
+            return !!it && hasSpeed(it);
+          })
+        )
+          return act(e, () => openSpeedDialog(s.selection));
+        return;
       case 'KeyA':
         if (inTimeline) return act(e, selectAll);
         return;

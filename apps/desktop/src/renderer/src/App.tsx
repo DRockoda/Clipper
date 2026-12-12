@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { BenchConfig } from '../../shared/ipc';
-import { BenchRunner } from './bench/BenchRunner';
 import { TopBar } from './components/TopBar';
 import { isTyping } from './editor/common';
-import { ProductGuide } from './editor/ProductGuide';
 import { ProfileDialog } from './editor/ProfileDialog';
-import { SettingsDialog, ShortcutSheet } from './editor/SettingsDialog';
 import { useApp } from './store';
 import { EditorView } from './views/EditorView';
-import { LabDialog } from './views/LabView';
+
+// Windows that are only sometimes opened load when first asked for, so they are not part of starting up.
+const BenchRunner = lazy(() => import('./bench/BenchRunner').then((m) => ({ default: m.BenchRunner })));
+const ProductGuide = lazy(() => import('./editor/ProductGuide').then((m) => ({ default: m.ProductGuide })));
+const SettingsDialog = lazy(() => import('./editor/SettingsDialog').then((m) => ({ default: m.SettingsDialog })));
+const ShortcutSheet = lazy(() => import('./editor/SettingsDialog').then((m) => ({ default: m.ShortcutSheet })));
+const SystemInfoDialog = lazy(() => import('./editor/SystemInfoDialog').then((m) => ({ default: m.SystemInfoDialog })));
 
 /** Ctrl+, opens Settings; ? or F1 the shortcut sheet. Works in every view, project open or not. */
 function onAppKey(e: KeyboardEvent): void {
@@ -41,7 +44,12 @@ export function App() {
   }, []);
 
   if (bench === undefined) return null;
-  if (bench) return <BenchRunner config={bench} />;
+  if (bench)
+    return (
+      <Suspense fallback={null}>
+        <BenchRunner config={bench} />
+      </Suspense>
+    );
 
   return (
     <div className="flex h-full flex-col">
@@ -50,10 +58,12 @@ export function App() {
         <EditorView />
       </main>
       <ProfileDialog />
-      {dialog === 'settings' && <SettingsDialog onClose={() => openDialog(null)} />}
-      {dialog === 'shortcuts' && <ShortcutSheet onClose={() => openDialog(null)} />}
-      {dialog === 'guide' && <ProductGuide onClose={() => openDialog(null)} />}
-      {dialog === 'lab' && <LabDialog onClose={() => openDialog(null)} />}
+      <Suspense fallback={null}>
+        {dialog === 'settings' && <SettingsDialog onClose={() => openDialog(null)} />}
+        {dialog === 'shortcuts' && <ShortcutSheet onClose={() => openDialog(null)} />}
+        {dialog === 'guide' && <ProductGuide onClose={() => openDialog(null)} />}
+        {dialog === 'system' && <SystemInfoDialog onClose={() => openDialog(null)} />}
+      </Suspense>
     </div>
   );
 }

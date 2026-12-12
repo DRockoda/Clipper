@@ -102,7 +102,7 @@ export function Inspector({ title = 'Properties' }: { title?: ReactNode }) {
   if (mode === 'source') return <SourceInfo title={title} />;
 
   return (
-    <Panel title={title}>
+    <Panel title={title} data-inspector>
       <div key={selection.join()} className="min-h-0 flex-1 animate-fade divide-y divide-border overflow-y-auto">
         {refs.length > 0 && (
           <ClipHeader
@@ -805,7 +805,7 @@ function SourceInfo({ title }: { title: ReactNode }) {
   const rt = useEditor((s) => (s.selectedMediaId ? s.media[s.selectedMediaId] : undefined));
   const s = rt?.summary;
   return (
-    <Panel title={title}>
+    <Panel title={title} data-inspector>
       {!media ? (
         <EmptyState icon={<SlidersHorizontal size={26} />} title="No clip open">
           Select a clip in My library. Mark In (I) and Out (O), then create a short or add it to the current one.

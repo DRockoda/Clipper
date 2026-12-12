@@ -1,5 +1,5 @@
 import { mainSlotOf, type Short, type SlotValue, type SlotValues, type Template } from '@clipper/core';
-import { Button, InfoTip } from '@clipper/ui';
+import { Button } from '@clipper/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { swapPresetTheme, themeOfTemplate, type PresetTheme } from '../../state/preset-theme';
 import { useEditor } from '../../state/editor';
@@ -52,29 +52,25 @@ function NoCanvasOptions({ short }: { short: Short }) {
   const blur = canvasBlurOf(short);
   return (
     <div className="space-y-2.5" data-canvas-fill>
-      <div className="flex items-center gap-1">
-        <div className="min-w-0 flex-1">
-          <SelectRow
-            label="Fill with"
-            value={fill ?? (options.some((o) => o.value === 'crop') ? 'crop' : 'blur')}
-            onChange={(v) => setCanvasFill(v as CanvasFill)}
-          >
-            {options.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </SelectRow>
-        </div>
-        <InfoTip
-          label="filling the frame"
-          points={[
+      <SelectRow
+        label="Fill with"
+        value={fill ?? (options.some((o) => o.value === 'crop') ? 'crop' : 'blur')}
+        onChange={(v) => setCanvasFill(v as CanvasFill)}
+        tip={{
+          label: 'filling the frame',
+          points: [
             'Your video stays as it is.',
             'This fills the frame round it.',
             ...(kinds.layouts ? ['It also shows behind windows moved away from the edge.'] : []),
-          ]}
-        />
-      </div>
+          ],
+        }}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </SelectRow>
       {fill === 'blur' && (
         <BlurFillControls
           amount={blur.amount}

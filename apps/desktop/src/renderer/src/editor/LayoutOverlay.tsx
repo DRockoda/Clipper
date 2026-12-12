@@ -130,7 +130,7 @@ export function SourceRects({ short, item, width, height }: { short: Short; item
   const rootRef = useRef<HTMLDivElement>(null);
   // The instructions go away as soon as a frame is touched.
   const [touched, setTouched] = useState(false);
-  useClickAway(true, doneEditingSource);
+  // Drawing goes on until "Done drawing" (the button here or the one in Properties): a click elsewhere does not end it.
   const resolved = resolveLayout(item, local, short.canvas, source);
   if (!resolved) return null;
   const layout = item.layout;

@@ -262,9 +262,9 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     out['cacheText'] = await exec<string>(
       `document.querySelector('[data-settings-section=performance]')?.textContent?.match(/[\\d.]+ (KB|MB|GB) used/)?.[0] ?? null`,
     );
-    await clickButton('Link tools', '[aria-label="Settings sections"]');
-    await sleep(300);
-    out['tools'] = await exec<number>(`document.querySelectorAll('[data-settings-section=tools] .divide-y > div').length`);
+    out['memorySlider'] = await exec<boolean>(
+      `!!document.querySelector('[data-settings-section=performance] [data-memory-value]') && !!document.querySelector('[data-settings-section=performance] [role=slider]')`,
+    );
     await clickButton('Updates', '[aria-label="Settings sections"]');
     await sleep(300);
     await shot('14c-settings-updates-light');
@@ -272,6 +272,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     await clickButton('About', '[aria-label="Settings sections"]');
     await sleep(500);
     await shot('14d-settings-about-light');
+    out['aboutText'] = await exec<string>(`document.querySelector('[data-settings-section=about]')?.textContent ?? ''`);
     const diagnostics = await exec<string>(`window.clipper.app.diagnostics()`);
     const home = app.getPath('home');
     const user = home.split(/[\\/]/).pop() ?? '';
@@ -504,9 +505,13 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
     out['srcDragMoved'] = Math.abs(dragged.y - before.y) > 0.01;
 
     // Back to the canvas; drag the divider to give the top speaker more room.
+    // (A click elsewhere no longer ends drawing: only "Done drawing" does.)
     await exec(
       `document.querySelector('[data-source-rects]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`,
     );
+    await sleep(400);
+    out['clickAwayKeptDrawing'] = (await editing()) !== null;
+    await clickButton('Done drawing');
     await sleep(600);
     out['doneClosedSource'] = (await editing()) === null;
     out['windows'] = await exec<number>(`document.querySelectorAll('[data-window]').length`);
@@ -1804,6 +1809,89 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
   };
 
   /** The library that folds away, zooming the canvas, the name over it, the shape tool and alignment. */
+  /** Pictures for the product guide: crops of real panels and dialogs, saved as small JPEGs in <dir>/guide. */
+  const guideShots = async (): Promise<Record<string, unknown>> => {
+    const out: Record<string, unknown> = {};
+    const dir = join(request.dir, 'guide');
+    await mkdir(dir, { recursive: true });
+    const crop = async (name: string, element: string): Promise<void> => {
+      await sleep(350);
+      const r = await exec<{ x: number; y: number; width: number; height: number } | null>(
+        `(() => { const el = ${element}; if (!el) return null; const b = el.getBoundingClientRect(); const x = Math.max(0, Math.floor(b.left)); const y = Math.max(0, Math.floor(b.top)); return { x, y, width: Math.min(Math.ceil(b.width), innerWidth - x), height: Math.min(Math.ceil(b.height), innerHeight - y) }; })()`,
+      );
+      if (!r || r.width < 20 || r.height < 20) {
+        out[name] = 'missing';
+        return;
+      }
+      const image = await wc.capturePage(r);
+      const wide = image.getSize().width > 960 ? image.resize({ width: 960, quality: 'best' }) : image;
+      await writeFile(join(dir, `${name}.jpg`), wide.toJPEG(82));
+      out[name] = wide.getSize();
+    };
+    const tab = async (label: string): Promise<void> => {
+      await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(label)})?.click()`);
+      await sleep(500);
+    };
+    const library = `document.querySelector('[data-library-slide]')?.parentElement`;
+    await exec(`localStorage.setItem('clipper.graphicsTab', 'graphics')`);
+    for (const [name, label] of [
+      ['library', 'My library'],
+      ['shorts', 'Shorts'],
+      ['text', 'Text'],
+      ['graphics', 'Graphics'],
+      ['effects', 'Effects'],
+      ['layouts', 'Layouts'],
+    ] as const) {
+      await tab(label);
+      await crop(name, library);
+    }
+    // GIFs: search a word (the network may not be there; the tab shows its suggestions then).
+    await exec(`localStorage.setItem('clipper.graphicsTab', 'gifs')`);
+    await tab('Effects');
+    await tab('Graphics');
+    await exec(
+      `(() => { const i = document.querySelector('[data-gif-panel] input'); if (!i) return; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'cat'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+    );
+    const until = Date.now() + 12_000;
+    while (Date.now() < until && !(await exec<boolean>(`document.querySelectorAll('[data-gif-tile] img').length >= 8`))) await sleep(400);
+    await sleep(1200);
+    out['gifTiles'] = await exec(`document.querySelectorAll('[data-gif-tile]').length`);
+    await crop('gifs', library);
+    await exec(`localStorage.setItem('clipper.graphicsTab', 'graphics')`);
+    await tab('My library');
+
+    await crop('timeline', `document.querySelector('[data-timeline-scroller]')?.closest('section')`);
+    await exec(
+      `(() => { const v = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => i.type === 'video'); if (v) ${T}.editor.select([v.id]); })()`,
+    );
+    await sleep(500);
+    await crop('properties', `document.querySelector('[data-clip-header]')?.closest('section')`);
+    await press({ key: 'r', code: 'KeyR', ctrlKey: true });
+    await sleep(500);
+    await crop('speed', `document.querySelector('[data-speed-dialog]')?.closest('[role=dialog]')?.firstElementChild`);
+    await press({ key: 'Escape', code: 'Escape' });
+    await sleep(300);
+    await exec(`${T}.editor.select([])`);
+    for (const [name, dialog, ready] of [
+      ['export', 'export', '[role=dialog]'],
+      ['system', 'system', '[data-system-info]'],
+      ['settings', 'settings', '[role=dialog][aria-label="Settings"]'],
+    ] as const) {
+      await exec(`${T}.app.getState().openDialog(${JSON.stringify(dialog)})`);
+      await waitFor(name, `document.querySelector('${ready}')`, 6000);
+      await sleep(900);
+      await crop(name, `document.querySelector('[role=dialog] > div')`);
+      if (name === 'settings') {
+        await clickButton('Accessibility', '[aria-label="Settings sections"]');
+        await sleep(400);
+        await crop('access', `document.querySelector('[role=dialog] > div')`);
+      }
+      await exec(`${T}.app.getState().openDialog(null)`);
+      await sleep(300);
+    }
+    return out;
+  };
+
   const editorTools = async (): Promise<Record<string, unknown>> => {
     const out: Record<string, unknown> = {};
     const rect = (selector: string): Promise<{ x: number; y: number; width: number; height: number }> =>
@@ -1965,7 +2053,7 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       await exec(`${T}.accessibility.setAccessibility({ colourVision: 'mono', contrast: true, reduceMotion: true, focusRing: true })`);
       await sleep(200);
       v2['a11y'] = await exec(
-        `(() => { const r = document.documentElement; return { cvd: r.dataset.cvd, contrast: r.dataset.contrast, motion: r.dataset.reduceMotion, ring: r.dataset.focusRing, clip: getComputedStyle(r).getPropertyValue('--clip-video').trim(), zoom: typeof window.clipper.app.setZoom }; })()`,
+        `(() => { const r = document.documentElement; return { cvd: r.dataset.cvd, contrast: r.dataset.contrast, motion: r.dataset.reduceMotion, ring: r.dataset.focusRing, filter: getComputedStyle(r).filter, zoom: typeof window.clipper.app.setZoom }; })()`,
       );
       await exec(`${T}.accessibility.setAccessibility({ colourVision: 'none', contrast: false, reduceMotion: false, focusRing: false })`);
 
@@ -1981,6 +2069,55 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       v2['guideTopic'] = await exec(`document.querySelector('[data-guide-cards]')?.textContent.includes('Adding rows') ?? false`);
       await exec(`${T}.app.getState().openDialog(null)`);
       await sleep(200);
+      // Speed/Duration: Ctrl+R opens it for the selected clip and 200% halves the clip.
+      await exec(
+        `(() => { const v = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => i.type === 'video' && !i.freeze); if (v) ${T}.editor.select([v.id]); })()`,
+      );
+      await sleep(300);
+      const speedBefore = await exec<{ id: string; speed: number; length: number } | null>(
+        `(() => { const v = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => i.id === ${T}.editor.useEditor.getState().selection[0]); return v ? { id: v.id, speed: v.speed, length: ${T}.core.itemEnd(v) - v.start } : null; })()`,
+      );
+      await press({ key: 'r', code: 'KeyR', ctrlKey: true });
+      await sleep(400);
+      const speedOpen = await exec<boolean>(`!!document.querySelector('[data-speed-dialog]')`);
+      await exec(
+        `(() => { const i = document.querySelector('[data-speed-percent]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '200'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+      );
+      await sleep(200);
+      await exec(`document.querySelector('[data-speed-ok]')?.click()`);
+      await sleep(400);
+      const speedAfter = await exec<{ speed: number; length: number } | null>(
+        `(() => { const v = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => i.id === ${JSON.stringify(speedBefore?.id ?? '')}); return v ? { speed: v.speed, length: ${T}.core.itemEnd(v) - v.start } : null; })()`,
+      );
+      v2['speed'] = {
+        open: speedOpen,
+        before: speedBefore,
+        after: speedAfter,
+        closed: await exec(`!document.querySelector('[data-speed-dialog]')`),
+      };
+      await exec(`${T}.editor.undo()`);
+      await sleep(200);
+      await exec(`${T}.editor.select([])`);
+
+      // The language setting changes the menus and buttons, and goes back.
+      await exec(`${T}.i18n.setLanguage('es')`);
+      await sleep(400);
+      const spanish = await exec<{ tab: boolean; settings: boolean; lang: string }>(
+        `(() => ({ tab: [...document.querySelectorAll('[role=tab]')].some((b) => b.textContent === 'Mi biblioteca'), settings: [...document.querySelectorAll('button')].some((b) => /Ajustes/.test(b.textContent ?? '')), lang: document.documentElement.lang }))()`,
+      );
+      await exec(`${T}.i18n.setLanguage('en')`);
+      await sleep(300);
+      v2['language'] = spanish;
+
+      // Help → System info lists this PC's parts.
+      await exec(`${T}.app.getState().openDialog('system')`);
+      await waitFor('system info', `document.querySelector('[data-system-info]')?.textContent?.includes('Memory')`, 8000);
+      v2['system'] = await exec(
+        `(() => { const t = document.querySelector('[data-system-info]').textContent; return { memory: t.includes('Memory'), cpu: /processor|cpu/i.test(t), os: /windows/i.test(t), length: t.length }; })()`,
+      );
+      await exec(`${T}.app.getState().openDialog(null)`);
+      await sleep(200);
+      v2['guideShots'] = await guideShots();
 
       // A text tile dragged onto the preview lands where it is let go.
       await exec(`${T}.editor.select([])`);
@@ -2000,6 +2137,71 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
       );
       (v2['dropText'] as Record<string, unknown>)['before'] = before;
       await exec(`${T}.editor.undo()`);
+
+      // Properties and the library squeezed to their narrowest: nothing may stick out past the panel or be cut without "…".
+      /** What sticks out of a side panel or is cut off in it: a box past the edge it is clipped by, or text cut with no "…". */
+      const scan = (side: 'right' | 'left'): Promise<string[]> =>
+        exec<string[]>(
+          `(() => {
+            const panel = ${side === 'right' ? "document.querySelector('[data-inspector]')" : "document.querySelector('[data-library-slide]')"};
+            if (!panel) return ['no panel'];
+            const box = panel.getBoundingClientRect();
+            const bad = [];
+            for (const el of panel.querySelectorAll('*')) {
+              const r = el.getBoundingClientRect();
+              if (!r.width || !r.height) continue;
+              const cs = getComputedStyle(el);
+              if (cs.position === 'fixed' || cs.visibility === 'hidden' || cs.display === 'none') continue;
+              if (el.closest('[data-keep-out],[class*=overflow-x-auto],[class*=overflow-x-scroll],svg,canvas')) continue;
+              // The nearest ancestor that clips sideways (or the panel itself) is what the box has to stay inside.
+              let clip = panel;
+              for (let p = el.parentElement; p && p !== panel; p = p.parentElement) {
+                const o = getComputedStyle(p).overflowX;
+                if (o !== 'visible') { clip = p; break; }
+              }
+              const edge = clip.getBoundingClientRect();
+              const tag = '<' + el.tagName.toLowerCase() + '> ' + ((el.children.length === 0 ? el.textContent : '') || el.getAttribute('aria-label') || '').trim().slice(0, 30);
+              if (r.right > edge.right + 1.5 && r.left < edge.right) {
+                // Only the outermost box that sticks out is named (the things inside it come along with it).
+                const parent = el.parentElement;
+                const pr = parent && parent !== clip ? parent.getBoundingClientRect() : null;
+                if (!pr || pr.right <= edge.right + 1.5) bad.push('past edge by ' + Math.round(r.right - edge.right) + 'px (box ' + Math.round(r.width) + 'px in ' + Math.round(edge.width) + 'px): ' + tag + ' ' + String(el.className).slice(0, 90));
+              }
+              else if (el.children.length === 0 && el.textContent.trim() && el.scrollWidth > el.clientWidth + 1 && cs.textOverflow !== 'ellipsis' && cs.overflowX !== 'visible') bad.push('cut text: ' + tag);
+            }
+            return bad.slice(0, 12);
+          })()`,
+        );
+      const narrow: Record<string, string[]> = {};
+      await dragElement('[aria-label="Resize properties"]', 400, 0);
+      await sleep(400);
+      narrow['width'] = [
+        String(await exec<number>(`document.querySelector('[aria-label="Resize properties"]').getBoundingClientRect().right`)),
+      ];
+      const kinds = await exec<string[]>(`[...new Set(${T}.editor.activeShort().tracks.flatMap((t) => t.items).map((i) => i.type))]`);
+      narrow['none'] = (await exec(`${T}.editor.select([])`), await sleep(300), await scan('right'));
+      for (const kind of kinds) {
+        await exec(
+          `(() => { const i = ${T}.editor.activeShort().tracks.flatMap((t) => t.items).find((i) => i.type === ${JSON.stringify(kind)}); if (i) ${T}.editor.select([i.id]); })()`,
+        );
+        await sleep(500);
+        narrow[kind] = await scan('right');
+      }
+      await shot('34-properties-narrow');
+      await exec(`${T}.editor.select([])`);
+      await dragElement('[aria-label="Resize properties"]', -400, 0);
+      await dragElement('[aria-label="Resize library"]', -500, 0);
+      await sleep(400);
+      for (const tabName of ['My library', 'Shorts', 'Text', 'Graphics', 'Effects', 'Layouts', 'Music']) {
+        await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === ${JSON.stringify(tabName)})?.click()`);
+        await sleep(450);
+        narrow['library:' + tabName] = await scan('left');
+      }
+      await shot('34-library-narrow');
+      await dragElement('[aria-label="Resize library"]', 100, 0);
+      await exec(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'My library')?.click()`);
+      v2['narrow'] = narrow;
+
       // An empty short scrolled to the far right keeps its row labels and its row lines.
       const keep = await exec<string>(`${T}.state().activeShortId`);
       const empty = await exec<string>(`${T}.editor.addShort()`);
@@ -3669,19 +3871,11 @@ export async function runCapture(win: BrowserWindow, _registry: MediaRegistry, r
 
     if (request.link) report['link'] = await linkImport(request.link);
 
-    // The performance lab is under Help, in a window over the editor (there are no view tabs).
+    // There are no view tabs: the editor is all the app shows.
     report['viewTabs'] = await exec<number>(`document.querySelectorAll('nav[aria-label="Views"]').length`);
-    await exec(`${T}.app.getState().openDialog('lab')`);
-    await waitFor('lab dialog', `document.querySelector('[role=dialog][aria-label="Performance lab"]')`, 5000);
-    await sleep(800);
-    report['lab'] = await exec<string[]>(
-      `[...document.querySelectorAll('[role=dialog][aria-label="Performance lab"] button')].map((b) => (b.textContent ?? '').trim()).filter(Boolean)`,
-    );
-    await shot('11-lab-dark');
     // The theme is chosen in Settings now; switch it the same way.
     await exec(`${T}.app.getState().setTheme('light')`);
     await waitFor('light theme', `document.documentElement.dataset.theme === 'light'`, 5000);
-    await clickButton('Close', '[role=dialog][aria-label="Performance lab"]');
     await waitFor('editor view', `document.querySelector('[role=tablist][aria-label=Library]')`, 5000);
     await sleep(2000);
     await shot('12-editor-light');

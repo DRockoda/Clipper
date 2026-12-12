@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
+import { useT } from '../state/i18n';
 import { EffectsLibrary, GraphicsLibrary, TextLibrary, TransitionsLibrary } from './LibraryPanel';
 import { MediaPanel } from './MediaPanel';
 import { MusicPanel } from './MusicPanel';
@@ -68,6 +69,7 @@ export const RAIL_WIDTH = 68;
  * of the rail, collapses the panel to give the room to the preview and the timeline.
  */
 export function SidePanel({ panelWidth }: { panelWidth: number }) {
+  const tr = useT();
   const tab = useSideTab((s) => s.tab);
   const open = useSideTab((s) => s.open);
   const label = TABS.find((t) => t.id === tab)?.label ?? '';
@@ -97,15 +99,15 @@ export function SidePanel({ panelWidth }: { panelWidth: number }) {
               type="button"
               role="tab"
               aria-selected={active}
-              title={active ? `Close ${t.label}` : t.label}
+              title={active ? `${tr('Close')} ${tr(t.label)}` : tr(t.label)}
               onClick={() => (active ? setLibraryOpen(false) : openSideTab(t.id))}
               className={cn(
                 'flex shrink-0 flex-col items-center gap-1 rounded-lg px-0.5 py-2 text-[10px] leading-none font-semibold transition-[color,background-color,transform] active:scale-95',
-                active ? 'bg-tab-active text-tab-active-fg' : 'text-muted hover:bg-surface-3 hover:text-text',
+                active ? 'bg-tab-active text-tab-active-fg' : 'text-subtle hover:bg-surface-3 hover:text-text',
               )}
             >
-              <Icon size={18} aria-hidden />
-              {t.label}
+              <Icon size={18} strokeWidth={1.75} aria-hidden />
+              <span className="w-full truncate text-center">{tr(t.label)}</span>
             </button>
           );
         })}
@@ -116,7 +118,7 @@ export function SidePanel({ panelWidth }: { panelWidth: number }) {
         aria-expanded={open}
         title={open ? 'Collapse the library' : 'Expand the library'}
         onClick={() => setLibraryOpen(!open)}
-        className="mt-1 grid h-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-surface-3 hover:text-text"
+        className="mt-1 grid h-9 shrink-0 place-items-center rounded-lg text-subtle hover:bg-surface-3 hover:text-text"
       >
         {open ? <PanelLeftClose size={18} aria-hidden /> : <PanelLeftOpen size={18} aria-hidden />}
       </button>

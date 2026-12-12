@@ -105,28 +105,57 @@ export const FONT_CHOICES: FontChoice[] = [
   { family: 'Comic Sans MS', weights: [400, 700], bundled: false, group: 'windows' },
 ];
 
-let loading: Promise<void> | null = null;
+/** The fonts the app itself is drawn in, and the ones graphic cards use: these load first, before anything is shown. */
+const INTERFACE_FAMILIES = new Set(['Inter', 'Montserrat']);
 
-/** Registers and loads the bundled fonts (once). Text drawn before this resolves uses a fallback. */
+let loading: Promise<void> | null = null;
+let everything: Promise<void> | null = null;
+const faces: Array<{ family: string; face: FontFace }> = [];
+
+const warn = (err: unknown): void => console.warn('Some bundled fonts failed to load', err);
+
+/**
+ * Registers every bundled font (free: nothing is read yet) and loads the ones the interface needs. The rest are loaded by
+ * {@link loadAllFonts} in the background, or the moment a short's text asks for one. Text drawn before this resolves uses
+ * a fallback.
+ */
 export function loadBundledFonts(): Promise<void> {
   if (!loading) {
-    loading = Promise.all(
-      FACES.map(async ({ family, url, weight }) => {
-        const face = new FontFace(family, `url("${url}")`, { weight, display: 'block' });
-        document.fonts.add(face);
-        await face.load();
-      }),
-    ).then(
-      () => undefined,
-      (err) => console.warn('Some bundled fonts failed to load', err),
-    );
+    for (const { family, url, weight } of FACES) {
+      const face = new FontFace(family, `url("${url}")`, { weight, display: 'block' });
+      document.fonts.add(face);
+      faces.push({ family, face });
+    }
+    loading = Promise.all(faces.filter((f) => INTERFACE_FAMILIES.has(f.family)).map((f) => f.face.load())).then(() => undefined, warn);
   }
   return loading;
+}
+
+/**
+ * Loads the other bundled fonts one by one while the app is idle, so starting up reads two font files instead of
+ * twenty-four and the text styles are ready by the time anyone opens them.
+ */
+export function loadAllFonts(): Promise<void> {
+  if (!everything) {
+    everything = loadBundledFonts().then(async () => {
+      const idle = (): Promise<void> =>
+        new Promise((resolve) =>
+          typeof requestIdleCallback === 'function' ? requestIdleCallback(() => resolve(), { timeout: 1500 }) : setTimeout(resolve, 50),
+        );
+      for (const { family, face } of faces) {
+        if (INTERFACE_FAMILIES.has(family) || face.status === 'loaded') continue;
+        await idle();
+        await face.load().catch(warn);
+      }
+    });
+  }
+  return everything;
 }
 
 /** Waits until every font the short's text uses is ready (export calls this first). */
 export async function loadFontsFor(short: Short): Promise<void> {
   await loadBundledFonts();
+  // A font that is not loaded yet is read now, when the text needs it.
   const loads: Array<Promise<unknown>> = [];
   for (const track of short.tracks)
     for (const item of track.items) {

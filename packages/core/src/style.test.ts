@@ -284,6 +284,23 @@ describe('speed and freeze frames', () => {
     expect(visualsAt(short, first!.duration / 2)[0]!.layer.sourceTime).toBeCloseTo(11 * S, -4);
   });
 
+  it('speed changes without rippling leave later clips where they are', () => {
+    let short = twoClips();
+    const [first0, second0] = v1(short) as VideoItem[];
+    // Half speed doubles the first clip, so it now reaches into the second: that one is covered, not moved.
+    short = setSpeed(short, [first0!.id], 0.5, 33_333, false);
+    const [first, second] = v1(short) as VideoItem[];
+    expect(first!.duration).toBeCloseTo(4 * S, -5);
+    expect(second === undefined || second.start >= itemEnd(first!)).toBe(true);
+    // Faster: the clip shortens and the next one stays put, leaving a gap.
+    let quick = twoClips();
+    const quick0 = v1(quick) as VideoItem[];
+    quick = setSpeed(quick, [quick0[0]!.id], 2, 33_333, false);
+    const after = v1(quick) as VideoItem[];
+    expect(after[1]!.start).toBe(second0!.start);
+    expect(after[0]!.duration).toBeCloseTo(S, -5);
+  });
+
   it('freeze frames hold one frame and push the rest later', () => {
     const short = twoClips();
     const id = v1(short)[0]!.id;

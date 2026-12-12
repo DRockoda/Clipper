@@ -75,7 +75,7 @@ The app starts in its light look; the dark one is in Settings under **Theme**.
 Things to know:
 
 - YouTube **chapters** and the "most replayed" **heatmap** are kept with the clip, so you can see where the good parts are.
-- The first time you use a link, the app downloads its helper tools (yt-dlp and Deno), checks them, and keeps them up to date weekly. **Settings → Link tools** has "Update now".
+- The first time you use a link, the app downloads its helper tools (yt-dlp and Deno), checks them, and keeps them up to date weekly. **Settings → Updates** has "Check now" for them.
 - Only download what you have the right to use. The app shows a rights notice.
 
 ---
@@ -147,7 +147,9 @@ To add more to a short you already have, drag a clip from My library onto the ti
 
 **The scroll bar.** Under the timeline is a plain cyan scroll bar with rounded ends. Drag it to scroll, click the track to jump there, and drag its ends to zoom in and out.
 
-**Speed and freeze.** A clip's **Speed** section in Properties sets its speed. Speed changes the pitch of its sound. A **freeze frame** holds one picture for as long as you choose.
+**Speed and freeze.** A clip's **Speed** section in Properties sets its speed. Speed changes the pitch of its sound. For the quick way, **right-click the clip and choose Speed/Duration…** (or press `Ctrl+R`). Type a **Speed** in percent (200% is twice as fast) or the **Duration** you want in seconds: the other one follows. The presets give 25%, 50%, 75%, 100%, 150%, 200% and 400%. **Move later clips to match** slides the clips after it earlier or later so there is no gap or overlap; switch it off to leave them where they are. With several clips selected they all get the same speed.
+
+**Moving a clip to another row.** Drag a clip up or down and it lands on the row under the pointer. To make a **new row** for it, drag a picture clip above the top row (or a sound clip below the last sound row) and let go. A **freeze frame** holds one picture for as long as you choose.
 
 **Speed ramps.** Under **Speed**, **Speed ramp** makes the "velocity" look: **Montage** (quick, slow, quick), **Hero moment** (slows right down in the middle), **Bullet time**, **Jumpy**, **Fast in** and **Fast out**. The clip is cut into ten pieces, each with its own speed, so the change is in steps rather than one smooth curve. The pieces are ordinary clips: change any piece's speed, or press **Undo** to get the clip back.
 
@@ -234,6 +236,8 @@ With a text clip selected, Properties offers:
 - **Save as preset** to reuse your style later.
 
 **Words as cards.** The end of the **Text** tab has the cards that are mostly lettering: Text story, Lyric captions, POV hook, Meme caption and the headline hook bar. They work like the cards below.
+
+**GIFs.** At the top of the **Graphics** tab choose **GIFs**. Type a word in the search box (results appear when you stop typing; **Show more** loads more) and click a GIF: the app downloads it once, turns it into a video clip and puts it on the timeline at the playhead, where it moves, scales and takes effects like any clip. The GIFs come from Openverse and use Creative Commons licences that ask you to name the maker: **Copy credits** copies one line per GIF you used, to paste in your video description. Only GIFs that may be used in shared videos are listed, and an internet connection is needed to search and to add one.
 
 **Cards and stories.** The **Graphics** tab also has **Cards and stories** (Did-you-know facts, Quote / fact card, Top-N countdown, Tier list, Would you rather, Quiz with timer and others) and **Posts and chats** (Tweet / X post, Reddit post and story, Comment reply, Text-message story, Two-character dialogue). They are tiles that move when you point at them. Click one (or right-click, Add at the playhead) to put it on the timeline at the playhead, cut to the length of the clip it goes over. They are ordinary text clips: drag them around the preview and change their words in Properties. Selecting a card shows a form with its fields instead of the normal text controls.
 
@@ -388,6 +392,8 @@ In the **Layouts** half, click a tile to put it on your video (on the clips you 
 | Custom | Windows you add, move and shape yourself |
 
 A layout needs a video to go on. A **preset** does not: choose it on a short with no video yet and the canvas switches to it (nothing opens), the space for the video stays blank, and the video you add later is framed by it.
+
+**Drawing frames keeps going until you say you are done.** In **Draw frames** you can add and change as many frames as you like; clicking on the empty preview does not end it. Press the floating **Done drawing** button (bottom right of the preview) or **Done drawing** in Properties when you are finished.
 
 **Choosing who is where.** After picking a layout the preview shows the whole **source frame** with a frame for each window. Drag each frame over its speaker, **pull a corner or a side (the arrows) to reshape it into any rectangle** and use the **round dot** inside the top left corner to round the corners. The main window can be resized too; when you press the floating **Done drawing** button at the bottom right of the preview, or **click outside the frames** (on the empty preview), it is fitted into the canvas, bottom aligned, and the space above it is filled with the background. The short instructions at the top go away as soon as you start moving a frame. Changes show in the preview at once and **there is nothing to confirm**. Clicking away shows the result on the canvas; from then on the corners can no longer be rounded, only resized. The picture inside a window is never stretched. The frame just reshapes to match. **Draw frames** in Properties opens this view again.
 
@@ -560,11 +566,13 @@ Finished files go to the export folder shown in the dialog. Change it in **Setti
 
 Open Settings with `Ctrl+,` or **Edit → Settings**. Sections:
 
-- **General** and **Performance:** theme, folders and playback and export options, including the **cache** (see its size, set a limit, clear what the app stores such as thumbnails, converted copies and cleaned audio).
-- **Link tools:** the link-import helpers, with **Update now**.
-- **Accessibility:** colour-vision modes (red-green, blue-yellow or greys only: they change the clip colours so they stay apart), **Interface size** (90% to 150%), **High contrast**, **Roomy controls**, **Reduce motion** and a **Strong focus outline**. They apply at once.
-- **Updates:** app version, checking for updates, and the content packs installed.
+- **General:** theme, **Language** (English, Español, हिन्दी, Français or Português: menus, buttons and labels change at once; some long help text stays in English), folders and file names.
+- **Performance:** playback and export options, **the most memory the app may use** (a slider from 2 GB up to the memory of your PC, or **Automatic**; it applies the next time the app starts), and the **cache** (see its size, set a limit, clear what the app stores such as thumbnails, converted copies and cleaned audio).
+- **Accessibility:** colour-vision modes (**Protanopia**, **Deuteranopia**, **Tritanopia** or **Greys only**). They change how colours look on the whole window, so the colours that are hard to tell apart become easier; your videos and exports are not changed. Also **Interface size** (90% to 150%), **High contrast**, **Roomy controls**, **Reduce motion** and a **Strong focus outline**. They apply at once.
+- **Updates:** checks for a new version of the app and of the link tools (the helpers used to import from a link, with **Check now** and a weekly check), and lists the content packs installed.
 - **About:** version, and the **logs folder** and diagnostics for when something goes wrong.
+
+**Help → System info** shows your Windows version, processor, memory, graphics card, screens and free disk space, with a **Copy** button to paste into a message when you ask for help. It never includes your name, files or folders.
 
 **App updates.** The installed app updates itself from GitHub Releases. You are told when a new version is ready.
 
@@ -598,7 +606,7 @@ Press `?` or `F1` in the app for the live list. Click any shortcut in that list 
 
 - **A sensible first short:** import a long video, mark a 30 to 60 second part in Source, Create short, add a hook title from the Text tab, a **Zoom punch-in** on the second half, a `Ctrl+D` dissolve at any cut, music underneath, and export with the TikTok preset.
 - **Preview stutters:** lower the playback quality above the preview (1/2 or 1/4). Export is unaffected.
-- **Is my PC fast enough?** Open **Help > Performance lab**. It is a window over the editor that measures playback smoothness with up to three layers, how fast it can jump around a long file, and how fast it exports, and shows your graphics card and whether hardware acceleration is on. **Copy JSON** puts the numbers on the clipboard to send with a bug report.
+- **Is my PC fast enough?** Open **Help > System info** to see your processor, memory and graphics card. If the preview stutters, lower the playback quality above the preview; exports are always full quality.
 - **A clip shows a red striped pattern:** its source file is missing or moved. Use **Relink: find the file** on the item in My library to point the app at it again.
 - **Seeking is slow on a clip:** the app converts difficult files in the background. Wait for its badge to finish.
 - **A mask hides the whole clip:** the masks are set to **Cut out the clip**. If you only wanted to limit an effect, turn it off.

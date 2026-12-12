@@ -134,7 +134,11 @@
   --font-sans: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   /* Headings use the same family as the text, set apart by weight. */
   --font-serif: 'Inter', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  /*
+   * Numbers (times, sizes, values) use Proxima Nova when it is on this PC; Proxima Nova is a paid font and is not shipped
+   * with the app, so Montserrat, a free font of the same look that is bundled, stands in for it.
+   */
+  --font-mono: 'Proxima Nova', 'Montserrat', 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --radius-md: 8px;
   --radius-lg: 10px;
   --radius-xl: 14px;
@@ -190,6 +194,8 @@
 .fold {
   display: grid;
   grid-template-rows: 1fr;
+  /* The column is as wide as the part, never wider because of what is inside (a narrow panel must not push rows out). */
+  grid-template-columns: minmax(0, 1fr);
   transition: grid-template-rows 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @starting-style {
@@ -199,6 +205,7 @@
 }
 .fold > * {
   min-height: 0;
+  min-width: 0;
 }
 
 @layer base {
@@ -239,61 +246,17 @@
    Accessibility (Settings → Accessibility). The app sets these attributes on <html>.
    --------------------------------------------------------------------------------------------- */
 
-/* Colour vision: the accent and the clip colours move to hues that stay apart (the Okabe-Ito set). */
-:root[data-cvd='red-green'],
-:root[data-theme='dark'][data-cvd='red-green'] {
-  --clip-video: #cfe3f7;
-  --clip-video-ink: #0b4f8a;
-  --clip-image: #f9e3a8;
-  --clip-image-ink: #6b4a00;
-  --clip-audio: #cdeeea;
-  --clip-audio-ink: #00595a;
-  --clip-music: #e4d3f3;
-  --clip-music-ink: #4b1d7a;
-  --clip-text: #f6d3cc;
-  --clip-text-ink: #8a2c0d;
-  --clip-card: #fbe9b5;
-  --clip-card-ink: #6f5200;
-  --clip-shape: #d6e9f5;
-  --clip-shape-ink: #044a73;
-  --danger: #d55e00;
-  --success: #0072b2;
+/*
+ * Colour vision: a filter over the whole window. The three kinds of colour blindness move the colours that get lost
+ * into the ones that stay visible (the matrix is set from the app); greys only takes the colour out.
+ */
+:root[data-cvd='protanopia'],
+:root[data-cvd='deuteranopia'],
+:root[data-cvd='tritanopia'] {
+  filter: url('#clipper-cvd-filter');
 }
-:root[data-cvd='blue-yellow'],
-:root[data-theme='dark'][data-cvd='blue-yellow'] {
-  --clip-video: #f5d3dd;
-  --clip-video-ink: #8f1a45;
-  --clip-image: #d9efe4;
-  --clip-image-ink: #0b5a3c;
-  --clip-audio: #cfeef1;
-  --clip-audio-ink: #00606a;
-  --clip-music: #f7d9ea;
-  --clip-music-ink: #7a1b5c;
-  --clip-text: #e8e8e8;
-  --clip-text-ink: #2f2f2f;
-  --clip-card: #f9d9d0;
-  --clip-card-ink: #8a2c0d;
-  --clip-shape: #d4efe6;
-  --clip-shape-ink: #0b5a49;
-  --danger: #c1121f;
-  --success: #00796b;
-}
-:root[data-cvd='mono'],
-:root[data-theme='dark'][data-cvd='mono'] {
-  --clip-video: #e3e3e3;
-  --clip-video-ink: #202020;
-  --clip-image: #d4d4d4;
-  --clip-image-ink: #202020;
-  --clip-audio: #efefef;
-  --clip-audio-ink: #303030;
-  --clip-music: #cfcfcf;
-  --clip-music-ink: #202020;
-  --clip-text: #dcdcdc;
-  --clip-text-ink: #202020;
-  --clip-card: #e8e8e8;
-  --clip-card-ink: #202020;
-  --clip-shape: #d9d9d9;
-  --clip-shape-ink: #202020;
+:root[data-cvd='mono'] {
+  filter: grayscale(1);
 }
 
 /* More contrast: darker text, stronger lines. */

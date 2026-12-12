@@ -2,8 +2,18 @@ import { app } from 'electron';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseSettings, parseSettingsPatch, type Settings } from '../shared/settings';
+
 import { log } from './logging';
 import { atomicWrite } from './projects';
+
+/** The memory limit chosen in Settings, read before the app is ready (it has to be set before the pages start). */
+export function savedMemoryLimitMb(): number | null {
+  try {
+    return parseSettings(JSON.parse(readFileSync(join(app.getPath('userData'), 'settings.json'), 'utf8'))).maxMemoryMb;
+  } catch {
+    return null;
+  }
+}
 
 type Listener = (settings: Settings, changed: Array<keyof Settings>) => void;
 

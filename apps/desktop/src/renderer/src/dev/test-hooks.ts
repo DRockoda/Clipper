@@ -7,6 +7,7 @@ import * as content from '../state/content';
 import * as accessibility from '../state/accessibility';
 import * as editor from '../state/editor';
 import * as guides from '../state/guides';
+import * as i18n from '../state/i18n';
 import * as rowHeights from '../editor/timeline/row-heights';
 import * as exports from '../state/exports';
 import * as layoutEdit from '../state/layout-edit';
@@ -33,6 +34,7 @@ export function exposeTestHooks(): void {
   (window as unknown as { __clipperTest: unknown }).__clipperTest = {
     core,
     accessibility,
+    i18n,
     guides,
     rowHeights,
     content,
